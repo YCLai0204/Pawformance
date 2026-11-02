@@ -49,6 +49,8 @@ function drawCrab(ctx, opts) {
     lostClaw = 0,    // 被甩掉的那隻螯（-1 左、1 右、0 都在）
     regrow = 0,      // 掉的那隻長回來長到幾成（0..1），螃蟹的螯真的會再生
     hat = null,      // 節日的帽子（holiday.js），戴在殼頂、兩根眼柄中間
+    bash = null,     // 打字時拍鍵盤：[左, 右] 兩隻螯壓下去到幾成（0 舉高 … 1 拍在鍵盤上），null 是平常的樣子
+    prop = null,     // 打字時擋在身體前面的鍵盤（原點一樣是腳底中心），畫在身體和螯中間
   } = opts
 
   const st = { still: pose === 'icon', low: detail === 'low' }
@@ -73,12 +75,25 @@ function drawCrab(ctx, opts) {
 
   drawLegs(ctx, -1, phase, col, st)
   drawLegs(ctx, 1, phase, col, st)
-  drawClaw(ctx, -1, phase, speed, col, st, lostClaw === -1 ? regrow : 1)
-  drawClaw(ctx, 1, phase, speed, col, st, lostClaw === 1 ? regrow : 1)
+  if (!bash) {
+    drawClaw(ctx, -1, phase, speed, col, st, lostClaw === -1 ? regrow : 1)
+    drawClaw(ctx, 1, phase, speed, col, st, lostClaw === 1 ? regrow : 1)
+  }
   drawBody(ctx, col, st)
   ctx.shadowBlur = 0
   if (hat && window.HolidayArt) window.HolidayArt.drawHat(ctx, hat, 0, -40, 30)
   drawEyes(ctx, look, blink, phase, col, st)
+  if (bash) {
+    // 打字：鍵盤擋在身體前面，兩隻螯在鍵盤前面輪流拍下去
+    if (prop) prop(ctx)
+    if (heat > 0.35) {
+      ctx.shadowColor = col.glow
+      ctx.shadowBlur = 8 + heat * 22
+    }
+    drawClaw(ctx, -1, phase, speed, col, st, lostClaw === -1 ? regrow : 1, bash[0])
+    drawClaw(ctx, 1, phase, speed, col, st, lostClaw === 1 ? regrow : 1, bash[1])
+    ctx.shadowBlur = 0
+  }
 
   ctx.restore()
 
@@ -197,19 +212,32 @@ function drawLegs(ctx, side, phase, col, st) {
   ctx.restore()
 }
 
-/** grow（0..1）是這隻螯長到幾成：0 是被甩掉了只剩一小截，之後從肩膀慢慢長回來。 */
-function drawClaw(ctx, side, phase, speed, col, st, grow = 1) {
+/**
+ * grow（0..1）是這隻螯長到幾成：0 是被甩掉了只剩一小截，之後從肩膀慢慢長回來。
+ * bash 不是 null 時是打字拍鍵盤：0 舉高、張開，1 往內拍下去、夾子朝下敲在鍵盤上。
+ */
+function drawClaw(ctx, side, phase, speed, col, st, grow = 1, bash = null) {
   // 跑越快、螯揮得越開；站著的時候會慢慢一開一合
   const idle = st.still ? 0.7 : (Math.sin(phase * 0.9 + (side < 0 ? 0 : 1.7)) + 1) / 2
-  const open = st.still ? 0.42 : 0.12 + idle * 0.34 + Math.min(0.25, speed / 900)
+  let open = st.still ? 0.42 : 0.12 + idle * 0.34 + Math.min(0.25, speed / 900)
 
   const reach = st.low ? 36 : 40
   const shoulderX = side * 24
   const shoulderY = -36
-  const elbowX = side * (reach - 6)
-  const elbowY = -46 - idle * 3
-  const handX = side * reach
-  const handY = -54 - idle * 5
+  let elbowX = side * (reach - 6)
+  let elbowY = -46 - idle * 3
+  let handX = side * reach
+  let handY = -54 - idle * 5
+  let turn = null // 拍鍵盤時夾子的角度（以右邊那隻為準，左邊鏡射）
+  if (bash !== null) {
+    const b = bash
+    handX = side * (40 - 18 * b)
+    handY = -70 + 46 * b
+    elbowX = side * (44 - 4 * b)
+    elbowY = -54 + 24 * b
+    open = 0.5 - 0.42 * b
+    turn = -1.1 + 2.9 * b
+  }
 
   ctx.save()
   ctx.lineCap = 'round'
@@ -241,6 +269,13 @@ function drawClaw(ctx, side, phase, speed, col, st, grow = 1) {
 
   // 螯
   ctx.translate(handX, handY)
+  if (turn !== null) {
+    ctx.scale(side, 1)
+    ctx.rotate(turn)
+    drawPincer(ctx, 1, open, col, st)
+    ctx.restore()
+    return
+  }
   ctx.rotate(side * -0.5)
   drawPincer(ctx, side, open, col, st)
   ctx.restore()

@@ -14,6 +14,7 @@
  *   'held'     被抓著：手舉高、腳亂踢
  *   'sit'      坐在視窗頂端（像坐在樹上的熊窩）：腳往前伸，看得到腳底的肉墊
  *   'eat'      坐著雙手抱著青剛櫟果實啃（holding = 'salmon' 時抱的是抓到的鮭魚，彩蛋）
+ *   'type'     使用者一直打字時：坐著、鍵盤（prop）放在腿上，兩手照 bash 輪流舉高拍下去
  *   'run'      負載高時四腳著地衝刺：側面、頭朝 dir 那一邊，跑步時身體上下起伏、後面揚起塵土
  *   'icon'     圖示用的站姿
  *
@@ -55,6 +56,8 @@ function drawBear(ctx, opts) {
     holding = null,  // 'eat' 時手上拿的東西：null 是青剛櫟果實，'salmon' 是抓到的鮭魚（彩蛋）
     hat = null,      // 節日的帽子（holiday.js）
     holiday = null,  // 節日（holiday.js）：吃的東西換成那個節日的點心
+    bash = [0, 0],   // 'type'（打字）時兩隻手壓下去到幾成：[左, 右]，0 舉高 … 1 拍在鍵盤上
+    prop = null,     // 'type' 時放在腿上的鍵盤（原點是腳底中心），畫在身體和手中間
   } = opts
 
   const low = detail === 'low'
@@ -68,7 +71,7 @@ function drawBear(ctx, opts) {
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
 
-  if (shadow && (pose === 'walk' || pose === 'sit' || pose === 'eat' || icon)) {
+  if (shadow && (pose === 'walk' || pose === 'sit' || pose === 'eat' || pose === 'type' || icon)) {
     ctx.save()
     ctx.globalAlpha = 0.22
     ctx.fillStyle = '#000'
@@ -99,7 +102,7 @@ function drawBear(ctx, opts) {
     return
   }
 
-  const seated = pose === 'sit' || pose === 'eat'
+  const seated = pose === 'sit' || pose === 'eat' || pose === 'type'
   if (seated) {
     // 坐下來：上半身往下沉，腳往前伸
     drawSeatedFeet(ctx, low)
@@ -111,7 +114,19 @@ function drawBear(ctx, opts) {
   drawBody(ctx, low)
   const chew = pose === 'eat' ? Math.max(0, Math.sin(time * 0.018)) * 1.5 : 0
   drawHead(ctx, { blink, heat, low, pose, look, chew, hat })
-  for (const side of [-1, 1]) drawArm(ctx, side, armAngle(pose, side, phase, time), low)
+  if (pose === 'type' && prop) {
+    // 打字：鍵盤放在腿上（prop 的原點是腳底，要扣掉坐下時往下沉的那一段）
+    ctx.save()
+    ctx.translate(0, -SIT_DROP)
+    prop(ctx)
+    ctx.restore()
+  }
+  for (const side of [-1, 1]) {
+    const angle = pose === 'type'
+      ? ARM_TYPE_UP + (ARM_TYPE_DOWN - ARM_TYPE_UP) * bash[side < 0 ? 0 : 1]
+      : armAngle(pose, side, phase, time)
+    drawArm(ctx, side, angle, low)
+  }
   if (pose === 'eat' && holding === 'salmon' && window.MascotArt && window.MascotArt.salmon) {
     // 彩蛋：抓到的鮭魚，在手上扭來扭去
     ctx.save()
@@ -144,6 +159,8 @@ function drawBear(ctx, opts) {
 const ARM_REST = -0.32
 const ARM_EAT = 2.2        // 雙手往內抱到嘴巴前面（再高會擋到眼睛）
 const SIT_DROP = 10        // 坐下時上半身往下沉多少
+const ARM_TYPE_UP = -2.6   // 打字時手舉高（往外上方）
+const ARM_TYPE_DOWN = 0.35 // 打字時手拍在腿上的鍵盤（稍微往內）
 
 function armAngle(pose, side, phase, time) {
   switch (pose) {

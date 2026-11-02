@@ -22,6 +22,8 @@ const ART = window.MascotArt || {}
  * loseClaw 是被拖著用力甩之後會甩掉一隻螯、過一陣子再長回來（彩蛋，像螃蟹）。
  * faintFlip 是滿載累倒時翻成肚子朝天（像螃蟹、穿山甲），沒有的話往後倒、側躺。
  * 有 curl 的動物被抓著、在空中、衝刺時也是一顆球（BALL_POSES），捲起來、打開的過程由畫法依 curl 參數（0..1）畫。
+ * typing 是使用者一直打字時怎麼拍鍵盤（見「打字時拍鍵盤」那一段）：style 是用手拍、站上去踩、還是放在面前，
+ * w 是鍵盤多寬，pose 是拍的時候給畫法的姿勢，x 是放在面前時離腳底中心多遠（都是 scale = 1 時）。
  *
  * 新增動物：寫一支畫法（掛到 window.MascotArt，見 bear.js），在 index.html 載入，
  * 在這裡加一筆，主程序與設定視窗的 MASCOTS 也各加一筆。
@@ -35,9 +37,10 @@ const MASCOT_DEFS = {
     bubbles: true,
     faintFlip: true,
     loseClaw: true,
+    typing: { style: 'hands', w: 104 },
     draw: (c, o) => window.CrabArt.drawCrab(c, { ...o, hue: loadToHue(o.load) }),
   },
-  bird: { engine: 'fly', halfW: 46, top: 74, draw: window.BirdArt.drawBird },
+  bird: { engine: 'fly', halfW: 46, top: 74, typing: { style: 'stomp', w: 84 }, draw: window.BirdArt.drawBird },
   bear: {
     engine: 'crawl',
     climber: true,
@@ -48,9 +51,10 @@ const MASCOT_DEFS = {
     draw: ART.bear && ART.bear.draw,
     food: ART.bear && ART.bear.drawFood,
     run: { on: 50, off: 45, boost: 1.5 },
+    typing: { style: 'hands', w: 66, pose: 'type' },
   },
-  spoonbill: { engine: 'fly', halfW: 48, top: 86, draw: ART.spoonbill && ART.spoonbill.draw },
-  turtle: { engine: 'swim', halfW: 44, top: 32, draw: ART.turtle && ART.turtle.draw },
+  spoonbill: { engine: 'fly', halfW: 48, top: 86, typing: { style: 'stomp', w: 88 }, draw: ART.spoonbill && ART.spoonbill.draw },
+  turtle: { engine: 'swim', halfW: 44, top: 32, typing: { style: 'front', w: 52, x: 70 }, draw: ART.turtle && ART.turtle.draw }, // 伸長脖子用鼻子敲面前的鍵盤
   salmon: {
     engine: 'swim',
     aquatic: true,
@@ -58,6 +62,7 @@ const MASCOT_DEFS = {
     top: 32,
     waterDepth: 20,
     leap: { height: 70 },
+    typing: { style: 'stomp', w: 84, pose: 'held' },
     draw: ART.salmon && ART.salmon.draw,
   },
   dolphin: {
@@ -68,6 +73,7 @@ const MASCOT_DEFS = {
     waterDepth: 20,
     leap: { height: 110 },
     spout: ART.dolphin && ART.dolphin.blowhole,
+    typing: { style: 'stomp', w: 108, pose: 'held' },
     draw: ART.dolphin && ART.dolphin.draw,
   },
   pangolin: {
@@ -83,6 +89,7 @@ const MASCOT_DEFS = {
     food: ART.pangolin && ART.pangolin.drawFood,
     foodReach: 58, // 要跟 pangolin.js 的 MOUND_X 一致
     run: { on: 60, off: 55, boost: 1.6 },
+    typing: { style: 'front', w: 42, x: 66, pose: 'eat' }, // 低頭伸舌頭舔面前的鍵盤，跟舔白蟻窩一樣
   },
 }
 
@@ -97,7 +104,18 @@ const MAX_SPEED = 320      // px/s，100% 負載
 const STRIDE = 26          // 走幾 px 算一個步伐週期
 const LABEL_ROOM = 30      // 飛行時頭頂要留給數值氣泡的空間
 
-let config = { source: 'cpu', showLabel: true, scale: 1, mascot: 'crab', roamScreen: false, perchWindows: true }
+// 測試用「呼叫所有生物」叫出來的客人（網址帶 ?guest=動物）：固定是那隻動物、不顯示數值標籤、不管魚卵，
+// slot / slots 是一開始站在工具列的第幾等分，大家才不會疊在一起（見 main.js 的 toggleGuests）
+const GUEST_PARAMS = new URLSearchParams(location.search)
+const GUEST = GUEST_PARAMS.get('guest')
+const GUEST_SLOT = GUEST ? (Number(GUEST_PARAMS.get('slot')) + 0.5) / Number(GUEST_PARAMS.get('slots')) : null
+
+let config = { source: 'cpu', showLabel: true, scale: 1, mascot: GUEST || 'crab', roamScreen: false, perchWindows: true }
+
+/** 主程序送來的設定；客人要蓋掉牠自己的那幾項。 */
+function withGuest(c) {
+  return GUEST ? { ...c, mascot: GUEST, showLabel: false, salmonEgg: null } : c
+}
 let metrics = { cpu: { load: 0, temp: null }, gpu: { load: null, temp: null }, load: 0 }
 
 let viewW = window.innerWidth
@@ -298,9 +316,9 @@ function applyLayout(l) {
     actor.x = x
     actor.lift = Math.max(0, cur.ground - y)
   } else {
-    // 原本的位置不在新視窗裡（例如從選單換螢幕）：回到該螢幕中央
+    // 原本的位置不在新視窗裡（例如從選單換螢幕）：回到該螢幕中央（客人站在分給牠的那一段）
     cur = home
-    actor.x = (home.left + home.right) / 2
+    actor.x = home.left + (home.right - home.left) * (GUEST ? GUEST_SLOT : 0.5)
     actor.lift = 0
     actor.vy = 0
     if (isFlyer()) landOn(groundPerch(), actor.x)
@@ -432,6 +450,7 @@ function isAnimating() {
   const load = clamp(metrics.load || 0, 0, 100)
   if (drag || actor.speed > 3 || load >= 70 || bubbles.length) return true // 70% 以上會冒汗、冒熱氣
   if (eggAnimating()) return true // 頭暈的星星、滾走、甩掉的螯
+  if (typing.k > 0 || typing.poof > 0 || typing.glyphs.length) return true // 拍鍵盤、噴出來的字
   if (feast || scene || (roe && (roe.drop > 0 || roe.hatchT))) return true // 彩蛋的劇情、魚卵在沉、在孵化
   if (Math.abs(actor.vx) > 5 || actor.tumble) return true // 被丟出去後在地上滑、還沒翻正
   if (foods.some((f) => f.id === null && !f.landed)) return true // 食物在往下掉
@@ -482,6 +501,7 @@ function step(dt) {
   updateBlink(dt)
   stepEggs(dt)
   stepRoe(dt)
+  stepTyping(dt)
   if (feast || (scene && scene.hold)) {
     // 彩蛋的劇情（黑熊吃鮭魚、動物之間的互動）：照劇本走，平常的動作先停
     if (feast) stepFeast(dt)
@@ -586,7 +606,7 @@ function stepCrawl(dt, load) {
     actor.phase += (Math.abs(dx) / (strideOf() * scale)) * Math.PI * 2
     return
   }
-  if (curled() || fainted()) {
+  if (curled() || fainted() || typingNow()) {
     actor.speed = 0
     return
   }
@@ -1373,6 +1393,13 @@ function stepCrawlFree(dt, load) {
     return
   }
 
+  if (typingNow()) {
+    // 打字中：停在原地拍鍵盤，位置照常對齊（視窗被拖動時跟著走）
+    actor.speed = 0
+    placeOnLoop(path, dt, 0)
+    return
+  }
+
   if (mascotDef().climber) {
     stepClimber(dt, e, path, onWindow)
     return
@@ -1695,6 +1722,11 @@ function stepFly(dt, load) {
     return
   }
 
+  if (typingNow() && bird.mode === 'perch') {
+    stepPerchedTyping(dt)
+    return
+  }
+
   if (bird.mode === 'perch') stepPerched(dt, e, hyper)
   else stepFlying(dt, e, hyper)
 }
@@ -1782,6 +1814,32 @@ function stepPerched(dt, e, hyper) {
 
   bird.takeoffT -= dt
   if (bird.takeoffT <= 0) takeOff()
+}
+
+/** 停著打字：站在鍵盤上踩、低頭啄、拍翅膀，不會飛走；停的視窗不見了就收起鍵盤飛走。 */
+function stepPerchedTyping(dt) {
+  const p = refreshPerch()
+  if (!p) {
+    stopTyping(true)
+    takeOff()
+    return
+  }
+  actor.lift = groundY() - p.y
+  actor.speed = 0
+  bird.act = 'idle'
+  bird.hopY = 0
+  bird.hopV = 0
+  bird.loop = -1
+  bird.takeoffT = Math.max(bird.takeoffT, 3) // 拍完了才會想飛
+  const busy = Math.max(typing.bash[0], typing.bash[1])
+  bird.peck = approach(bird.peck, busy, dt * 24)
+  bird.spread = approach(bird.spread, typing.queue > 0 || busy > 0.3 ? 0.5 : 0, dt * 6)
+  bird.flap += dt * Math.PI * 2 * 9
+  bird.look = approach(bird.look, (typing.bash[1] - typing.bash[0]) * 0.6, dt * 10)
+  bird.headTilt = approach(bird.headTilt, 0, dt * 4)
+  bird.tilt = approach(bird.tilt, 0, dt * 6)
+  bird.stretch = approach(bird.stretch, 0, dt * 8)
+  bird.fluff = approach(bird.fluff, 0, dt * 4)
 }
 
 function stepFlying(dt, e, hyper) {
@@ -2056,6 +2114,16 @@ function stepSwim(dt, load) {
     }
   }
 
+  if (typingNow() && (turtle.mode === 'water' || turtle.mode === 'land')) {
+    // 打字中：趴在鍵盤上亂拍（在水裡的話鍵盤浮在水面上），不游走
+    actor.speed = 0
+    actor.lift = 0
+    turtle.water = approach(turtle.water, turtle.mode === 'water' ? 1 : 0, dt * 1.6)
+    turtle.tilt = approach(turtle.tilt, 0, dt * 4)
+    actor.phase += dt * (typingDef().style === 'front' ? 3 : 14) // 敲面前鍵盤的慢慢划，趴在鍵盤上的亂拍
+    return
+  }
+
   switch (turtle.mode) {
     case 'fall': {
       actor.vy += GRAVITY * dt
@@ -2284,10 +2352,12 @@ function renderSwimmer(now, rx, ry) {
   }
   // 魚不會在岸上爬：掉下來的時候跟被抓著一樣扭來扭去
   const pose = drag && drag.moved ? 'held'
-    : turtle.mode === 'leap' ? 'leap'
-      : turtle.mode === 'land' || turtle.mode === 'fall' ? (def.aquatic ? 'held' : 'land') : 'swim'
+    : typingNow() && typingDef().pose ? typingDef().pose
+      : turtle.mode === 'leap' ? 'leap'
+        : turtle.mode === 'land' || turtle.mode === 'fall' ? (def.aquatic ? 'held' : 'land') : 'swim'
   ctx.save()
   ctx.translate(rx, ry)
+  drawTypingProp(ctx)
   applyDizzySway(ctx, now)
   applyFaint(ctx)
   def.draw(ctx, {
@@ -2299,7 +2369,8 @@ function renderSwimmer(now, rx, ry) {
     flinch: turtle.flinch,
     heat: clamp((load - 55) / 45, 0, 1),
     blink: Math.max(actor.blink, egg.faintK), // 累倒時閉著眼
-    shadow: turtle.water < 0.5 && actor.lift <= 0 && egg.faintK < 0.5,
+    shadow: turtle.water < 0.5 && actor.lift <= 0 && egg.faintK < 0.5 && !(typing.k > 0 && typingDef().style === 'stomp'),
+    peck: typingNow() ? Math.max(typing.bash[0], typing.bash[1]) : 0, // 綠蠵龜用鼻子敲面前的鍵盤
     hat: holiday(), // 節日的帽子（holiday.js）
     time: now,
   })
@@ -2312,6 +2383,7 @@ function renderSwimmer(now, rx, ry) {
   drawDizzyStars(ctx, now)
   ctx.restore()
   drawFaintSmoke(now)
+  drawTypingGlyphs()
 }
 
 /** 往 target 靠近，每秒最多 rate。 */
@@ -2447,6 +2519,7 @@ function render(now) {
   if (isFlyer()) {
     const flying = bird.mode === 'fly'
     const carried = !!(drag && drag.moved)
+    drawTypingProp(ctx)
     applyDizzySway(ctx, now)
     applyFaint(ctx)
     mascotDef().draw(ctx, {
@@ -2470,13 +2543,14 @@ function render(now) {
       tailSwing: bird.tailSwing,
       heat: clamp((load - 55) / 45, 0, 1),
       blink: Math.max(actor.blink, egg.faintK), // 累倒時閉著眼
-      shadow: !flying && bird.hopY === 0 && egg.faintK < 0.5,
+      shadow: !flying && bird.hopY === 0 && egg.faintK < 0.5 && typing.k <= 0, // 站在鍵盤上時影子是鍵盤的
       hat, // 節日的帽子（holiday.js）
       time: now,
     })
     drawDizzyStars(ctx, now)
     ctx.restore()
     drawFaintSmoke(now)
+    drawTypingGlyphs()
     return
   }
 
@@ -2495,10 +2569,15 @@ function render(now) {
 
   if (bubbles.length && mascotDef().bubbles) drawBubbles(ctx, bubbles, scale)
 
+  drawTypingProp(ctx)
   applyDizzySway(ctx, now)
   applyFaint(ctx)
-  const pose = poseOverride || crawlPose()
+  const pose = poseOverride || (typingNow() && typingDef().pose) || crawlPose()
+  const hands = typingNow() && typingDef().style === 'hands'
   mascotDef().draw(ctx, {
+    // 打字時用手拍鍵盤（螃蟹、黑熊）：兩隻手壓下去到幾成，鍵盤交給畫法畫在身體和手中間
+    bash: hands ? typing.bash : undefined,
+    prop: hands ? typingProp() : null,
     holding: feast && feast.phase === 'eat' ? 'salmon' : null, // 黑熊吃鮭魚（彩蛋）
     hat, // 節日的帽子（holiday.js）
     holiday: hat,
@@ -2521,9 +2600,17 @@ function render(now) {
     lostClaw: egg.clawGone > 0 ? egg.clawSide : 0,
     regrow: clamp(1 - egg.clawGone / CLAW_REGROW, 0, 1),
   })
+  if (!hands && typing.poof > 0 && typingDef().style === 'hands') {
+    // 用手拍的鍵盤是畫法畫的，收完就不畫了；剩下的那團煙在這裡補完
+    ctx.save()
+    ctx.scale(scale, scale)
+    KB.drawPoof(ctx, { w: typingDef().w, t: 1 - typing.poof })
+    ctx.restore()
+  }
   drawDizzyStars(ctx, now)
   ctx.restore()
   drawFaintSmoke(now)
+  drawTypingGlyphs()
 }
 
 /**
@@ -2626,10 +2713,10 @@ function updateLabel() {
 function labelAnchor() {
   if (crawlFree()) {
     const c = crawlCenter()
-    return { x: c.x, y: crawl.ny > 0.5 ? c.y + topH() * 0.5 + 8 : Math.max(2, c.y - topH() * 0.5 - 26) }
+    return { x: c.x, y: crawl.ny > 0.5 ? c.y + topH() * 0.5 + 8 : Math.max(2, c.y - topH() * 0.5 - 26 - typingLift()) }
   }
   const birdHop = isFlyer() ? bird.hopY : 0
-  return { x: actor.x, y: Math.max(2, feetY() - birdHop - topH() - 26) }
+  return { x: actor.x, y: Math.max(2, feetY() - birdHop - topH() - 26 - typingLift()) }
 }
 
 function has(v) {
@@ -3522,6 +3609,307 @@ function drawScene(now) {
   }
 }
 
+// ---------------------------------------------------------------- 打字時拍鍵盤
+
+/**
+ * 使用者一直打字的時候，吉祥物也變出一個小鍵盤（keyboard.js）跟著亂拍：每按一下就拍一下、亮一顆鍵、噴出一個字。
+ * 按了幾下是主程序的 key-watcher.js 讀的，只有次數，不知道按了哪些鍵。
+ * 打遊戲多半一直按 WASD 那幾個鍵，所以要按過夠多種不同的鍵才算開始打字；開始之後只要繼續按就一直拍。
+ *
+ * 每種吉祥物在 MASCOT_DEFS 的 typing 決定怎麼拍：
+ *   'hands'  鍵盤擋在身體前面，用手拍（螃蟹的螯、黑熊坐著把鍵盤放腿上）；畫法要支援 bash 和 prop
+ *   'stomp'  站到鍵盤上踩（小鳥、琵鷺）；游泳類是趴在鍵盤上亂拍，在水裡時鍵盤浮在水面上
+ *   'front'  鍵盤放在面前（穿山甲伸舌頭舔）
+ * 在牆上、天花板上、飛在空中、在畫面上游的時候，會先下來（放手掉下來、找地方降落、游回工具列）才開始拍。
+ */
+const KB = window.KeyboardArt
+const TYPE_WINDOW_MS = 2500 // 看最近多久的按鍵
+const TYPE_START = 8        // 這段時間內至少按幾下才算一直在打字
+const TYPE_DISTINCT = 5     // 而且至少按過幾種不同的鍵（打遊戲一直按那幾個鍵就不算）
+const TYPE_STOP = 2.5       // 停下來多久收起鍵盤（秒）
+const TYPE_MAX_HITS = 12    // 每秒最多拍幾下（打太快也不會拍到看不清楚）
+const TYPE_COOLDOWN = 8     // 拍到一半被戳、被抓走之後，多久內不會再拿出鍵盤（秒）
+const TYPE_GLYPHS = 'ASDFJKLQWERUIOP;!?#@&%$*'
+const TYPE_SOUNDS = ['噠', '啪', '咚', '叩']
+
+const typing = {
+  presses: [],   // 最近收到的按鍵 { t, n: 按了幾下, d: 最近按過幾種不同的鍵 }
+  idle: 99,      // 多久沒按鍵了（秒）
+  on: false,     // 鍵盤拿出來了、正在拍
+  k: 0,          // 鍵盤出現到幾成（0..1），變出來、收起來時慢慢變
+  cooldown: 0,
+  queue: 0,      // 還沒拍出去的按鍵
+  nextHit: 0,    // 離下一下還多久
+  side: 1,       // 上一下用哪隻手（-1 左、1 右）
+  bash: [0, 0],  // 左右手壓下去到幾成（1 = 剛拍下去，之後慢慢舉回去）
+  hop: 0,        // 站在鍵盤上的被拍一下彈一下
+  jolt: 0,       // 鍵盤被拍到震一下
+  lit: [],       // 亮起來的鍵 { row, frac, life }
+  glyphs: [],    // 噴出來的字（視窗座標）{ x, y, vx, vy, ch, big, rot, life }
+  poof: 0,       // 鍵盤變出來、收起來那團煙（1 → 0）
+  fakeT: 0,      // 測試按鈕：假裝打字的剩餘時間
+}
+
+function typingDef() {
+  return mascotDef().typing || { style: 'stomp', w: 90 }
+}
+
+/** 正在拍鍵盤（含鍵盤正在變出來、收起來）：停在原地不走。 */
+function typingNow() {
+  return typing.on || typing.k > 0.01
+}
+
+/** 主程序讀到的按鍵次數。 */
+function onKeys({ count, distinct }) {
+  typing.presses.push({ t: performance.now(), n: count, d: distinct })
+  if (typing.presses.length > 40) typing.presses.shift()
+  typing.idle = 0
+  if (typing.on) typing.queue = Math.min(typing.queue + count, 6)
+}
+
+/** 現在能不能停下來拍鍵盤：要站在平的地方（工具列、視窗頂端、水面），而且沒有在忙別的。 */
+function canType() {
+  if (config.typingFx === false || drag || feast || (scene && scene.hold) || fainted() || rolling() || curled()) return false
+  if (isFlyer()) return bird.mode === 'perch'
+  if (isSwimmer()) return turtle.mode === 'land' || turtle.mode === 'water'
+  if (crawl.eatT > 0) return false // 吃完再說
+  if (crawlFree()) return crawl.mode === 'walk' && crawl.ny < -0.7
+  return actor.lift <= 0 && Math.abs(actor.vx) <= 5
+}
+
+/** 想拍鍵盤但不在平的地方：先下來。 */
+function comeDownToType() {
+  if (drag || feast || (scene && scene.hold) || fainted()) return
+  if (isFlyer()) {
+    // 飛著的：不再繞圈，直接找地方降落
+    if (bird.mode === 'fly' && bird.thrownT <= 0 && !(bird.target && bird.target.perch)) {
+      bird.route = 0
+      bird.target = null
+    }
+  } else if (isSwimmer()) {
+    // 在畫面上游的：游回工具列的淺水
+    if (turtle.mode === 'swim' && !(turtle.target && turtle.target.kind === 'rest')) {
+      turtle.timer = 0
+      turtle.target = null
+    }
+  } else if (crawlFree() && crawl.mode === 'walk' && crawl.ny >= -0.7) {
+    crawlFall(crawl.nx * 60, 0) // 在牆上、天花板上：放手掉下來
+  }
+}
+
+function startTyping() {
+  const def = typingDef()
+  typing.on = true
+  typing.poof = 1
+  typing.queue = Math.min(typing.queue, 3)
+  typing.nextHit = 0.35 // 等鍵盤變出來再開始拍
+  actor.speed = 0
+  actor.pause = 0
+  if (def.style === 'front') {
+    // 鍵盤放在面前：前面沒地方放的話轉過去（沿著環爬的方向也要跟著換，不然下一格又轉回來）
+    const reach = (def.x + def.w / 2) * config.scale
+    if ((actor.dir > 0 && actor.x + reach > cur.right) || (actor.dir < 0 && actor.x - reach < cur.left)) {
+      actor.dir *= -1
+      crawl.move *= -1
+    }
+  }
+}
+
+/** 收起鍵盤。instant 是被抓走、停的視窗不見了之類的：鍵盤直接不見，不用慢慢收。 */
+function stopTyping(instant) {
+  if (typing.on && !instant) typing.poof = 1
+  typing.on = false
+  typing.queue = 0
+  if (instant) typing.k = 0
+}
+
+function stepTyping(dt) {
+  if (typing.fakeT > 0) {
+    typing.fakeT -= dt
+    if (Math.random() < dt * 8) onKeys({ count: Math.random() < 0.3 ? 2 : 1, distinct: 10 })
+  }
+  const now = performance.now()
+  typing.idle += dt
+  typing.cooldown = Math.max(0, typing.cooldown - dt)
+  typing.presses = typing.presses.filter((p) => now - p.t < TYPE_WINDOW_MS)
+  let count = 0
+  let distinct = 0
+  for (const p of typing.presses) {
+    count += p.n
+    distinct = Math.max(distinct, p.d)
+  }
+  const want = config.typingFx !== false && typing.cooldown <= 0 &&
+    (typing.on ? typing.idle < TYPE_STOP : count >= TYPE_START && distinct >= TYPE_DISTINCT && typing.idle < 1)
+  if (want && !typing.on) {
+    if (canType()) startTyping()
+    else comeDownToType()
+  } else if (typing.on && !want) {
+    stopTyping(false)
+  } else if (typing.on && !canType()) {
+    // 被抓走、掉下去、累倒了：鍵盤直接不見；被抓走的話一陣子內不再拿出來
+    if (drag) typing.cooldown = TYPE_COOLDOWN
+    stopTyping(true)
+  }
+  typing.k = approach(typing.k, typing.on ? 1 : 0, dt / (typing.on ? 0.35 : 0.25))
+
+  if (typing.on) {
+    typing.nextHit -= dt
+    if (typing.queue > 0 && typing.nextHit <= 0) {
+      hitKey()
+      typing.queue--
+      typing.nextHit = rand(0.7, 1.3) / TYPE_MAX_HITS
+    }
+  }
+  typing.bash[0] = Math.max(0, typing.bash[0] - dt * 4.5)
+  typing.bash[1] = Math.max(0, typing.bash[1] - dt * 4.5)
+  typing.hop = Math.max(0, typing.hop - dt * 7)
+  typing.jolt = Math.max(0, typing.jolt - dt * 9)
+  typing.poof = Math.max(0, typing.poof - dt * 2.2)
+  for (let i = typing.lit.length - 1; i >= 0; i--) {
+    typing.lit[i].life -= dt * 3
+    if (typing.lit[i].life <= 0) typing.lit.splice(i, 1)
+  }
+  const s = config.scale
+  for (let i = typing.glyphs.length - 1; i >= 0; i--) {
+    const g = typing.glyphs[i]
+    g.vy += 160 * s * dt
+    g.x += g.vx * dt
+    g.y += g.vy * dt
+    g.life -= dt * 1.1
+    if (g.life <= 0) typing.glyphs.splice(i, 1)
+  }
+}
+
+/** 拍一下：大多左右手輪流，拍到的那顆鍵亮起來，噴出一個字（偶爾是「噠」「啪」這種狀聲詞）。 */
+function hitKey() {
+  const def = typingDef()
+  const s = config.scale
+  const side = Math.random() < 0.8 ? -typing.side : typing.side
+  typing.side = side
+  typing.bash[side < 0 ? 0 : 1] = 1
+  typing.hop = 1
+  typing.jolt = 1
+  // 拍在哪一顆：用手拍的左手拍左半邊、右手拍右半邊；放在面前的拍靠自己那一邊；站上去的踩在腳下
+  const row = Math.floor(Math.random() * KB.ROWS)
+  let frac
+  if (def.style === 'hands') frac = side < 0 ? rand(0.06, 0.45) : rand(0.55, 0.94)
+  else if (def.style === 'front') frac = actor.dir > 0 ? rand(0.05, 0.45) : rand(0.55, 0.95)
+  else frac = 0.5 + side * rand(0.05, 0.35)
+  typing.lit.push({ row, frac, life: 1 })
+  if (typing.lit.length > 10) typing.lit.shift()
+
+  const o = keyboardOrigin()
+  const p = KB.keyPos(def.w, row, frac)
+  const big = Math.random() < 0.18
+  if (typing.glyphs.length > 18) typing.glyphs.shift()
+  typing.glyphs.push({
+    x: o.x + p.x * s,
+    y: o.y + p.y * s,
+    vx: (side * rand(10, 60) + rand(-20, 20)) * s,
+    vy: -rand(120, 190) * s,
+    ch: big ? TYPE_SOUNDS[Math.floor(Math.random() * TYPE_SOUNDS.length)] : TYPE_GLYPHS[Math.floor(Math.random() * TYPE_GLYPHS.length)],
+    big,
+    rot: rand(-0.4, 0.4),
+    life: 1,
+  })
+  if (isSwimmer() && turtle.mode === 'water' && Math.random() < 0.35) {
+    splash(o.x + rand(-20, 20) * s, groundY() - waterDepth(), 3, 0.5) // 在水面上拍得水花亂噴
+  }
+}
+
+/**
+ * 游泳類在水裡拍鍵盤：鍵盤浮在水面上（px）。站上去的稍微泡進水裡一點；
+ * 放在面前的泡深一點，泡在水裡的頭才敲得到。
+ */
+function typingFloat() {
+  if (!isSwimmer() || turtle.mode !== 'water') return 0
+  return waterDepth() - (typingDef().style === 'front' ? 6 : 3) * config.scale
+}
+
+/** 鍵盤底部中心在哪裡（視窗座標）。 */
+function keyboardOrigin() {
+  const def = typingDef()
+  const x = actor.x + (def.style === 'front' ? actor.dir * def.x * config.scale : 0)
+  return { x, y: feetY() - typingFloat() }
+}
+
+/** 站在鍵盤上的吉祥物要往上抬多少（px）：鍵盤變出來時跟著升上去，每踩一下彈一下。 */
+function typingLift() {
+  if (typing.k <= 0 || typingDef().style !== 'stomp') return 0
+  const s = config.scale
+  return (typingFloat() + KB.STAND * s) * Math.min(1, typing.k) + Math.sin(typing.hop * Math.PI) * 3 * s
+}
+
+function easeOutBack(t) {
+  const u = t - 1
+  return 1 + 2.7 * u * u * u + 1.7 * u * u
+}
+
+function keyboardOpts() {
+  return {
+    w: typingDef().w,
+    pop: typing.on ? easeOutBack(typing.k) : typing.k, // 變出來時彈一下，收起來直接縮小
+    lit: typing.lit,
+    jolt: typing.jolt,
+    hue: loadToHue(clamp(metrics.load || 0, 0, 100)), // 亮起來的鍵跟吉祥物一樣跟著負載變色
+  }
+}
+
+/** 'hands' 的鍵盤：交給畫法畫在身體和手中間（畫法那邊已經縮放過，原點是腳底中心）。 */
+function typingProp() {
+  if (typing.k <= 0 && typing.poof <= 0) return null
+  const o = keyboardOpts()
+  return (c) => {
+    KB.draw(c, o)
+    KB.drawPoof(c, { w: o.w, t: 1 - typing.poof })
+  }
+}
+
+/**
+ * 'stomp'、'front' 的鍵盤：原點是腳底，畫在吉祥物後面；站在鍵盤上的順便把吉祥物抬上去，
+ * 左右腳輪流踩的時候身體跟著歪一下。'hands' 的在 typingProp。
+ */
+function drawTypingProp(c) {
+  const def = typingDef()
+  if ((typing.k <= 0 && typing.poof <= 0) || def.style === 'hands') return
+  const s = config.scale
+  const o = keyboardOpts()
+  c.save()
+  c.translate(def.style === 'front' ? actor.dir * def.x * s : 0, -typingFloat())
+  c.scale(s, s)
+  KB.draw(c, o)
+  KB.drawPoof(c, { w: o.w, t: 1 - typing.poof })
+  c.restore()
+  if (def.style === 'stomp' && typing.k > 0) {
+    c.translate(0, -typingLift())
+    c.rotate((typing.bash[1] - typing.bash[0]) * 0.06)
+  }
+}
+
+/** 拍鍵盤噴出來的字（視窗座標），畫在吉祥物前面。 */
+function drawTypingGlyphs() {
+  if (!typing.glyphs.length) return
+  const s = config.scale
+  ctx.save()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  for (const g of typing.glyphs) {
+    ctx.save()
+    ctx.globalAlpha = Math.min(1, g.life * 2.5)
+    ctx.translate(g.x, g.y)
+    ctx.rotate(g.rot)
+    ctx.font = `bold ${Math.round((g.big ? 15 : 11) * s)}px "Segoe UI", "Microsoft JhengHei", sans-serif`
+    ctx.lineWidth = 3 * s
+    ctx.strokeStyle = 'rgba(20, 22, 27, 0.85)'
+    ctx.strokeText(g.ch, 0, 0)
+    ctx.fillStyle = g.big ? '#ffd84a' : '#f4f6fa'
+    ctx.fillText(g.ch, 0, 0)
+    ctx.restore()
+  }
+  ctx.restore()
+}
+
 // ---------------------------------------------------------------- 滑鼠
 
 // 視窗預設整片穿透（工具列和其他視窗才點得到），只有游標壓在吉祥物身上時才短暫接管。
@@ -3721,6 +4109,11 @@ window.addEventListener('click', (e) => {
     pinned = !pinned // 累倒了戳也不會跑，只切換數值標籤
     return
   }
+  if (typingNow()) {
+    // 拍鍵盤拍到一半被戳：鍵盤收掉，照平常一樣嚇一跳跑走，一陣子內不會再拿出來
+    stopTyping(true)
+    typing.cooldown = TYPE_COOLDOWN
+  }
   // 連點的話取消雙擊排好的「打開設定」，不然點一點設定視窗就跳出來了
   if (settingsTimer) {
     clearTimeout(settingsTimer)
@@ -3837,19 +4230,24 @@ window.crabAPI.onEgg((name) => {
     const label = { midautumn: '中秋', dragonboat: '端午', newyear: '春節', off: '關閉' }[egg.holidayPreview] || '依日期自動'
     egg.speechText = `節日預覽：${label}`
     egg.speechT = 3
+  } else if (name === 'typing') {
+    typing.fakeT = 8 // 假裝一直打字 8 秒
+    typing.cooldown = 0
   }
 })
+window.crabAPI.onKeys(onKeys)
 window.crabAPI.onConfig((data) => {
   const wasFlyer = isFlyer()
   const wasSwimmer = isSwimmer()
   const wasMascot = config.mascot
   const fishSX = actor.x + winOrigin.x // 換成黑熊之前鮭魚在哪（螢幕座標），彩蛋要用
-  config = { ...config, ...data }
+  config = withGuest({ ...config, ...data })
   // 吉祥物被隱藏時主程序已經把穿透設回去了，這邊的狀態要跟著重置
   if (config.showCrab === false) {
     hovering = false
     document.body.classList.remove('hot')
   }
+  if (config.mascot !== wasMascot) stopTyping(true) // 換了一隻：鍵盤是上一隻的
   // 從螃蟹換成小鳥：從地上開始
   if (isFlyer() && !wasFlyer) {
     actor.lift = 0
@@ -3886,7 +4284,7 @@ window.crabAPI.onPerches((data) => {
 })
 window.crabAPI.getLayout().then((l) => { if (l) applyLayout(l) }).catch(() => {})
 window.crabAPI.getConfig().then((c) => {
-  config = { ...config, ...c }
+  config = withGuest({ ...config, ...c })
   if (isFlyer()) landOn(groundPerch(), actor.x)
   syncRoe() // 上次還沒孵化的魚卵
 }).catch(() => {})

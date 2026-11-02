@@ -47,6 +47,7 @@ function drawTurtle(ctx, opts) {
     shadow = true,
     hat = null,     // 節日的帽子（holiday.js）
     time = 0,
+    peck = 0,       // 0..1，打字時伸長脖子、低頭用鼻子敲面前的鍵盤
   } = opts
 
   const low = detail === 'low'
@@ -82,7 +83,7 @@ function drawTurtle(ctx, opts) {
   // 遠的那一側（較暗）先畫在殼後面
   drawFlipper(ctx, 12, -8, front.far, 23 * (1 - flinch * 0.4), true, low)
   drawRearFlipper(ctx, -21, -5, back.far, true, low)
-  drawHead(ctx, { phase, pose, flinch, blink, heat, low, lw, hat })
+  drawHead(ctx, { phase, pose, flinch, blink, heat, low, lw, hat, peck })
   drawShell(ctx, low, lw)
   drawRearFlipper(ctx, -19, -3, back.near, false, low)
   drawFlipper(ctx, 14, -6, front.near, 25 * (1 - flinch * 0.4), false, low)
@@ -228,10 +229,10 @@ function drawShell(ctx, low, lw) {
   ctx.stroke()
 }
 
-function drawHead(ctx, { phase, pose, flinch, blink, heat, low, lw, hat }) {
+function drawHead(ctx, { phase, pose, flinch, blink, heat, low, lw, hat, peck = 0 }) {
   const bob = pose === 'land' ? Math.sin(phase) * 1.2 : Math.sin(phase * 0.5) * 0.8
-  const hx = 34 - flinch * 5
-  const hy = -12 + bob
+  const hx = 34 - flinch * 5 + peck * 6
+  const hy = -12 + bob + peck * 4
   // 脖子
   ctx.beginPath()
   ctx.moveTo(20, -13)

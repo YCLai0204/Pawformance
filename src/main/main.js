@@ -8,6 +8,7 @@ const path = require('path')
 
 const { Metrics } = require('./metrics')
 const { WindowWatcher } = require('./window-watcher')
+const { KeyWatcher } = require('./key-watcher')
 const { createCrabIcon } = require('./tray-icon')
 
 const APP_NAME = 'Monitor-CPU'
@@ -60,6 +61,7 @@ const DEFAULTS = {
   mascot: 'crab',         // MASCOTS 裡的其中一個
   roamScreen: false,      // 可以在整個畫面活動（每種吉祥物都適用）；關掉就只在底下的工具列上
   perchWindows: true,     // 整個畫面活動時可以到其他視窗上（小鳥停標題列、螃蟹爬上去）
+  typingFx: true,         // 一直打字的時候，吉祥物也拿出一個鍵盤亂拍
   showCrab: true,         // 在桌面（工具列上）顯示吉祥物
   showTray: true,         // 小圖示直接顯示在時鐘旁邊；關掉的話收進 ^ 裡面（圖示一直都在，才找得到設定）
   renderMode: 'auto',     // 繪圖方式：'auto' 依核心數自動選 | 'cpu' 省 GPU（關掉硬體加速）| 'gpu' 用顯示卡；重新啟動才生效
@@ -84,6 +86,7 @@ const SETTING_RULES = {
   scale: (v) => typeof v === 'number' && v >= 0.5 && v <= 2,
   displayId: (v) => v === null || screen.getAllDisplays().some((d) => d.id === v),
   perchWindows: isBool,
+  typingFx: isBool,
   showLabel: isBool,
   showCrab: isBool,
   showTray: isBool,
@@ -102,6 +105,7 @@ const PROMOTE_RETRY_MS = [1500, 3000, 6000, 12000, 20000]
 const CURSOR_POLL_MS = 100 // 多久讀一次游標位置（滑鼠鉤子收不到移動時的備案，見 startCursorPoll）
 
 let win = null
+let guests = [] // 測試用：「呼叫所有生物」叫出來的其他動物，每隻一片自己的透明視窗（開發時才有）
 let settingsWin = null
 let tray = null
 let metrics = null
@@ -120,6 +124,7 @@ const staticIcons = new Map()
 let birdFrame = 0
 let birdTimer = null
 const windowWatcher = new WindowWatcher()
+const keyWatcher = new KeyWatcher()
 let lastPerchesJson = ''
 
 const configPath = () => path.join(app.getPath('userData'), 'settings.json')
@@ -209,17 +214,25 @@ function positionWindow() {
     }
   }
   win.setBounds(bounds)
-  // 每台螢幕的範圍與地面（座標換成視窗內座標）。地面 = 工作區底部，也就是工具列上緣；
-  // 工具列在別邊或自動隱藏時工作區底部等於螢幕底部，吉祥物就直接站在螢幕底部。
-  layout = {
+  layout = layoutFor(bounds, expanded)
+  win.webContents.send('layout', layout)
+  positionGuests()
+}
+
+/**
+ * 視窗範圍 → 給 renderer 的版面：每台螢幕的範圍與地面（座標換成視窗內座標）。地面 = 工作區底部，也就是工具列上緣；
+ * 工具列在別邊或自動隱藏時工作區底部等於螢幕底部，吉祥物就直接站在螢幕底部。
+ */
+function layoutFor(bounds, isExpanded) {
+  return {
     width: bounds.width,
     height: bounds.height,
     originX: bounds.x,
     originY: bounds.y,
-    expanded,
+    expanded: isExpanded,
     free: freeRoam(),
-    homeId: d.id,
-    displays: all.map((x) => ({
+    homeId: targetDisplay().id,
+    displays: screen.getAllDisplays().map((x) => ({
       id: x.id,
       left: x.bounds.x - bounds.x,
       right: x.bounds.x + x.bounds.width - bounds.x,
@@ -228,7 +241,83 @@ function positionWindow() {
       ground: x.workArea.y + x.workArea.height - bounds.y,
     })),
   }
-  win.webContents.send('layout', layout)
+}
+
+// ---------------------------------------------------------------- 測試用：呼叫所有生物
+
+/**
+ * 設定視窗的測試按鈕（開發時才有）：把其他種動物也叫出來，每隻一片跟吉祥物一樣的透明視窗，
+ * 跑的是同一份 renderer（網址帶 ?guest=動物），所以彩蛋、打字拍鍵盤都是真的動作，可以一次看全部。
+ * 牠們不接滑鼠（一直穿透），彩蛋測試按鈕和按鍵會一起送給牠們。再按一次收回。
+ */
+function toggleGuests() {
+  if (guests.length) {
+    closeGuests()
+    return
+  }
+  const others = MASCOTS.filter((id) => id !== config.mascot && !(id === 'salmon' && config.salmonEgg))
+  others.forEach((id, i) => {
+    const g = new BrowserWindow({
+      width: 800,
+      height: BAR_HEIGHT,
+      frame: false,
+      transparent: true,
+      resizable: false,
+      movable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      focusable: false,
+      hasShadow: false,
+      show: false,
+      webPreferences: {
+        preload: path.join(__dirname, '..', 'preload', 'preload.js'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        backgroundThrottling: false,
+      },
+    })
+    g.setAlwaysOnTop(true, 'screen-saver')
+    g.setIgnoreMouseEvents(true)
+    g.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'), {
+      // slot 決定一開始站在工具列的哪裡，大家平均分開，不會全部疊在中間
+      query: { guest: id, slot: String(i + 1), slots: String(others.length + 1) },
+    })
+    g.once('ready-to-show', () => {
+      if (g.isDestroyed()) return
+      g.webContents.send('config', config)
+      positionGuests()
+      g.showInactive()
+    })
+    g.on('closed', () => { guests = guests.filter((x) => x !== g) })
+    guests.push(g)
+  })
+}
+
+function closeGuests() {
+  for (const g of guests) if (!g.isDestroyed()) g.destroy()
+  guests = []
+}
+
+/** 客人的視窗跟吉祥物一樣大、一樣位置；吉祥物被拖曳時視窗會展開，客人不用跟著展開。 */
+function positionGuests() {
+  if (!guests.length || !win || win.isDestroyed()) return
+  const d = targetDisplay()
+  const bounds = freeRoam()
+    ? { ...d.bounds }
+    : { x: d.bounds.x, y: d.bounds.y + d.bounds.height - BAR_HEIGHT, width: d.bounds.width, height: BAR_HEIGHT }
+  const l = layoutFor(bounds, false)
+  for (const g of guests) {
+    if (g.isDestroyed()) continue
+    g.setBounds(bounds)
+    g.webContents.send('layout', l)
+  }
+}
+
+/** 送給吉祥物的東西也送給客人一份。 */
+function sendToGuests(channel, data) {
+  for (const g of guests) if (!g.isDestroyed()) g.webContents.send(channel, data)
 }
 
 function createWindow() {
@@ -339,12 +428,24 @@ function computeWindowShapes(list) {
   return { perches, windows }
 }
 
+/** 開著「打字時拍鍵盤」、而且桌面上有吉祥物時才讀鍵盤（只數次數，見 key-watcher.js）。 */
+function applyKeyWatcher() {
+  if (config.typingFx && config.showCrab) keyWatcher.start()
+  else keyWatcher.stop()
+}
+
+keyWatcher.on('keys', (keys) => {
+  if (win && !win.isDestroyed()) win.webContents.send('keys', keys)
+  sendToGuests('keys', keys)
+})
+
 windowWatcher.on('windows', (list) => {
   const shapes = computeWindowShapes(list)
   const json = JSON.stringify(shapes)
   if (json === lastPerchesJson) return
   lastPerchesJson = json
   if (win && !win.isDestroyed()) win.webContents.send('perches', shapes)
+  sendToGuests('perches', shapes)
 })
 
 // ---------------------------------------------------------------- 系統匣圖示
@@ -646,6 +747,7 @@ function applyCrabVisibility() {
     win.hide()
   }
   applyWindowWatcher()
+  applyKeyWatcher()
 }
 
 /** 設定視窗切換「在右下角顯示小圖示」：照新的設定改 Windows 的紀錄（直接顯示 / 收進 ^）。 */
@@ -694,6 +796,13 @@ function applySettings(patch) {
     positionWindow()
   }
   if ('mascot' in clean || 'roamScreen' in clean || 'perchWindows' in clean) applyWindowWatcher()
+  if ('mascot' in clean && guests.length) {
+    // 叫出所有生物時換了吉祥物：重新叫一次，客人才不會跟吉祥物重複
+    closeGuests()
+    toggleGuests()
+  }
+  if ('showCrab' in clean && !config.showCrab) closeGuests()
+  if ('typingFx' in clean) applyKeyWatcher()
   if ('startOnLogin' in clean) applyLoginItem()
   return true
 }
@@ -803,6 +912,7 @@ function update(patch) {
   config = { ...config, ...patch }
   saveConfig()
   if (win && !win.isDestroyed()) win.webContents.send('config', config)
+  sendToGuests('config', config)
   sendToSettings('settings:state', settingsState())
   if ('mascot' in patch) applyTrayMascot()
 }
@@ -840,6 +950,7 @@ if (!app.requestSingleInstanceLock()) {
       lastMetrics = { cpu: { ...state.cpu }, gpu: { ...state.gpu }, load: currentLoad }
       refreshTrayIcon(currentLoad)
       if (win && !win.isDestroyed()) win.webContents.send('metrics', { ...state, load: currentLoad })
+      sendToGuests('metrics', { ...state, load: currentLoad })
       sendToSettings('settings:metrics', lastMetrics)
       if (tray) {
         tray.setToolTip(
@@ -874,16 +985,20 @@ if (!app.requestSingleInstanceLock()) {
   app.on('before-quit', () => {
     if (metrics) metrics.stop()
     windowWatcher.stop()
+    keyWatcher.stop()
+    closeGuests()
   })
 
-  ipcMain.on('set-interactive', (_e, value) => setInteractive(!!value))
+  // 「呼叫所有生物」叫出來的客人跑的是同一份 renderer，但不接滑鼠、不能拖，牠們送來的這些都不理
+  const fromMascot = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents
+  ipcMain.on('set-interactive', (e, value) => { if (fromMascot(e)) setInteractive(!!value) })
   // 吉祥物視窗發現游標一直在動、卻收不到滑鼠事件（鉤子被拿掉了）：重新接好，最多 10 秒一次
-  ipcMain.on('refresh-mouse', () => {
-    if (!interactive && Date.now() - lastMouseRefresh > 10000) refreshMouse()
+  ipcMain.on('refresh-mouse', (e) => {
+    if (fromMascot(e) && !interactive && Date.now() - lastMouseRefresh > 10000) refreshMouse()
   })
   // 吉祥物身上的右鍵選單直接掛在吉祥物視窗上，不依賴 tray
-  ipcMain.on('show-menu', () => {
-    if (!win || win.isDestroyed()) return
+  ipcMain.on('show-menu', (e) => {
+    if (!fromMascot(e)) return
     menuOpen = true
     // 視窗平常不能取得焦點（不搶目前視窗的焦點），但選單所屬的程式要在前景，點選單外面才會關掉，
     // 所以開選單時暫時讓它可以取得焦點，關掉後再改回來。
@@ -902,13 +1017,14 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.on('open-settings', openSettings)
   ipcMain.handle('get-config', () => config)
   ipcMain.handle('get-layout', () => layout)
-  ipcMain.on('set-expanded', (_e, value) => {
-    if (!!value === expanded) return
+  ipcMain.on('set-expanded', (e, value) => {
+    if (!fromMascot(e) || !!value === expanded) return
     expanded = !!value
     positionWindow()
   })
   // 吉祥物放開並落地後：記住牠在哪台螢幕，視窗縮回那台
-  ipcMain.on('drop-on-display', (_e, id) => {
+  ipcMain.on('drop-on-display', (e, id) => {
+    if (!fromMascot(e)) return
     const found = screen.getAllDisplays().find((d) => d.id === id)
     expanded = false
     if (found) update({ displayId: found.id })
@@ -928,12 +1044,16 @@ if (!app.requestSingleInstanceLock()) {
     app.quit()
   })
   // 吉祥物視窗告訴我們魚卵生在哪裡（螢幕座標），重新開程式時才放得回原位
-  ipcMain.on('salmon-egg-x', (_e, x) => {
-    if (config.salmonEgg && Number.isFinite(x)) update({ salmonEgg: { ...config.salmonEgg, x } })
+  ipcMain.on('salmon-egg-x', (e, x) => {
+    if (fromMascot(e) && config.salmonEgg && Number.isFinite(x)) update({ salmonEgg: { ...config.salmonEgg, x } })
   })
   // 彩蛋的測試按鈕（開發時才有）
   ipcMain.on('settings:test-egg', (_e, name) => {
-    if (app.isPackaged || !['dizzy', 'shake', 'rest', 'faint', 'holiday', 'feast', 'hatch', 'scoop', 'friends'].includes(name)) return
+    if (app.isPackaged || !['dizzy', 'shake', 'rest', 'faint', 'holiday', 'feast', 'hatch', 'scoop', 'friends', 'typing', 'all'].includes(name)) return
+    if (name === 'all') {
+      if (config.showCrab) toggleGuests() // 桌面上的吉祥物關掉時不叫
+      return
+    }
     // 換角色觸發的劇情：先換成前一隻，過一下再換成後一隻
     const SCENES = { feast: ['salmon', 'bear'], scoop: ['spoonbill', 'crab'], friends: ['turtle', 'dolphin'] }
     if (SCENES[name]) {
@@ -956,6 +1076,7 @@ if (!app.requestSingleInstanceLock()) {
       return
     }
     if (win && !win.isDestroyed()) win.webContents.send('egg', name)
+    sendToGuests('egg', name) // 叫出所有生物的時候大家一起做
   })
 }
 

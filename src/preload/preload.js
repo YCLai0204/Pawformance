@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('crabAPI', {
   onMouseReset: (cb) => ipcRenderer.on('mouse-reset', () => cb()),
   refreshMouse: () => ipcRenderer.send('refresh-mouse'),
   onEgg: (cb) => ipcRenderer.on('egg', (_e, name) => cb(name)),
+  onKeys: (cb) => ipcRenderer.on('keys', (_e, keys) => cb(keys)),
   salmonEggAt: (screenX) => ipcRenderer.send('salmon-egg-x', screenX),
   setExpanded: (value) => ipcRenderer.send('set-expanded', value),
   dropOnDisplay: (id) => ipcRenderer.send('drop-on-display', id),

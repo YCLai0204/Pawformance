@@ -78,6 +78,13 @@
         </span>
       </label>
       <label class="check">
+        <input type="checkbox" data-key="typingFx" />
+        <span>
+          <strong>打字時拍鍵盤</strong>
+          <small>一直打字的時候，吉祥物也會變出一個鍵盤跟著亂拍。只數按了幾下，不會記錄按了哪些鍵</small>
+        </span>
+      </label>
+      <label class="check">
         <input type="checkbox" data-key="showCrab" />
         <span>
           <strong>在桌面顯示吉祥物</strong>
@@ -131,6 +138,10 @@
       <h2>彩蛋測試（開發用）</h2>
       <p class="hint">只有用 npm start 執行時才會出現，打包後的 exe 看不到。</p>
       <div class="buttons">
+        <button type="button" class="btn" data-egg="all">呼叫所有生物（再按一次收回）</button>
+      </div>
+      <p class="hint">叫出來之後，下面的測試按鈕和打字會讓所有動物一起做。</p>
+      <div class="buttons">
         <button type="button" class="btn" data-egg="dizzy">連點 5 下</button>
         <button type="button" class="btn" data-egg="shake">用力甩</button>
         <button type="button" class="btn" data-egg="rest">休息提醒</button>
@@ -140,6 +151,7 @@
         <button type="button" class="btn" data-egg="hatch">魚卵立刻孵化</button>
         <button type="button" class="btn" data-egg="scoop">琵鷺撈螃蟹</button>
         <button type="button" class="btn" data-egg="friends">綠蠵龜和白海豚</button>
+        <button type="button" class="btn" data-egg="typing">打字拍鍵盤（假裝打 8 秒）</button>
       </div>
     </section>
   </main>
