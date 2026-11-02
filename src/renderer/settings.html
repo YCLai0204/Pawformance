@@ -2,7 +2,7 @@
 <html lang="zh-Hant">
 <head>
   <meta charset="utf-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self';" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:;" />
   <title>Monitor-CPU 設定</title>
   <link rel="stylesheet" href="settings.css" />
 </head>
@@ -24,156 +24,205 @@
         <span class="meter-bar"><span id="gpu-bar"></span></span>
       </div>
     </div>
+    <nav class="tabs" role="tablist" aria-label="設定分類">
+      <button type="button" role="tab" id="tab-mascot" data-tab="mascot" aria-controls="panel-mascot">吉祥物</button>
+      <button type="button" role="tab" id="tab-fun" data-tab="fun" aria-controls="panel-fun">小動作</button>
+      <button type="button" role="tab" id="tab-system" data-tab="system" aria-controls="panel-system">系統</button>
+      <button type="button" role="tab" id="tab-test" data-tab="test" aria-controls="panel-test" hidden>測試</button>
+    </nav>
   </header>
 
   <main>
-    <section class="card">
-      <h2>吉祥物</h2>
-      <div class="row">
-        <label class="row-label" for="mascot">角色</label>
-        <select id="mascot"></select>
-      </div>
-      <div class="row">
-        <label class="row-label" for="scale">大小</label>
-        <div class="range">
-          <input type="range" id="scale" min="0.6" max="1.6" step="0.05" />
-          <output id="scale-out"></output>
+    <!-- 吉祥物：長什麼樣子、在哪裡活動 -->
+    <div class="panel" role="tabpanel" id="panel-mascot" aria-labelledby="tab-mascot" data-panel="mascot">
+      <section class="card">
+        <h2>外觀</h2>
+        <div class="field">
+          <span class="row-label" id="mascot-label">角色</span>
+          <div class="mascots" id="mascot" role="radiogroup" aria-labelledby="mascot-label"></div>
         </div>
-      </div>
-      <div class="row">
-        <span class="row-label">跟著誰動</span>
-        <div class="seg" data-key="source">
-          <button type="button" data-value="cpu">CPU</button>
-          <button type="button" data-value="gpu">GPU</button>
-          <button type="button" data-value="max">取較高</button>
+        <div class="row">
+          <label class="row-label" for="scale">大小</label>
+          <div class="range">
+            <input type="range" id="scale" min="0.6" max="1.6" step="0.05" />
+            <output id="scale-out"></output>
+          </div>
         </div>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>活動範圍</h2>
-      <label class="check">
-        <input type="checkbox" data-key="roamScreen" />
-        <span>
-          <strong>可以在整個畫面活動</strong>
-          <small id="roam-desc"></small>
-        </span>
-      </label>
-      <label class="check sub" id="perch-row">
-        <input type="checkbox" data-key="perchWindows" />
-        <span>
-          <strong id="perch-title"></strong>
-          <small id="perch-desc"></small>
-        </span>
-      </label>
-    </section>
-
-    <section class="card">
-      <h2>顯示</h2>
-      <label class="check">
-        <input type="checkbox" data-key="showLabel" />
-        <span>
-          <strong>一直顯示數值標籤</strong>
-          <small>關掉的話，滑鼠移到吉祥物身上才會出現</small>
-        </span>
-      </label>
-      <label class="check">
-        <input type="checkbox" data-key="typingFx" />
-        <span>
-          <strong>打字時拍鍵盤</strong>
-          <small>一直打字的時候，吉祥物也會變出一個鍵盤跟著亂拍。只數按了幾下，不會記錄按了哪些鍵</small>
-        </span>
-      </label>
-      <label class="check">
-        <input type="checkbox" data-key="sleepIdle" />
-        <span>
-          <strong>太久沒動作就去睡覺</strong>
-          <small>5 分鐘沒碰鍵盤滑鼠，吉祥物就會停下來睡覺（小鳥會變出一張小床），一動就醒來</small>
-        </span>
-      </label>
-      <label class="check">
-        <input type="checkbox" data-key="mousePlay" />
-        <span>
-          <strong>跟滑鼠玩</strong>
-          <small>看影片、寫文件、逛網頁的時候，每隔幾分鐘會追著游標撲一下。玩遊戲時不會出來；不會移動游標，也不會擋到點擊</small>
-        </span>
-      </label>
-      <label class="check">
-        <input type="checkbox" data-key="showCrab" />
-        <span>
-          <strong>在桌面顯示吉祥物</strong>
-          <small id="showCrab-note"></small>
-        </span>
-      </label>
-      <label class="check">
-        <input type="checkbox" data-key="showTray" />
-        <span>
-          <strong>在右下角顯示小圖示</strong>
-          <small id="showTray-note"></small>
-        </span>
-      </label>
-      <div class="row">
-        <label class="row-label" for="display">顯示在螢幕</label>
-        <select id="display"></select>
-      </div>
-    </section>
-
-    <section class="card">
-      <h2>效能</h2>
-      <div class="row">
-        <span class="row-label">繪圖方式</span>
-        <div class="seg" data-key="renderMode">
-          <button type="button" data-value="auto">自動</button>
-          <button type="button" data-value="cpu">省 GPU</button>
-          <button type="button" data-value="gpu">用顯示卡</button>
+        <div class="row">
+          <span class="row-label">跟著誰動</span>
+          <div class="seg" data-key="source">
+            <button type="button" data-value="cpu">CPU</button>
+            <button type="button" data-value="gpu">GPU</button>
+            <button type="button" data-value="max">取較高</button>
+          </div>
         </div>
-      </div>
-      <p class="hint" id="render-info"></p>
-      <div class="buttons" id="relaunch-row" hidden>
-        <button type="button" class="btn" id="relaunch">重新啟動套用</button>
-      </div>
-    </section>
+      </section>
 
-    <section class="card">
-      <h2>系統</h2>
-      <label class="check">
-        <input type="checkbox" data-key="startOnLogin" />
-        <span>
-          <strong>開機時自動啟動</strong>
-          <small>登入 Windows 後自動開啟，不用自己點</small>
-        </span>
-      </label>
-      <div class="buttons">
-        <button type="button" class="btn" id="temp-help">溫度顯示 N/A？</button>
-        <button type="button" class="btn danger" id="quit">離開程式</button>
-      </div>
-    </section>
-    <section class="card" id="egg-test" hidden>
-      <h2>彩蛋測試（開發用）</h2>
-      <p class="hint">只有用 npm start 執行時才會出現，打包後的 exe 看不到。</p>
-      <div class="buttons">
-        <button type="button" class="btn" data-egg="all">呼叫所有生物（再按一次收回）</button>
-      </div>
-      <p class="hint">叫出來之後，下面的測試按鈕和打字會讓所有動物一起做。</p>
-      <div class="buttons">
-        <button type="button" class="btn" data-egg="dizzy">連點 5 下</button>
-        <button type="button" class="btn" data-egg="shake">用力甩</button>
-        <button type="button" class="btn" data-egg="rest">休息提醒</button>
-        <button type="button" class="btn" data-egg="faint">滿載累倒</button>
-        <button type="button" class="btn" data-egg="holiday">節日預覽（輪流切換）</button>
-        <button type="button" class="btn" data-egg="feast">黑熊吃鮭魚</button>
-        <button type="button" class="btn" data-egg="hatch">魚卵立刻孵化</button>
-        <button type="button" class="btn" data-egg="scoop">琵鷺撈螃蟹</button>
-        <button type="button" class="btn" data-egg="friends">綠蠵龜和白海豚</button>
-        <button type="button" class="btn" data-egg="typing">打字拍鍵盤（假裝打 12 秒）</button>
-        <button type="button" class="btn" data-egg="sleep">睡覺（假裝閒置 15 秒）</button>
-        <button type="button" class="btn" data-egg="play">跟滑鼠玩（假裝在休閒 15 秒）</button>
-      </div>
-    </section>
+      <section class="card">
+        <h2>活動範圍</h2>
+        <label class="check">
+          <input type="checkbox" data-key="roamScreen" />
+          <span>
+            <strong>可以在整個畫面活動</strong>
+            <small id="roam-desc"></small>
+          </span>
+        </label>
+        <label class="check sub" id="perch-row">
+          <input type="checkbox" data-key="perchWindows" />
+          <span>
+            <strong id="perch-title"></strong>
+            <small id="perch-desc"></small>
+          </span>
+        </label>
+        <div class="row">
+          <label class="row-label" for="display">顯示在螢幕</label>
+          <select id="display"></select>
+        </div>
+      </section>
+    </div>
+
+    <!-- 小動作：跟著使用者在做什麼而做的事 -->
+    <div class="panel" role="tabpanel" id="panel-fun" aria-labelledby="tab-fun" data-panel="fun" hidden>
+      <section class="card">
+        <h2>跟著你做的事</h2>
+        <label class="check">
+          <input type="checkbox" data-key="typingFx" />
+          <span>
+            <strong>打字時拍鍵盤</strong>
+            <small>一直打字的時候，變出一個鍵盤跟著亂拍</small>
+          </span>
+        </label>
+        <label class="check">
+          <input type="checkbox" data-key="sleepIdle" />
+          <span>
+            <strong>太久沒動作就去睡覺</strong>
+            <small>5 分鐘沒碰鍵盤滑鼠就睡覺，一動就醒來</small>
+          </span>
+        </label>
+        <label class="check">
+          <input type="checkbox" data-key="mousePlay" />
+          <span>
+            <strong>跟滑鼠玩</strong>
+            <small>看影片、寫文件、逛網頁時，偶爾追著游標撲一下；玩遊戲時不會</small>
+          </span>
+        </label>
+        <p class="hint">拍鍵盤只數按了幾下，不會記錄按了哪些鍵；跟滑鼠玩不會移動游標，也不會擋到點擊。</p>
+      </section>
+    </div>
+
+    <!-- 系統：顯示、效能、開機啟動、離開 -->
+    <div class="panel" role="tabpanel" id="panel-system" aria-labelledby="tab-system" data-panel="system" hidden>
+      <section class="card">
+        <h2>顯示</h2>
+        <label class="check">
+          <input type="checkbox" data-key="showLabel" />
+          <span>
+            <strong>一直顯示數值標籤</strong>
+            <small>關掉的話，滑鼠移到吉祥物身上才會出現</small>
+          </span>
+        </label>
+        <label class="check">
+          <input type="checkbox" data-key="showCrab" />
+          <span>
+            <strong>在桌面顯示吉祥物</strong>
+            <small id="showCrab-note"></small>
+          </span>
+        </label>
+        <label class="check">
+          <input type="checkbox" data-key="showTray" />
+          <span>
+            <strong>在右下角顯示小圖示</strong>
+            <small id="showTray-note"></small>
+          </span>
+        </label>
+      </section>
+
+      <section class="card">
+        <h2>效能</h2>
+        <div class="row">
+          <span class="row-label">繪圖方式</span>
+          <div class="seg" data-key="renderMode">
+            <button type="button" data-value="auto">自動</button>
+            <button type="button" data-value="cpu">省 GPU</button>
+            <button type="button" data-value="gpu">用顯示卡</button>
+          </div>
+        </div>
+        <p class="hint" id="render-now"></p>
+        <details class="more">
+          <summary>要選哪一種？</summary>
+          <p class="hint" id="render-info"></p>
+        </details>
+        <div class="buttons" id="relaunch-row" hidden>
+          <button type="button" class="btn" id="relaunch">重新啟動套用</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>其他</h2>
+        <label class="check">
+          <input type="checkbox" data-key="startOnLogin" />
+          <span>
+            <strong>開機時自動啟動</strong>
+            <small>登入 Windows 後自動開啟</small>
+          </span>
+        </label>
+        <div class="buttons">
+          <button type="button" class="btn" id="temp-help">溫度顯示 N/A？</button>
+          <button type="button" class="btn danger" id="quit">離開程式</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- 彩蛋測試：只有 npm start 才有 -->
+    <div class="panel" role="tabpanel" id="panel-test" aria-labelledby="tab-test" data-panel="test" hidden>
+      <section class="card" id="egg-test">
+        <h2>一起測試</h2>
+        <div class="buttons">
+          <button type="button" class="btn" data-egg="all">呼叫所有生物（再按一次收回）</button>
+        </div>
+        <p class="hint">叫出來之後，下面的測試按鈕和打字會讓所有動物一起做。只有用 npm start 執行時才看得到這一頁。</p>
+      </section>
+      <section class="card">
+        <h2>小動作</h2>
+        <div class="buttons">
+          <button type="button" class="btn" data-egg="typing">打字拍鍵盤（假裝打 12 秒）</button>
+          <button type="button" class="btn" data-egg="sleep">睡覺（假裝閒置 15 秒）</button>
+          <button type="button" class="btn" data-egg="play">跟滑鼠玩（假裝在休閒 15 秒）</button>
+        </div>
+      </section>
+      <section class="card">
+        <h2>彩蛋</h2>
+        <div class="buttons">
+          <button type="button" class="btn" data-egg="dizzy">連點 5 下</button>
+          <button type="button" class="btn" data-egg="shake">用力甩</button>
+          <button type="button" class="btn" data-egg="rest">休息提醒</button>
+          <button type="button" class="btn" data-egg="faint">滿載累倒</button>
+          <button type="button" class="btn" data-egg="holiday">節日預覽（輪流切換）</button>
+        </div>
+      </section>
+      <section class="card">
+        <h2>動物互動</h2>
+        <div class="buttons">
+          <button type="button" class="btn" data-egg="feast">黑熊吃鮭魚</button>
+          <button type="button" class="btn" data-egg="hatch">魚卵立刻孵化</button>
+          <button type="button" class="btn" data-egg="scoop">琵鷺撈螃蟹</button>
+          <button type="button" class="btn" data-egg="friends">綠蠵龜和白海豚</button>
+        </div>
+      </section>
+    </div>
   </main>
 
   <footer class="foot">設定會自動儲存。關掉這個視窗不會結束程式。</footer>
 
+  <!-- 角色的縮圖用吉祥物本身的畫法畫（跟右下角小圖示同一套 renderIcon） -->
+  <script src="crab.js"></script>
+  <script src="bird.js"></script>
+  <script src="bear.js"></script>
+  <script src="spoonbill.js"></script>
+  <script src="turtle.js"></script>
+  <script src="pangolin.js"></script>
+  <script src="salmon.js"></script>
+  <script src="dolphin.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

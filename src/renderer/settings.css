@@ -128,12 +128,57 @@ h1 {
   transition: width 400ms ease, background-color 400ms ease;
 }
 
+/* 分頁：吉祥物 / 小動作 / 系統（開發時多一頁測試） */
+.tabs {
+  margin: 12px -4px -12px;
+  display: flex;
+  gap: 4px;
+}
+
+.tabs button {
+  border: 0;
+  background: transparent;
+  padding: 8px 12px 10px;
+  color: var(--muted);
+  font-weight: 600;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+}
+
+.tabs button:hover {
+  color: var(--text);
+}
+
+.tabs button.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
 main {
   flex: 1;
   padding: 12px 16px 4px;
+}
+
+.panel {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+/* 收起來的長說明（例如繪圖方式要選哪一種） */
+.more summary {
+  font-size: 12px;
+  color: var(--muted);
+  cursor: pointer;
+  width: fit-content;
+}
+
+.more summary:hover {
+  color: var(--text);
+}
+
+.more .hint {
+  margin-top: 6px;
 }
 
 .card {
@@ -169,6 +214,99 @@ h2 {
 
 .row-label {
   font-weight: 500;
+}
+
+/* 標題在上、內容在下的一列（例如角色縮圖） */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* 角色：一類一排（空中、水裡、地上），左邊是分類名稱，右邊一格一格的縮圖；每排都是三欄才會對齊 */
+.mascots {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.mascot-group {
+  display: grid;
+  grid-template-columns: 34px repeat(3, 1fr);
+  gap: 6px;
+  align-items: stretch;
+}
+
+.mascot-group + .mascot-group {
+  padding-top: 6px;
+  border-top: 1px dashed var(--card-border);
+}
+
+.mascot-group-name {
+  align-self: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  writing-mode: vertical-rl;
+  letter-spacing: 4px;
+  justify-self: center;
+}
+
+.mascot {
+  border: 1.5px solid transparent;
+  background: var(--control);
+  border-radius: 8px;
+  padding: 4px 4px 3px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+.mascot:hover {
+  background: var(--control-hover);
+}
+
+.mascot.on {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--control));
+}
+
+.mascot img {
+  width: 46px;
+  height: 46px;
+}
+
+.mascot-name {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.mascot.on .mascot-name {
+  font-weight: 600;
+}
+
+.mascot-note {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mascot-note:empty {
+  display: none;
+}
+
+.mascot:disabled {
+  cursor: not-allowed;
+}
+
+.mascot:disabled img {
+  opacity: 0.35;
+  filter: grayscale(1);
 }
 
 .seg {

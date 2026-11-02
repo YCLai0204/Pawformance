@@ -3,9 +3,9 @@
 const api = window.settingsAPI
 let state = null
 
-/** 角色下拉選單的分區，照這個順序排。 */
+/** 角色縮圖的分區，照這個順序排。 */
 const GROUPS = [
-  { id: 'sky', name: '天上' },
+  { id: 'sky', name: '空中' },
   { id: 'water', name: '水裡' },
   { id: 'land', name: '地上' },
 ]
@@ -115,7 +115,9 @@ function render(next) {
   const c = state.config
 
   $('#version').textContent = `v${state.version}`
-  $('#egg-test').hidden = !state.dev
+  // 彩蛋的測試按鈕只有用 npm start 跑的時候才有
+  $('#tab-test').hidden = !state.dev
+  if (!state.dev && currentTab === 'test') showTab('mascot')
 
   for (const seg of $$('[data-key].seg, [data-key].choices')) {
     for (const b of seg.querySelectorAll('button')) {
@@ -127,7 +129,7 @@ function render(next) {
 
   for (const box of $$('input[type=checkbox][data-key]')) box.checked = !!c[box.dataset.key]
 
-  $('#mascot').value = c.mascot
+  renderMascots(c.mascot)
   renderSalmonEgg()
 
   const scale = $('#scale')
@@ -165,20 +167,20 @@ function render(next) {
   renderMetrics(state.metrics)
 }
 
-/** 彩蛋：鮭魚被黑熊吃掉後留下魚卵，孵化前鮭魚不能選，選單上顯示倒數。 */
+/** 彩蛋：鮭魚被黑熊吃掉後留下魚卵，孵化前鮭魚不能選，縮圖上顯示倒數。 */
 function renderSalmonEgg() {
-  const option = $('#mascot option[value="salmon"]')
-  if (!option) return
+  const tile = $('#mascot .mascot[data-value="salmon"]')
+  if (!tile) return
   const egg = state && state.config.salmonEgg
-  const name = (MASCOTS.find((m) => m.id === 'salmon') || {}).name
+  const note = tile.querySelector('.mascot-note')
   if (!egg) {
-    option.disabled = false
-    option.textContent = name
+    tile.disabled = false
+    note.textContent = ''
     return
   }
   const left = Math.max(0, Math.ceil((egg.hatchAt - Date.now()) / 1000))
-  option.disabled = true
-  option.textContent = `${name}（孵化中 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}）`
+  tile.disabled = true
+  note.textContent = `孵化中 ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
 }
 setInterval(renderSalmonEgg, 1000)
 
@@ -191,11 +193,11 @@ function renderRender(r) {
     ? `這台電腦有 ${r.cores} 個邏輯核心，CPU 多用一點幾乎感覺不到，所以自動選「${RENDER_NAME.cpu}」。`
     : `這台電腦只有 ${r.cores} 個邏輯核心，改用 CPU 繪圖會比較吃力，所以自動選「${RENDER_NAME.gpu}」。`
   const lines = [
-    `目前使用：${RENDER_NAME[r.active]}`,
     why,
     '・省 GPU：GPU 大約再省一半，CPU 稍微多用一點，適合核心多的電腦、或打遊戲時想把顯示卡留給遊戲。',
     '・用顯示卡：CPU 用得最少，適合入門款筆電；用電池時覺得耗電也可以試試這個。',
   ]
+  $('#render-now').textContent = `目前使用：${RENDER_NAME[r.active]}`
   $('#render-info').textContent = lines.join('\n')
   $('#relaunch-row').hidden = r.next === r.active
   $('#relaunch').textContent = `重新啟動，改用「${RENDER_NAME[r.next]}」`
@@ -218,23 +220,122 @@ function meter(id, load, temp) {
   bar.style.setProperty('--hue', String(Math.round(186 - pct * 1.86)))
 }
 
+// ---------------------------------------------------------------- 分頁
+
+// 吉祥物 / 小動作 / 系統（開發時多一頁測試）；記住上次開的是哪一頁，下次打開設定視窗直接回到那裡
+const TAB_KEY = 'settings-tab'
+let currentTab = 'mascot'
+
+function showTab(id) {
+  const tab = $(`[data-tab="${id}"]`)
+  if (!tab || tab.hidden) id = 'mascot'
+  currentTab = id
+  for (const b of $$('[data-tab]')) {
+    const on = b.dataset.tab === id
+    b.classList.toggle('on', on)
+    b.setAttribute('aria-selected', String(on))
+    b.tabIndex = on ? 0 : -1
+  }
+  for (const p of $$('[data-panel]')) p.hidden = p.dataset.panel !== id
+  try { localStorage.setItem(TAB_KEY, id) } catch (_) { /* 存不了就算了，下次從第一頁開始 */ }
+}
+
+for (const b of $$('[data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab))
+// 左右鍵切換分頁
+$('.tabs').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+  const tabs = $$('[data-tab]').filter((b) => !b.hidden)
+  const i = tabs.findIndex((b) => b.dataset.tab === currentTab)
+  const next = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]
+  showTab(next.dataset.tab)
+  next.focus()
+})
+
 // ---------------------------------------------------------------- 事件
 
-// 角色下拉選單由 MASCOTS 產生，依 GROUPS 分成天上、水裡、地上幾區
+// 角色是一格一格的縮圖，由 MASCOTS 產生，依 GROUPS 分成空中、水裡、地上三排。
+// 縮圖用吉祥物本身的畫法畫（跟右下角小圖示同一套 renderIcon），照螢幕縮放畫清楚一點
+const THUMB = 46
+function mascotThumb(id) {
+  const px = Math.round(THUMB * Math.max(1, window.devicePixelRatio || 1))
+  try {
+    if (id === 'crab') return window.CrabArt.renderIcon(px)
+    if (id === 'bird') return window.BirdArt.renderIcon(px)
+    return window.MascotArt[id].renderIcon(px)
+  } catch (_) {
+    return null // 畫不出來就只顯示名字
+  }
+}
+
+function mascotTile(m) {
+  const b = document.createElement('button')
+  b.type = 'button'
+  b.className = 'mascot'
+  b.dataset.value = m.id
+  b.setAttribute('role', 'radio')
+  b.title = m.name
+  const url = mascotThumb(m.id)
+  if (url) {
+    const img = document.createElement('img')
+    img.src = url
+    img.alt = ''
+    img.width = THUMB
+    img.height = THUMB
+    b.append(img)
+  }
+  const name = document.createElement('span')
+  name.className = 'mascot-name'
+  name.textContent = m.name
+  const note = document.createElement('span')
+  note.className = 'mascot-note'
+  b.append(name, note)
+  b.addEventListener('click', () => {
+    if (!b.disabled) change({ mascot: m.id })
+  })
+  return b
+}
+
+// 一類一排：左邊是分類名稱（空中、水裡、地上），右邊是這一類的角色
 $('#mascot').replaceChildren(
   ...GROUPS.map((g) => {
-    const group = document.createElement('optgroup')
-    group.label = g.name
-    for (const m of MASCOTS.filter((m) => m.group === g.id)) {
-      const o = document.createElement('option')
-      o.value = m.id
-      o.textContent = m.name
-      group.append(o)
-    }
-    return group
-  }).filter((group) => group.children.length)
+    const list = MASCOTS.filter((m) => m.group === g.id)
+    if (!list.length) return null
+    const row = document.createElement('div')
+    row.className = 'mascot-group'
+    row.setAttribute('role', 'group')
+    row.setAttribute('aria-label', g.name)
+    const label = document.createElement('span')
+    label.className = 'mascot-group-name'
+    label.textContent = g.name
+    row.append(label, ...list.map(mascotTile))
+    return row
+  }).filter(Boolean)
 )
-$('#mascot').addEventListener('change', (e) => change({ mascot: e.target.value }))
+
+/** 角色縮圖：選到的那一格亮起來。 */
+function renderMascots(id) {
+  for (const b of $$('#mascot .mascot')) {
+    const on = b.dataset.value === id
+    b.classList.toggle('on', on)
+    b.setAttribute('aria-checked', String(on))
+    b.tabIndex = on ? 0 : -1
+  }
+}
+
+// 方向鍵在角色之間移動、直接選起來（跟單選按鈕一樣）
+$('#mascot').addEventListener('keydown', (e) => {
+  const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]
+  if (!step) return
+  e.preventDefault()
+  const tiles = $$('#mascot .mascot')
+  let i = tiles.findIndex((b) => b.classList.contains('on'))
+  for (let n = 0; n < tiles.length; n++) {
+    i = (i + step + tiles.length) % tiles.length
+    if (!tiles[i].disabled) break
+  }
+  tiles[i].focus()
+  tiles[i].click()
+})
 
 for (const seg of $$('[data-key].seg, [data-key].choices')) {
   seg.addEventListener('click', (e) => {
@@ -264,5 +365,8 @@ api.onState(render)
 api.onMetrics(renderMetrics)
 api.get().then((s) => {
   render(s)
+  let saved = 'mascot'
+  try { saved = localStorage.getItem(TAB_KEY) || 'mascot' } catch (_) { /* 讀不到就從第一頁開始 */ }
+  showTab(saved)
   window.scrollTo(0, 0)
 })
