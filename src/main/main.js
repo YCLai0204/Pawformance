@@ -11,11 +11,13 @@ const { WindowWatcher } = require('./window-watcher')
 const { KeyWatcher } = require('./key-watcher')
 const { createCrabIcon } = require('./tray-icon')
 
-const APP_NAME = 'Monitor-CPU'
-// 改名前用過的設定資料夾；新資料夾還沒有設定檔時，會從這裡複製一份過來
-const LEGACY_DATA_DIRS = ['crab-monitor']
+const APP_NAME = 'Pawformance'       // 設定資料夾、開機啟動的登錄檔項目、單一執行個體鎖都用這個
+const APP_LABEL = '爪印 Pawformance' // 畫面上看到的名字：視窗標題、小圖示的提示、選單
+// 改名前用過的名字（新的在前）：設定資料夾還沒有設定檔時，從第一個有的複製一份過來；
+// 舊名字的開機啟動項目也會清掉，免得開機時舊版 exe 也跟著跑起來
+const LEGACY_NAMES = ['Monitor-CPU', 'crab-monitor']
 
-// 設定資料夾固定叫 Monitor-CPU，不隨 package.json 的 name 或打包工具的預設而變。
+// 設定資料夾固定叫 Pawformance，不隨 package.json 的 name 或打包工具的預設而變。
 // 單一執行個體鎖也是跟著這個資料夾走，所以要在 requestSingleInstanceLock 之前設定。
 app.setName(APP_NAME)
 app.setPath('userData', path.join(app.getPath('appData'), APP_NAME))
@@ -153,8 +155,18 @@ let lastPerchesJson = ''
 const configPath = () => path.join(app.getPath('userData'), 'settings.json')
 
 function migrateLegacySettings() {
+  // 設定視窗自己記的東西（明亮／黑暗、上次開的分頁）存在 Local Storage，跟設定檔分開搬
+  const storage = path.join(app.getPath('userData'), 'Local Storage')
+  if (!fs.existsSync(storage)) {
+    for (const dir of LEGACY_NAMES) {
+      const legacy = path.join(app.getPath('appData'), dir, 'Local Storage')
+      if (!fs.existsSync(legacy)) continue
+      try { fs.cpSync(legacy, storage, { recursive: true }) } catch (_) { /* 搬不過來就從預設開始 */ }
+      break
+    }
+  }
   if (fs.existsSync(configPath())) return
-  for (const dir of LEGACY_DATA_DIRS) {
+  for (const dir of LEGACY_NAMES) {
     const legacy = path.join(app.getPath('appData'), dir, 'settings.json')
     if (!fs.existsSync(legacy)) continue
     try {
@@ -601,7 +613,7 @@ function applyTrayMascot() {
 function createTray() {
   lastIconLoad = -1
   tray = new Tray(trayImage(bucketOf(currentLoad)))
-  tray.setToolTip(APP_NAME)
+  tray.setToolTip(APP_LABEL)
   tray.setContextMenu(buildMenu())
   tray.on('click', openSettings) // 左鍵直接開設定，右鍵才是選單
   applyTrayMascot()
@@ -634,8 +646,8 @@ function destroyTray() {
  */
 const PROMOTE_TRAY_PS = [
   "$ErrorActionPreference = 'SilentlyContinue'",
-  '$exe = $env:MONITOR_CPU_EXE',
-  '$want = [int]$env:MONITOR_CPU_PROMOTE',
+  '$exe = $env:PAWFORMANCE_EXE',
+  '$want = [int]$env:PAWFORMANCE_PROMOTE',
   "$result = 'notfound'",
   "foreach ($key in Get-ChildItem 'HKCU:\\Control Panel\\NotifyIconSettings') {",
   '  $p = Get-ItemProperty $key.PSPath',
@@ -674,7 +686,7 @@ function syncTrayPromotion(attempt, force) {
   execFile(
     'powershell.exe',
     ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(PROMOTE_TRAY_PS, 'utf16le').toString('base64')],
-    { windowsHide: true, timeout: 15000, env: { ...process.env, MONITOR_CPU_EXE: exe, MONITOR_CPU_PROMOTE: config.showTray ? '1' : '0' } },
+    { windowsHide: true, timeout: 15000, env: { ...process.env, PAWFORMANCE_EXE: exe, PAWFORMANCE_PROMOTE: config.showTray ? '1' : '0' } },
     (_err, stdout) => {
       const result = String(stdout || '').trim()
       if (result === 'changed' || result === 'already') {
@@ -721,6 +733,8 @@ function applyLoginItem() {
   try {
     // 舊版用預設名稱寫入、路徑又是暫存資料夾，先清掉，免得留下一筆壞掉的紀錄
     if (process.platform === 'win32') app.setLoginItemSettings({ openAtLogin: false })
+    // 改名前的開機啟動項目（例如 Monitor-CPU）也清掉，不然開機時舊版 exe 會跟新版一起跑
+    if (process.platform === 'win32') for (const name of LEGACY_NAMES) app.setLoginItemSettings({ openAtLogin: false, name })
     app.setLoginItemSettings({ openAtLogin: !!config.startOnLogin, name: APP_NAME, ...loginItemOptions() })
   } catch (err) {
     console.error('[login item] 設定開機自動啟動失敗：', err)
@@ -881,7 +895,7 @@ function applySettings(patch) {
 /** 設定都搬到設定視窗了，選單只留入口。 */
 function buildMenu() {
   return Menu.buildFromTemplate([
-    { label: APP_NAME, enabled: false },
+    { label: APP_LABEL, enabled: false },
     { type: 'separator' },
     { label: '設定…', click: openSettings },
     { type: 'separator' },
@@ -929,7 +943,7 @@ function openSettings() {
     minHeight: 420,
     maximizable: false,
     fullscreenable: false,
-    title: `${APP_NAME} 設定`,
+    title: `${APP_LABEL} 設定`,
     icon: pawIcon || mascotIcon(), // 兩個小腳掌；還沒畫好的話先用吉祥物
     autoHideMenuBar: true,
     // 畫面出來前的底色，跟設定視窗的明亮／黑暗一致才不會閃一下（settings.css 的 --bg）
@@ -988,7 +1002,7 @@ function sendToSettings(channel, data) {
 async function showTemperatureHelp() {
   const options = {
     type: 'info',
-    title: APP_NAME,
+    title: APP_LABEL,
     message: '為什麼溫度顯示 N/A？',
     detail:
       'Windows 本身沒有提供通用的 CPU / GPU 溫度介面。筆電通常讀得到，' +

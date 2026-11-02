@@ -1,7 +1,7 @@
 {
-  "name": "monitor-cpu",
+  "name": "pawformance",
   "version": "1.2.0",
-  "description": "工具列上的吉祥物（目前是螃蟹），CPU / GPU 負載越高跑得越快、顏色也越紅。",
+  "description": "爪印 Pawformance：住在 Windows 工具列上的小動物，CPU / GPU 負載越高跑得越快、臉越紅。",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
@@ -16,8 +16,8 @@
     "electron-builder": "^24.13.3"
   },
   "build": {
-    "appId": "com.local.monitorcpu",
-    "productName": "Monitor-CPU",
+    "appId": "com.local.pawformance",
+    "productName": "Pawformance",
     "electronDist": "node_modules/electron/dist",
     "files": [
       "src/**/*",

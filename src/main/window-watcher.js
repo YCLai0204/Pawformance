@@ -19,7 +19,7 @@ using System;
 using System.Text;
 using System.Runtime.InteropServices;
 
-public static class MonitorCpuWindows {
+public static class PawformanceWindows {
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
 
@@ -72,11 +72,11 @@ public static class MonitorCpuWindows {
 const SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   `Add-Type -TypeDefinition @'\n${SOURCE}\n'@`,
-  '[MonitorCpuWindows]::Init()',
-  '$self = [int64]$env:MONITOR_CPU_HWND',
+  '[PawformanceWindows]::Init()',
+  '$self = [int64]$env:PAWFORMANCE_HWND',
   "$last = ''",
   'while ($true) {',
-  '  $s = [MonitorCpuWindows]::List($self)',
+  '  $s = [PawformanceWindows]::List($self)',
   '  if ($s -ne $last) { [Console]::Out.WriteLine($s); [Console]::Out.Flush(); $last = $s }',
   `  Start-Sleep -Milliseconds ${INTERVAL_MS}`,
   '}',
@@ -120,7 +120,7 @@ class WindowWatcher extends EventEmitter {
       child = spawn(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(SCRIPT, 'utf16le').toString('base64')],
-        { windowsHide: true, env: { ...process.env, MONITOR_CPU_HWND: this.excludeHwnd } }
+        { windowsHide: true, env: { ...process.env, PAWFORMANCE_HWND: this.excludeHwnd } }
       )
     } catch (_) {
       return

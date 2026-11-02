@@ -44,11 +44,13 @@ npm start
 npm run dist
 ```
 
-產生的 `dist\Monitor-CPU <版本>.exe`（約 70 MB）是免安裝的可攜檔，複製到別台 Windows 電腦上雙擊就能跑。
+產生的 `dist\Pawformance <版本>.exe`（約 70 MB）是免安裝的可攜檔，複製到別台 Windows 電腦上雙擊就能跑。
 
 > `build.electronDist` 特意指向 `node_modules/electron/dist`。electron-builder 預設會再去 GitHub 抓一份 115MB 的 Electron，而它的 8 執行緒分段下載器在某些網路環境會整個卡死（而且不會逾時重試）。`npm install` 早就把同版本抓好了，直接用現成的既快又不會卡。
 
-設定存在 `%APPDATA%\Monitor-CPU\settings.json`。改名前的舊設定（`%APPDATA%\crab-monitor`）會在第一次啟動時自動複製過來。
+設定存在 `%APPDATA%\Pawformance\settings.json`。改名前的舊設定（`%APPDATA%\Monitor-CPU`，更早是 `%APPDATA%\crab-monitor`）會在第一次啟動時自動複製過來（用複製的，舊版 exe 的設定不會不見），見 `main.js` 的 `LEGACY_NAMES`。
+
+名字：英文 `Pawformance`（paw ＋ performance）用在設定資料夾、開機啟動的登錄檔項目、單一執行個體鎖與 exe 檔名（`APP_NAME`）；畫面上顯示「爪印 Pawformance」（`APP_LABEL`）。
 
 ---
 
@@ -130,7 +132,7 @@ docs/              說明文件與 README 用的圖片（不會被打包進 exe�
 2. 到 `Options` → 勾選 **Remote Web Server 下方的 `WMI Provider`**
 3. 讓它留在背景（可以縮到系統匣）
 
-Monitor-CPU 會自動偵測到它開的 WMI namespace 並改用它的數據，**不用重開**，下一次取樣（約 2 秒）就會出現溫度。使用率不受影響，就算完全不裝，CPU 與 GPU 的使用率照樣正常運作。
+爪印會自動偵測到它開的 WMI namespace 並改用它的數據，**不用重開**，下一次取樣（約 2 秒）就會出現溫度。使用率不受影響，就算完全不裝，CPU 與 GPU 的使用率照樣正常運作。
 
 ---
 
@@ -209,7 +211,7 @@ Monitor-CPU 會自動偵測到它開的 WMI namespace 並改用它的數據，**
 
 ## 開機時自動啟動
 
-勾選後會寫入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `Monitor-CPU`。以前的版本有兩個問題，導致勾了也不會啟動：
+勾選後會寫入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `Pawformance`；改名前的 `Monitor-CPU`、`crab-monitor` 項目每次啟動都會清掉，免得開機時舊版 exe 也跟著跑。以前的版本有兩個問題，導致勾了也不會啟動：
 
 1. portable exe 執行時其實是先解壓到暫存資料夾再跑，以前登錄檔記的是暫存資料夾裡那份，登出後就被清掉了。現在改記你實際點的那個 exe（electron-builder 提供的 `PORTABLE_EXECUTABLE_FILE`）。
 2. Electron 寫入時不會幫路徑加引號，路徑有空白（例如使用者名稱「windows user」）時，Windows 會在空白處切斷路徑。現在路徑一律自己加引號。

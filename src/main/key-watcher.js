@@ -27,7 +27,7 @@ const SOURCE = String.raw`
 using System;
 using System.Runtime.InteropServices;
 
-public static class MonitorCpuKeys {
+public static class PawformanceKeys {
   [StructLayout(LayoutKind.Sequential)] struct LASTINPUTINFO { public uint cbSize; public uint dwTime; }
   [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
   [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO p);
@@ -128,7 +128,7 @@ public static class MonitorCpuKeys {
 const script = (keys, focus) => [
   "$ErrorActionPreference = 'Stop'",
   `Add-Type -TypeDefinition @'\n${SOURCE}\n'@`,
-  `[MonitorCpuKeys]::Run([int]$env:MONITOR_CPU_PARENT, $${keys}, $${focus}, ${POLL_MS}, ${REPORT_EVERY}, ${DISTINCT_MS}, ${FOCUS_MS})`,
+  `[PawformanceKeys]::Run([int]$env:PAWFORMANCE_PARENT, $${keys}, $${focus}, ${POLL_MS}, ${REPORT_EVERY}, ${DISTINCT_MS}, ${FOCUS_MS})`,
 ].join('\n')
 
 class KeyWatcher extends EventEmitter {
@@ -171,7 +171,7 @@ class KeyWatcher extends EventEmitter {
       child = spawn(
         'powershell.exe',
         ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script(this._want.keys, this._want.focus), 'utf16le').toString('base64')],
-        { windowsHide: true, env: { ...process.env, MONITOR_CPU_PARENT: String(process.pid) } }
+        { windowsHide: true, env: { ...process.env, PAWFORMANCE_PARENT: String(process.pid) } }
       )
     } catch (_) {
       return

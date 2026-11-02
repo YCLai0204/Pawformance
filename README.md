@@ -1,6 +1,6 @@
-# Monitor-CPU
+# 爪印 Pawformance
 
-一隻住在 Windows 工具列上的小動物。**CPU / GPU 負載越高，牠就跑得越快、臉越紅**，忙到不行還會累倒。
+一隻住在 Windows 工具列上的小動物。名字是 paw（腳掌）和 performance（效能）的雙關：牠用小腳掌幫你跑出電腦的效能。**CPU / GPU 負載越高，牠就跑得越快、臉越紅**，忙到不行還會累倒。
 
 ![八種吉祥物](docs/images/mascots.png)
 
@@ -31,10 +31,10 @@
 
 ## 下載與使用
 
-1. 到 `dist\` 拿 `Monitor-CPU <版本>.exe`（或自己打包，見[開發](#開發)），放在任何資料夾
+1. 到 `dist\` 拿 `Pawformance <版本>.exe`（或自己打包，見[開發](#開發)），放在任何資料夾
 2. 雙擊打開，吉祥物就會出現在工具列上，右下角時鐘旁邊也會多一個小圖示
 
-不需要安裝，也不需要管理員權限。設定存在 `%APPDATA%\Monitor-CPU\settings.json`。
+不需要安裝，也不需要管理員權限。設定存在 `%APPDATA%\Pawformance\settings.json`；從舊名字 Monitor-CPU 換過來的話，第一次打開會自動沿用原本的設定。
 
 **滑鼠操作**
 
@@ -67,7 +67,7 @@
 ## 常見問題
 
 **溫度顯示 N/A？**
-Windows 沒有通用的溫度介面，桌機多半讀不到。想看溫度的話，執行 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)，在 `Options` 勾選 **WMI Provider** 並讓它留在背景，Monitor-CPU 約 2 秒內就會自動改用它的數據。使用率不受影響，不裝也照常運作。
+Windows 沒有通用的溫度介面，桌機多半讀不到。想看溫度的話，執行 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)，在 `Options` 勾選 **WMI Provider** 並讓它留在背景，爪印約 2 秒內就會自動改用它的數據。使用率不受影響，不裝也照常運作。
 
 **吉祥物和小圖示都找不到了？**
 再打開一次 exe，就會把兩個都叫回來並打開設定視窗，不會多開第二隻。
@@ -85,7 +85,7 @@ Windows 沒有通用的溫度介面，桌機多半讀不到。想看溫度的話
 ```bash
 npm install
 npm start        # 開發版（設定視窗會多一頁「測試」，可以直接觸發各種彩蛋）
-npm run dist     # 打包成免安裝的 dist\Monitor-CPU <版本>.exe
+npm run dist     # 打包成免安裝的 dist\Pawformance <版本>.exe
 npm run icon     # 重新產生 exe 圖示（兩個小腳掌）
 ```
 
