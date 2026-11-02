@@ -1,6 +1,6 @@
 'use strict'
 
-const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, dialog, nativeImage, powerMonitor } = require('electron')
+const { app, BrowserWindow, Tray, Menu, ipcMain, screen, shell, dialog, nativeImage, powerMonitor, nativeTheme } = require('electron')
 const { execFile } = require('child_process')
 const fs = require('fs')
 const os = require('os')
@@ -880,6 +880,29 @@ function buildMenu() {
   ])
 }
 
+// 設定視窗的標題列（titleBarOverlay）：Windows 的標題列藏起來，最上面那條是設定視窗自己畫的，
+// 右上角的縮小、關閉按鈕還是 Windows 的，只是換成跟內容一樣的顏色（settings.css 的 --bg、--text、--muted）。
+// 明亮／黑暗由設定視窗告訴我們（settings:titlebar）；視窗沒在使用時按鈕的符號變淡，跟一般視窗一樣
+const TITLEBAR_HEIGHT = 34
+const TITLEBAR_COLORS = {
+  light: { color: '#fff6ea', symbolColor: '#4a3a30', inactive: '#b7a495' },
+  dark: { color: '#1f1d2e', symbolColor: '#f3eefc', inactive: '#7d7699' },
+}
+let settingsTheme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light'
+
+function applySettingsTitleBar() {
+  if (!settingsWin || settingsWin.isDestroyed()) return
+  const c = TITLEBAR_COLORS[settingsTheme]
+  try {
+    settingsWin.setTitleBarOverlay({
+      color: c.color,
+      symbolColor: settingsWin.isFocused() ? c.symbolColor : c.inactive,
+      height: TITLEBAR_HEIGHT,
+    })
+    settingsWin.setBackgroundColor(c.color)
+  } catch (_) { /* 舊版 Windows 不支援就維持原樣 */ }
+}
+
 function openSettings() {
   if (settingsWin && !settingsWin.isDestroyed()) {
     if (settingsWin.isMinimized()) settingsWin.restore()
@@ -890,7 +913,7 @@ function openSettings() {
   const work = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
   settingsWin = new BrowserWindow({
     width: 460,
-    height: Math.min(820, work.height - 40),
+    height: Math.min(820 + TITLEBAR_HEIGHT, work.height - 40), // 內容約 820px，加上自己畫的標題列
     useContentSize: true,
     resizable: true,
     minWidth: 380,
@@ -900,7 +923,14 @@ function openSettings() {
     title: `${APP_NAME} 設定`,
     icon: mascotIcon(),
     autoHideMenuBar: true,
-    backgroundColor: '#1b1e24',
+    // 畫面出來前的底色，跟設定視窗的明亮／黑暗一致才不會閃一下（settings.css 的 --bg）
+    backgroundColor: TITLEBAR_COLORS[settingsTheme].color,
+    titleBarStyle: 'hidden',
+    titleBarOverlay: {
+      color: TITLEBAR_COLORS[settingsTheme].color,
+      symbolColor: TITLEBAR_COLORS[settingsTheme].symbolColor,
+      height: TITLEBAR_HEIGHT,
+    },
     show: false,
     webPreferences: {
       preload: path.join(__dirname, '..', 'preload', 'settings-preload.js'),
@@ -920,6 +950,8 @@ function openSettings() {
   settingsWin.once('ready-to-show', reveal)
   settingsWin.webContents.once('did-finish-load', () => setTimeout(reveal, 300))
   settingsWin.on('closed', () => { settingsWin = null })
+  settingsWin.on('focus', applySettingsTitleBar)
+  settingsWin.on('blur', applySettingsTitleBar)
 }
 
 function settingsState() {
@@ -1104,6 +1136,12 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('settings:update', (_e, patch) => ({ ok: applySettings(patch), state: settingsState() }))
   ipcMain.on('settings:temp-help', () => { showTemperatureHelp() })
   ipcMain.on('settings:quit', () => { app.quit() })
+  // 設定視窗切換明亮／黑暗（或跟著 Windows 變了）：標題列跟著換色
+  ipcMain.on('settings:titlebar', (e, theme) => {
+    if (!settingsWin || settingsWin.isDestroyed() || e.sender !== settingsWin.webContents) return
+    settingsTheme = theme === 'light' ? 'light' : 'dark'
+    applySettingsTitleBar()
+  })
   // 換了繪圖方式要重新啟動才會生效。portable exe 要重開使用者點的那個 exe，
   // 不能重開暫存資料夾裡那份（結束時會被清掉）。
   ipcMain.on('settings:relaunch', () => {

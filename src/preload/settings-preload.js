@@ -11,4 +11,5 @@ contextBridge.exposeInMainWorld('settingsAPI', {
   quit: () => ipcRenderer.send('settings:quit'),
   relaunch: () => ipcRenderer.send('settings:relaunch'),
   testEgg: (name) => ipcRenderer.send('settings:test-egg', name),
+  setTitleBarTheme: (theme) => ipcRenderer.send('settings:titlebar', theme),
 })

@@ -130,11 +130,12 @@ function render(next) {
   for (const box of $$('input[type=checkbox][data-key]')) box.checked = !!c[box.dataset.key]
 
   renderMascots(c.mascot)
+  renderHello()
   renderSalmonEgg()
 
   const scale = $('#scale')
   if (document.activeElement !== scale) scale.value = String(c.scale)
-  $('#scale-out').textContent = `${Math.round(Number(scale.value) * 100)}%`
+  renderScale()
 
   // 活動範圍：每種吉祥物共用同一個開關，說明跟著角色換
   const text = mascotText(c.mascot)
@@ -207,6 +208,10 @@ function renderMetrics(m) {
   if (!m) return
   meter('cpu', m.cpu && m.cpu.load, m.cpu && m.cpu.temp)
   meter('gpu', m.gpu && m.gpu.load, m.gpu && m.gpu.temp)
+  if (state) {
+    state.metrics = m
+    renderHello() // 打招呼的心情跟著負載變
+  }
 }
 
 function meter(id, load, temp) {
@@ -219,6 +224,69 @@ function meter(id, load, temp) {
   // 跟吉祥物一樣：青色 → 紅色
   bar.style.setProperty('--hue', String(Math.round(186 - pct * 1.86)))
 }
+
+// ---------------------------------------------------------------- 打招呼
+
+/** 標頭：目前的角色跟你打招呼，心情跟著負載變（負載是吉祥物「跟著誰動」選的那個）。 */
+let helloId = null
+function renderHello() {
+  if (!state) return
+  const id = state.config.mascot
+  if (id !== helloId) {
+    helloId = id
+    const url = mascotThumb(id, 46)
+    const img = $('#hello-img')
+    img.hidden = !url
+    if (url) img.src = url
+  }
+  const name = (MASCOTS.find((m) => m.id === id) || {}).name || ''
+  const load = state.metrics && state.metrics.load
+  const mood = !(load >= 0) ? '今天也一起加油！'
+    : load < 25 ? '電腦很悠閒，我也慢慢晃～'
+      : load < 70 ? '電腦在忙，我也跟著跑！'
+        : '電腦好忙…我快跑不動了 💦'
+  $('#hello-line').textContent = `嗨～我是${name}，${mood}`
+}
+
+// ---------------------------------------------------------------- 明亮／黑暗模式
+
+// 'light'、'dark'，或 'system' 跟著 Windows 的設定；theme.js 在畫面出來前先讀同一個值套上去
+const THEME_KEY = 'settings-theme'
+
+function currentTheme() {
+  const t = document.documentElement.dataset.theme
+  return t === 'light' || t === 'dark' ? t : 'system'
+}
+
+function setTheme(t) {
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t
+  else delete document.documentElement.dataset.theme
+  try { localStorage.setItem(THEME_KEY, t) } catch (_) { /* 存不了就算了，這次照樣切換 */ }
+  renderTheme()
+}
+
+const systemDark = window.matchMedia('(prefers-color-scheme: dark)')
+
+function renderTheme() {
+  const t = currentTheme()
+  for (const b of $$('[data-theme-choice]')) {
+    const on = b.dataset.themeChoice === t
+    b.classList.toggle('on', on)
+    b.setAttribute('aria-checked', String(on))
+  }
+  // 最上面的標題列（右上角的縮小、關閉按鈕）是主程序設的顏色，要告訴它現在實際是明亮還是黑暗
+  const actual = t === 'system' ? (systemDark.matches ? 'dark' : 'light') : t
+  if (api.setTitleBarTheme) api.setTitleBarTheme(actual)
+}
+
+for (const b of $$('[data-theme-choice]')) b.addEventListener('click', () => setTheme(b.dataset.themeChoice))
+// 跟著 Windows 的時候，Windows 換了深淺色，標題列也要跟著換
+systemDark.addEventListener('change', () => { if (currentTheme() === 'system') renderTheme() })
+renderTheme()
+
+// 視窗沒在使用時，自己畫的標題列文字變淡（右上角按鈕的符號由主程序處理）
+window.addEventListener('blur', () => document.body.classList.add('inactive'))
+window.addEventListener('focus', () => document.body.classList.remove('inactive'))
 
 // ---------------------------------------------------------------- 分頁
 
@@ -256,8 +324,8 @@ $('.tabs').addEventListener('keydown', (e) => {
 // 角色是一格一格的縮圖，由 MASCOTS 產生，依 GROUPS 分成空中、水裡、地上三排。
 // 縮圖用吉祥物本身的畫法畫（跟右下角小圖示同一套 renderIcon），照螢幕縮放畫清楚一點
 const THUMB = 46
-function mascotThumb(id) {
-  const px = Math.round(THUMB * Math.max(1, window.devicePixelRatio || 1))
+function mascotThumb(id, size = THUMB) {
+  const px = Math.round(size * Math.max(1, window.devicePixelRatio || 1))
   try {
     if (id === 'crab') return window.CrabArt.renderIcon(px)
     if (id === 'bird') return window.BirdArt.renderIcon(px)
@@ -349,9 +417,19 @@ for (const box of $$('input[type=checkbox][data-key]')) {
   box.addEventListener('change', () => change({ [box.dataset.key]: box.checked }))
 }
 
+/** 大小的滑桿：右邊的百分比，和軌道左邊填色到哪裡（settings.css 的 --fill）。 */
+function renderScale() {
+  const scale = $('#scale')
+  const v = Number(scale.value)
+  const min = Number(scale.min)
+  const max = Number(scale.max)
+  scale.style.setProperty('--fill', `${((v - min) / (max - min)) * 100}%`)
+  $('#scale-out').textContent = `${Math.round(v * 100)}%`
+}
+
 const scale = $('#scale')
 scale.addEventListener('input', () => {
-  $('#scale-out').textContent = `${Math.round(Number(scale.value) * 100)}%`
+  renderScale()
   change({ scale: Number(scale.value) })
 })
 
@@ -368,5 +446,5 @@ api.get().then((s) => {
   let saved = 'mascot'
   try { saved = localStorage.getItem(TAB_KEY) || 'mascot' } catch (_) { /* 讀不到就從第一頁開始 */ }
   showTab(saved)
-  window.scrollTo(0, 0)
+  $('.scroll').scrollTop = 0
 })

@@ -4,13 +4,29 @@
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:;" />
   <title>Monitor-CPU 設定</title>
+  <!-- 明亮／黑暗模式要在畫面出來前套好，不然會閃一下 -->
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="settings.css" />
 </head>
 <body>
+  <!-- 自己畫的標題列：右上角的縮小、關閉是 Windows 的按鈕蓋在上面（主程序的 titleBarOverlay），拖這一條可以移動視窗 -->
+  <div class="titlebar">
+    <span class="titlebar-text"><span aria-hidden="true">🐾</span> Monitor-CPU 設定</span>
+  </div>
+
+  <div class="scroll">
   <header class="top">
-    <div class="title">
-      <h1>Monitor-CPU</h1>
-      <span class="version" id="version"></span>
+    <div class="hello">
+      <img id="hello-img" alt="" width="46" height="46" hidden />
+      <div class="hello-text">
+        <h1>Monitor-CPU <span class="version" id="version"></span></h1>
+        <p id="hello-line">嗨～</p>
+      </div>
+      <div class="theme" role="radiogroup" aria-label="外觀模式">
+        <button type="button" role="radio" data-theme-choice="light" title="明亮模式" aria-label="明亮模式">☀️</button>
+        <button type="button" role="radio" data-theme-choice="dark" title="黑暗模式" aria-label="黑暗模式">🌙</button>
+        <button type="button" role="radio" data-theme-choice="system" title="跟著 Windows 的設定" aria-label="跟著 Windows 的設定">💻</button>
+      </div>
     </div>
     <div class="live" aria-live="polite">
       <div class="meter">
@@ -25,10 +41,10 @@
       </div>
     </div>
     <nav class="tabs" role="tablist" aria-label="設定分類">
-      <button type="button" role="tab" id="tab-mascot" data-tab="mascot" aria-controls="panel-mascot">吉祥物</button>
-      <button type="button" role="tab" id="tab-fun" data-tab="fun" aria-controls="panel-fun">小動作</button>
-      <button type="button" role="tab" id="tab-system" data-tab="system" aria-controls="panel-system">系統</button>
-      <button type="button" role="tab" id="tab-test" data-tab="test" aria-controls="panel-test" hidden>測試</button>
+      <button type="button" role="tab" id="tab-mascot" data-tab="mascot" aria-controls="panel-mascot"><span class="tab-icon" aria-hidden="true">🐾</span>吉祥物</button>
+      <button type="button" role="tab" id="tab-fun" data-tab="fun" aria-controls="panel-fun"><span class="tab-icon" aria-hidden="true">✨</span>小動作</button>
+      <button type="button" role="tab" id="tab-system" data-tab="system" aria-controls="panel-system"><span class="tab-icon" aria-hidden="true">⚙️</span>系統</button>
+      <button type="button" role="tab" id="tab-test" data-tab="test" aria-controls="panel-test" hidden><span class="tab-icon" aria-hidden="true">🧪</span>測試</button>
     </nav>
   </header>
 
@@ -36,7 +52,7 @@
     <!-- 吉祥物：長什麼樣子、在哪裡活動 -->
     <div class="panel" role="tabpanel" id="panel-mascot" aria-labelledby="tab-mascot" data-panel="mascot">
       <section class="card">
-        <h2>外觀</h2>
+        <h2><span class="h-icon" aria-hidden="true">🎨</span>外觀</h2>
         <div class="field">
           <span class="row-label" id="mascot-label">角色</span>
           <div class="mascots" id="mascot" role="radiogroup" aria-labelledby="mascot-label"></div>
@@ -59,7 +75,7 @@
       </section>
 
       <section class="card">
-        <h2>活動範圍</h2>
+        <h2><span class="h-icon" aria-hidden="true">🗺️</span>活動範圍</h2>
         <label class="check">
           <input type="checkbox" data-key="roamScreen" />
           <span>
@@ -84,7 +100,7 @@
     <!-- 小動作：跟著使用者在做什麼而做的事 -->
     <div class="panel" role="tabpanel" id="panel-fun" aria-labelledby="tab-fun" data-panel="fun" hidden>
       <section class="card">
-        <h2>跟著你做的事</h2>
+        <h2><span class="h-icon" aria-hidden="true">💡</span>跟著你做的事</h2>
         <label class="check">
           <input type="checkbox" data-key="typingFx" />
           <span>
@@ -103,7 +119,7 @@
           <input type="checkbox" data-key="mousePlay" />
           <span>
             <strong>跟滑鼠玩</strong>
-            <small>看影片、寫文件、逛網頁時，偶爾追著游標撲一下；玩遊戲時不會</small>
+            <small>看影片、寫文件時，偶爾追著游標撲一下；玩遊戲時不會</small>
           </span>
         </label>
         <p class="hint">拍鍵盤只數按了幾下，不會記錄按了哪些鍵；跟滑鼠玩不會移動游標，也不會擋到點擊。</p>
@@ -113,7 +129,7 @@
     <!-- 系統：顯示、效能、開機啟動、離開 -->
     <div class="panel" role="tabpanel" id="panel-system" aria-labelledby="tab-system" data-panel="system" hidden>
       <section class="card">
-        <h2>顯示</h2>
+        <h2><span class="h-icon" aria-hidden="true">🖼️</span>顯示</h2>
         <label class="check">
           <input type="checkbox" data-key="showLabel" />
           <span>
@@ -138,7 +154,7 @@
       </section>
 
       <section class="card">
-        <h2>效能</h2>
+        <h2><span class="h-icon" aria-hidden="true">⚡</span>效能</h2>
         <div class="row">
           <span class="row-label">繪圖方式</span>
           <div class="seg" data-key="renderMode">
@@ -158,7 +174,7 @@
       </section>
 
       <section class="card">
-        <h2>其他</h2>
+        <h2><span class="h-icon" aria-hidden="true">🔧</span>其他</h2>
         <label class="check">
           <input type="checkbox" data-key="startOnLogin" />
           <span>
@@ -176,14 +192,14 @@
     <!-- 彩蛋測試：只有 npm start 才有 -->
     <div class="panel" role="tabpanel" id="panel-test" aria-labelledby="tab-test" data-panel="test" hidden>
       <section class="card" id="egg-test">
-        <h2>一起測試</h2>
+        <h2><span class="h-icon" aria-hidden="true">🎪</span>一起測試</h2>
         <div class="buttons">
           <button type="button" class="btn" data-egg="all">呼叫所有生物（再按一次收回）</button>
         </div>
         <p class="hint">叫出來之後，下面的測試按鈕和打字會讓所有動物一起做。只有用 npm start 執行時才看得到這一頁。</p>
       </section>
       <section class="card">
-        <h2>小動作</h2>
+        <h2><span class="h-icon" aria-hidden="true">✨</span>小動作</h2>
         <div class="buttons">
           <button type="button" class="btn" data-egg="typing">打字拍鍵盤（假裝打 12 秒）</button>
           <button type="button" class="btn" data-egg="sleep">睡覺（假裝閒置 15 秒）</button>
@@ -191,7 +207,7 @@
         </div>
       </section>
       <section class="card">
-        <h2>彩蛋</h2>
+        <h2><span class="h-icon" aria-hidden="true">🥚</span>彩蛋</h2>
         <div class="buttons">
           <button type="button" class="btn" data-egg="dizzy">連點 5 下</button>
           <button type="button" class="btn" data-egg="shake">用力甩</button>
@@ -201,7 +217,7 @@
         </div>
       </section>
       <section class="card">
-        <h2>動物互動</h2>
+        <h2><span class="h-icon" aria-hidden="true">🤝</span>動物互動</h2>
         <div class="buttons">
           <button type="button" class="btn" data-egg="feast">黑熊吃鮭魚</button>
           <button type="button" class="btn" data-egg="hatch">魚卵立刻孵化</button>
@@ -212,7 +228,8 @@
     </div>
   </main>
 
-  <footer class="foot">設定會自動儲存。關掉這個視窗不會結束程式。</footer>
+  <footer class="foot">設定會自動儲存 · 關掉這個視窗不會結束程式</footer>
+  </div>
 
   <!-- 角色的縮圖用吉祥物本身的畫法畫（跟右下角小圖示同一套 renderIcon） -->
   <script src="crab.js"></script>

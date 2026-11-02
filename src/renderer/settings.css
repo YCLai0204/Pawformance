@@ -1,39 +1,109 @@
-:root {
+/*
+ * 設定視窗。顏色都是 :root 上的變數：
+ *   預設跟著 Windows 的設定（prefers-color-scheme），標頭右上角可以切成明亮或黑暗（<html data-theme>，見 theme.js）
+ *   明亮是奶油色的白天，黑暗是紫藍色的晚上；強調色是吉祥物小鳥的綠色，點綴用粉紅色
+ */
+:root,
+:root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #1b1e24;
-  --card: #23272f;
-  --card-border: #2f3440;
-  --text: #e9ecf1;
-  --muted: #9aa3b2;
-  --accent: #7fb83a;
-  --accent-text: #0f1a05;
-  --control: #2c313b;
-  --control-hover: #353b47;
-  --danger: #e0664a;
-  --bar-track: #343a46;
+  --bg: #1f1d2e;
+  --dot: #2b2942;
+  --card: #2a2840;
+  --card-border: #3a3756;
+  --lift: #16142a;          /* 卡片、按鈕底下那一條，看起來像貼紙浮起來 */
+  --text: #f3eefc;
+  --muted: #a9a2c4;
+  --accent: #8ad16a;
+  --accent-soft: #34463a;
+  --accent-text: #10200a;
+  --pink: #ff9fbd;
+  --control: #34314d;
+  --control-hover: #3f3b5c;
+  --switch-off: #4a4668;
+  --danger: #ff7f8a;
+  --bar-track: #3a3756;
 }
 
 @media (prefers-color-scheme: light) {
-  :root {
+  :root:not([data-theme="dark"]) {
     color-scheme: light;
-    --bg: #f3f4f7;
+    --bg: #fff6ea;
+    --dot: #f6e6d2;
     --card: #ffffff;
-    --card-border: #e1e4ea;
-    --text: #1c2027;
-    --muted: #646d7c;
-    --accent: #5e9a1f;
+    --card-border: #f1dfca;
+    --lift: #f0dcc4;
+    --text: #4a3a30;
+    --muted: #9c8576;
+    --accent: #5fae3c;
+    --accent-soft: #e6f5dc;
     --accent-text: #ffffff;
-    --control: #eef0f4;
-    --control-hover: #e3e6ec;
-    --danger: #c64a2f;
-    --bar-track: #e3e6ec;
+    --pink: #ff86a5;
+    --control: #fcf0e2;
+    --control-hover: #f7e4cf;
+    --switch-off: #e8d7c4;
+    --danger: #e45d68;
+    --bar-track: #f4e4d2;
   }
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #fff6ea;
+  --dot: #f6e6d2;
+  --card: #ffffff;
+  --card-border: #f1dfca;
+  --lift: #f0dcc4;
+  --text: #4a3a30;
+  --muted: #9c8576;
+  --accent: #5fae3c;
+  --accent-soft: #e6f5dc;
+  --accent-text: #ffffff;
+  --pink: #ff86a5;
+  --control: #fcf0e2;
+  --control-hover: #f7e4cf;
+  --switch-off: #e8d7c4;
+  --danger: #e45d68;
+  --bar-track: #f4e4d2;
 }
 
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+/*
+ * 捲軸：螢幕比較矮（例如縮放 125%、150%）時內容放不下才會出現。
+ * 細細圓圓的一條，顏色跟著明亮／黑暗，滑鼠移上去才明顯一點；沒有上下的箭頭
+ */
+::-webkit-scrollbar {
+  width: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: var(--switch-off);
+  border-radius: 999px;
+  border: 3.5px solid transparent;
+  background-clip: content-box;
+  min-height: 40px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--muted);
+  border-width: 3px;
+}
+
+::-webkit-scrollbar-thumb:active {
+  background-color: var(--accent);
+}
+
+::-webkit-scrollbar-button,
+::-webkit-scrollbar-corner {
+  display: none;
 }
 
 /* .buttons 之類設了 display 的元素，hidden 屬性會被蓋掉 */
@@ -43,16 +113,61 @@
 
 html,
 body {
-  background: var(--bg);
+  background-color: var(--bg);
   color: var(--text);
   font: 14px/1.5 "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
 }
 
 body {
-  min-height: 100vh;
+  height: 100vh;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   user-select: none;
+}
+
+/* ---------------------------------------------------------------- 標題列 */
+
+/*
+ * Windows 的標題列藏起來了（主程序的 titleBarOverlay），這一條是自己畫的：拖著可以移動視窗。
+ * 右上角的縮小、關閉按鈕是 Windows 蓋上來的，顏色由主程序設成跟 --bg 一樣，所以這裡要用純色、不要底紋。
+ */
+.titlebar {
+  flex: none;
+  height: env(titlebar-area-height, 34px);
+  display: flex;
+  align-items: center;
+  padding-left: 14px;
+  padding-right: calc(100% - env(titlebar-area-width, 100%)); /* 不要壓到右上角的按鈕 */
+  background-color: var(--bg);
+  -webkit-app-region: drag;
+}
+
+.titlebar-text {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 160ms ease;
+}
+
+/* 視窗沒在使用時標題變淡，跟一般 Windows 視窗一樣 */
+body.inactive .titlebar-text {
+  opacity: 0.55;
+}
+
+/* 標題列以下才捲動，捲軸不會跑到標題列裡 */
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  /* 淡淡的小圓點底紋 */
+  background-image: radial-gradient(var(--dot) 1.2px, transparent 1.6px);
+  background-size: 18px 18px;
 }
 
 button,
@@ -62,29 +177,99 @@ input {
   color: inherit;
 }
 
+/* ---------------------------------------------------------------- 標頭 */
+
 .top {
-  padding: 14px 20px 12px;
-  border-bottom: 1px solid var(--card-border);
+  padding: 12px 18px 10px;
 }
 
-.title {
+.hello {
   display: flex;
-  align-items: baseline;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
+}
+
+#hello-img {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--card);
+  border: 2px solid var(--card-border);
+  box-shadow: 0 3px 0 var(--lift);
+  animation: bob 2.6s ease-in-out infinite;
+}
+
+@keyframes bob {
+  0%, 100% { transform: translateY(0) rotate(-3deg); }
+  50% { transform: translateY(-3px) rotate(3deg); }
+}
+
+.hello-text {
+  flex: 1;
+  min-width: 0;
 }
 
 h1 {
   font-size: 18px;
-  font-weight: 650;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
 .version {
   color: var(--muted);
   font-size: 12px;
+  font-weight: 500;
+  margin-left: 2px;
+}
+
+#hello-line {
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 右上角：明亮 / 黑暗 / 跟著 Windows */
+.theme {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--control);
+  border: 1.5px solid var(--card-border);
+}
+
+.theme button {
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  font-size: 14px;
+  line-height: 1;
+  filter: grayscale(0.6);
+  opacity: 0.7;
+}
+
+.theme button:hover {
+  opacity: 1;
+  filter: none;
+}
+
+.theme button.on {
+  background: var(--card);
+  box-shadow: 0 2px 0 var(--lift);
+  opacity: 1;
+  filter: none;
 }
 
 .live {
-  margin-top: 10px;
+  margin-top: 8px;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 14px;
@@ -102,19 +287,19 @@ h1 {
 .meter-name {
   color: var(--muted);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .meter-value {
   font-variant-numeric: tabular-nums;
-  font-weight: 600;
+  font-weight: 700;
   text-align: right;
 }
 
 .meter-bar {
   grid-column: 1 / -1;
-  height: 6px;
-  border-radius: 3px;
+  height: 8px;
+  border-radius: 999px;
   background: var(--bar-track);
   overflow: hidden;
 }
@@ -123,26 +308,32 @@ h1 {
   display: block;
   height: 100%;
   width: 0;
-  border-radius: 3px;
-  background: hsl(var(--hue, 186), 70%, 50%);
+  border-radius: 999px;
+  background: hsl(var(--hue, 186), 72%, 55%);
   transition: width 400ms ease, background-color 400ms ease;
 }
 
-/* 分頁：吉祥物 / 小動作 / 系統（開發時多一頁測試） */
+/* 分頁：吉祥物 / 小動作 / 系統（開發時多一頁測試），膠囊形狀 */
 .tabs {
-  margin: 12px -4px -12px;
+  margin-top: 10px;
   display: flex;
   gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--control);
+  border: 1.5px solid var(--card-border);
 }
 
 .tabs button {
+  flex: 1;
   border: 0;
   background: transparent;
-  padding: 8px 12px 10px;
+  padding: 6px 8px;
+  border-radius: 999px;
   color: var(--muted);
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
-  border-bottom: 2px solid transparent;
+  white-space: nowrap;
 }
 
 .tabs button:hover {
@@ -150,19 +341,327 @@ h1 {
 }
 
 .tabs button.on {
+  background: var(--card);
   color: var(--text);
-  border-bottom-color: var(--accent);
+  box-shadow: 0 2px 0 var(--lift);
 }
+
+.tab-icon {
+  margin-right: 5px;
+}
+
+/* ---------------------------------------------------------------- 內容 */
 
 main {
   flex: 1;
-  padding: 12px 16px 4px;
+  padding: 4px 16px 4px;
 }
 
 .panel {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.card {
+  background: var(--card);
+  border: 1.5px solid var(--card-border);
+  border-radius: 16px;
+  box-shadow: 0 3px 0 var(--lift);
+  padding: 10px 16px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+h2 {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.h-icon {
+  font-size: 14px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.row-label {
+  font-weight: 600;
+}
+
+/* 標題在上、內容在下的一列（例如角色縮圖） */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* 角色：一類一排（空中、水裡、地上），左邊是分類名稱，右邊一格一格的縮圖；每排都是三欄才會對齊 */
+.mascots {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.mascot-group {
+  display: grid;
+  grid-template-columns: 34px repeat(3, 1fr);
+  gap: 6px;
+  align-items: stretch;
+}
+
+.mascot-group + .mascot-group {
+  padding-top: 5px;
+  border-top: 1.5px dashed var(--card-border);
+}
+
+.mascot-group-name {
+  align-self: center;
+  justify-self: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  writing-mode: vertical-rl;
+  letter-spacing: 4px;
+}
+
+.mascot {
+  border: 2px solid transparent;
+  background: var(--control);
+  border-radius: 14px;
+  padding: 4px 4px 3px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  transition: transform 120ms ease;
+}
+
+.mascot:hover {
+  background: var(--control-hover);
+  transform: translateY(-1px);
+}
+
+.mascot.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  box-shadow: 0 3px 0 var(--accent);
+}
+
+.mascot img {
+  width: 46px;
+  height: 46px;
+}
+
+/* 選到的角色開心地跳一下 */
+.mascot.on img {
+  animation: hop 0.5s ease-out;
+}
+
+@keyframes hop {
+  0% { transform: translateY(0) scale(1, 1); }
+  30% { transform: translateY(-6px) scale(0.95, 1.05); }
+  60% { transform: translateY(0) scale(1.06, 0.94); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+
+.mascot-name {
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.mascot.on .mascot-name {
+  font-weight: 700;
+}
+
+.mascot-note {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.mascot-note:empty {
+  display: none;
+}
+
+.mascot:disabled {
+  cursor: not-allowed;
+  transform: none;
+}
+
+.mascot:disabled img {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+.seg {
+  display: inline-flex;
+  background: var(--control);
+  border-radius: 999px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.seg button {
+  border: 0;
+  background: transparent;
+  padding: 5px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.seg button:hover {
+  background: var(--control-hover);
+}
+
+.seg button.on {
+  background: var(--accent);
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+.range {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  max-width: 240px;
+}
+
+/*
+ * 大小的滑桿：圓圓的軌道，左邊已經選的那段填綠色（--fill 由 settings.js 設），
+ * 拉把是白色圓球加綠框，底下一條陰影像貼紙；右邊的百分比是一顆小膠囊
+ */
+.range input {
+  flex: 1;
+  appearance: none;
+  height: 22px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.range input::-webkit-slider-runnable-track {
+  height: 8px;
+  border-radius: 999px;
+  background: linear-gradient(to right, var(--accent) 0 var(--fill, 50%), var(--switch-off) var(--fill, 50%) 100%);
+}
+
+.range input::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  margin-top: -6px; /* (8 - 20) / 2，對齊軌道中間 */
+  border-radius: 50%;
+  background: #fff;
+  border: 3px solid var(--accent);
+  box-shadow: 0 2px 0 var(--lift);
+  transition: transform 120ms ease;
+}
+
+.range input:hover::-webkit-slider-thumb {
+  transform: scale(1.1);
+}
+
+.range input:active::-webkit-slider-thumb {
+  transform: scale(1.2);
+}
+
+.range output {
+  min-width: 48px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--control);
+  text-align: center;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+/* 開關：圓圓的滑動開關（還是原本的 checkbox，換個樣子） */
+.check {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.check input {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 38px;
+  height: 22px;
+  margin-top: 1px;
+  border-radius: 999px;
+  background: var(--switch-off);
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+
+.check input::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  transition: transform 160ms ease;
+}
+
+.check input:checked {
+  background: var(--accent);
+}
+
+.check input:checked::after {
+  transform: translateX(16px);
+}
+
+.check input:disabled {
+  cursor: not-allowed;
+}
+
+.check span {
+  display: flex;
+  flex-direction: column;
+}
+
+.check strong {
+  font-weight: 600;
+}
+
+.check small {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* 附屬在上一個開關底下的選項 */
+.check.sub {
+  margin-left: 50px;
+}
+
+.hint {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: pre-line;
 }
 
 /* 收起來的長說明（例如繪圖方式要選哪一種） */
@@ -181,256 +680,10 @@ main {
   margin-top: 6px;
 }
 
-.card {
-  background: var(--card);
-  border: 1px solid var(--card-border);
-  border-radius: 10px;
-  padding: 12px 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.card.disabled .choices,
-.card.disabled .check {
-  opacity: 0.45;
-  pointer-events: none;
-}
-
-h2 {
-  font-size: 13px;
-  font-weight: 650;
-  color: var(--muted);
-  letter-spacing: 0.3px;
-}
-
-.row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.row-label {
-  font-weight: 500;
-}
-
-/* 標題在上、內容在下的一列（例如角色縮圖） */
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-/* 角色：一類一排（空中、水裡、地上），左邊是分類名稱，右邊一格一格的縮圖；每排都是三欄才會對齊 */
-.mascots {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.mascot-group {
-  display: grid;
-  grid-template-columns: 34px repeat(3, 1fr);
-  gap: 6px;
-  align-items: stretch;
-}
-
-.mascot-group + .mascot-group {
-  padding-top: 6px;
-  border-top: 1px dashed var(--card-border);
-}
-
-.mascot-group-name {
-  align-self: center;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-  writing-mode: vertical-rl;
-  letter-spacing: 4px;
-  justify-self: center;
-}
-
-.mascot {
-  border: 1.5px solid transparent;
-  background: var(--control);
-  border-radius: 8px;
-  padding: 4px 4px 3px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 1px;
-  min-width: 0;
-}
-
-.mascot:hover {
-  background: var(--control-hover);
-}
-
-.mascot.on {
-  border-color: var(--accent);
-  background: color-mix(in srgb, var(--accent) 16%, var(--control));
-}
-
-.mascot img {
-  width: 46px;
-  height: 46px;
-}
-
-.mascot-name {
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
-.mascot.on .mascot-name {
-  font-weight: 600;
-}
-
-.mascot-note {
-  font-size: 11px;
-  color: var(--muted);
-}
-
-.mascot-note:empty {
-  display: none;
-}
-
-.mascot:disabled {
-  cursor: not-allowed;
-}
-
-.mascot:disabled img {
-  opacity: 0.35;
-  filter: grayscale(1);
-}
-
-.seg {
-  display: inline-flex;
-  background: var(--control);
-  border-radius: 8px;
-  padding: 3px;
-  gap: 2px;
-}
-
-.seg button {
-  border: 0;
-  background: transparent;
-  padding: 5px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  white-space: nowrap;
-}
-
-.seg button:hover {
-  background: var(--control-hover);
-}
-
-.seg button.on {
-  background: var(--accent);
-  color: var(--accent-text);
-  font-weight: 600;
-}
-
-.range {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 1;
-  max-width: 240px;
-}
-
-.range input {
-  flex: 1;
-  accent-color: var(--accent);
-}
-
-.range output {
-  min-width: 42px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
-.choices {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.choice {
-  text-align: left;
-  border: 1.5px solid var(--card-border);
-  background: var(--control);
-  border-radius: 8px;
-  padding: 10px 12px;
-  cursor: pointer;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.choice:hover {
-  background: var(--control-hover);
-}
-
-.choice span {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.choice.on {
-  border-color: var(--accent);
-}
-
-.check {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  cursor: pointer;
-}
-
-.check input {
-  margin-top: 4px;
-  width: 16px;
-  height: 16px;
-  accent-color: var(--accent);
-  flex: none;
-}
-
-.check span {
-  display: flex;
-  flex-direction: column;
-}
-
-.check strong {
-  font-weight: 500;
-}
-
-.check small {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-/* 附屬在上一個開關底下的選項 */
-.check.sub {
-  margin-left: 26px;
-}
-
-.hint {
-  font-size: 12px;
-  color: var(--muted);
-  white-space: pre-line;
-}
-
 select {
   background: var(--control);
-  border: 1px solid var(--card-border);
-  border-radius: 6px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 10px;
   padding: 5px 8px;
   max-width: 100%;
 }
@@ -442,15 +695,21 @@ select {
 }
 
 .btn {
-  border: 1px solid var(--card-border);
+  border: 1.5px solid var(--card-border);
   background: var(--control);
-  border-radius: 6px;
-  padding: 6px 14px;
+  border-radius: 999px;
+  padding: 6px 15px;
   cursor: pointer;
+  box-shadow: 0 2px 0 var(--lift);
 }
 
 .btn:hover {
   background: var(--control-hover);
+}
+
+.btn:active {
+  transform: translateY(2px);
+  box-shadow: none;
 }
 
 .btn.danger {
@@ -459,14 +718,29 @@ select {
 
 button:focus-visible,
 select:focus-visible,
-input:focus-visible {
-  outline: 2px solid var(--accent);
+input:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--pink);
   outline-offset: 2px;
 }
 
 .foot {
-  padding: 8px 20px 16px;
+  padding: 6px 20px 10px;
   font-size: 12px;
   color: var(--muted);
   text-align: center;
+}
+
+/* 不想要動畫的話（Windows 的「顯示動畫」關掉時）就不動 */
+@media (prefers-reduced-motion: reduce) {
+  #hello-img,
+  .mascot.on img {
+    animation: none;
+  }
+
+  .mascot,
+  .check input,
+  .check input::after {
+    transition: none;
+  }
 }
