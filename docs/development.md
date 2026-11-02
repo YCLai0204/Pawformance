@@ -1,0 +1,247 @@
+# 開發筆記
+
+給要改程式的人看的：怎麼跑、怎麼打包、資料從哪裡來、各個功能怎麼做的。使用說明見 [README](../README.md)，每隻動物的動作見 [mascots.md](mascots.md)。
+
+- [開發環境](#開發環境)
+- [專案結構](#專案結構)
+- [新增一隻動物](#新增一隻動物)
+- [數據是從哪裡來的](#數據是從哪裡來的)
+- [視窗與滑鼠](#視窗與滑鼠)
+- [繪圖方式（GPU 用量）](#繪圖方式gpu-用量)
+- [讀鍵盤、前景程式與閒置時間](#讀鍵盤前景程式與閒置時間)
+- [設定視窗](#設定視窗)
+- [開機時自動啟動](#開機時自動啟動)
+- [右下角的小圖示](#右下角的小圖示)
+- [圖示](#圖示)
+
+---
+
+## 開發環境
+
+只需要 [Node.js](https://nodejs.org/)（18 以上）。**不需要 Python、不需要編譯器、不需要管理員權限，也沒有任何原生套件要編譯** —— 這是刻意的，為了讓它在大部分電腦上都裝得起來，打包後的 exe 也能在別台電腦上直接打開。
+
+```bash
+npm install
+npm start
+```
+
+用 `npm start` 跑的時候，設定視窗會多一頁**測試**：可以直接觸發各種彩蛋和小動作（假裝打字、假裝閒置、假裝在休閒），也可以「呼叫所有生物」把其他動物都叫到工具列上一起做，不用一隻一隻切換。打包後的 exe 看不到這一頁。
+
+### `npm start` 出現 `Cannot read properties of undefined (reading 'requestSingleInstanceLock')`
+
+你八成是在 **VS Code 的整合式終端機**裡跑的。VS Code 會設一個 `ELECTRON_RUN_AS_NODE=1` 環境變數並傳給子程序，它會讓 electron 退化成普通的 Node，`require('electron')` 就拿不到模組。清掉它再跑：
+
+```powershell
+$env:ELECTRON_RUN_AS_NODE = $null
+npm start
+```
+
+換一個獨立的 PowerShell 視窗跑也可以。打包出來的 exe 也會被這個變數影響（直接結束、沒有任何訊息），在 VS Code 終端機裡測 exe 前一樣要先清掉。
+
+### 打包成單一 exe
+
+```bash
+npm run dist
+```
+
+產生的 `dist\Monitor-CPU <版本>.exe`（約 70 MB）是免安裝的可攜檔，複製到別台 Windows 電腦上雙擊就能跑。
+
+> `build.electronDist` 特意指向 `node_modules/electron/dist`。electron-builder 預設會再去 GitHub 抓一份 115MB 的 Electron，而它的 8 執行緒分段下載器在某些網路環境會整個卡死（而且不會逾時重試）。`npm install` 早就把同版本抓好了，直接用現成的既快又不會卡。
+
+設定存在 `%APPDATA%\Monitor-CPU\settings.json`。改名前的舊設定（`%APPDATA%\crab-monitor`）會在第一次啟動時自動複製過來。
+
+---
+
+## 專案結構
+
+```
+src/
+  main/
+    main.js           Electron 主程序：置頂穿透視窗、系統匣、選單、設定視窗、開機自動啟動、休閒判斷
+    metrics.js        取樣邏輯（CPU 用純 JS，其餘交給 probe）
+    probe.ps1         常駐的 PowerShell 取樣程序，每 2 秒吐一行 JSON
+    window-watcher.js 常駐的 PowerShell，列出其他視窗的位置給小鳥找標題列停、螃蟹爬
+    key-watcher.js    常駐的 PowerShell，數使用者按了幾下鍵盤（不記錄按了哪些鍵），也每秒看一次前景是哪個程式
+    tray-icon.js      備用的點陣系統匣圖示（Canvas 版還沒畫好或畫失敗時才用）
+  preload/
+    preload.js          吉祥物視窗的 contextBridge，只開放需要的幾個方法
+    settings-preload.js 設定視窗的 contextBridge
+  renderer/
+    index.html
+    style.css
+    crab.js        螃蟹的 Canvas 畫法（身體、螯、腳、眼柄、熱氣），也負責產生系統匣圖示
+    bird.js        小鳥的 Canvas 畫法（走路、展翅、歪頭、啄、理毛、伸展、翻跟斗）、睡覺的圓床、系統匣圖示
+    bear.js        台灣黑熊的 Canvas 畫法（走路、衝刺、扒牆、坐著、吃東西）、青剛櫟果實、系統匣圖示
+    spoonbill.js   黑面琵鷺的 Canvas 畫法（參數跟 bird.js 一樣，覓食時湯匙嘴左右掃）、系統匣圖示
+    turtle.js      綠蠵龜的 Canvas 畫法（爬、游、被抓）、淺水（波浪、反光）、水花泡泡漣漪、系統匣圖示
+    pangolin.js    台灣穿山甲的 Canvas 畫法（走路、扒牆、趴著、舔白蟻、捲成球、滾）、白蟻窩、系統匣圖示
+    salmon.js      櫻花鉤吻鮭的 Canvas 畫法（游、跳出水面、被抓）、魚卵、系統匣圖示
+    dolphin.js     台灣白海豚的 Canvas 畫法（游、跳出水面、被抓）、噴氣孔位置、系統匣圖示
+    holiday.js     台灣節日（農曆）的判斷、帽子和黑熊的節日點心
+    keyboard.js    打字時變出來的小鍵盤（每種吉祥物共用）、變出來時的那團煙
+    paw.js         兩個小腳掌：exe 圖示和設定視窗的工作列圖示
+    app.js         動作邏輯（爬、飛、游三套）、小動作、彩蛋、數值標籤、滑鼠命中判定
+    settings.html  設定視窗（settings.css、settings.js、theme.js）
+scripts/
+  make-icon.js     用 paw.js 產生 build/icon.ico
+build/
+  icon.ico         exe 圖示（16–256px）
+  icon.png         256px 預覽
+docs/              說明文件與 README 用的圖片（不會被打包進 exe）
+```
+
+---
+
+## 新增一隻動物
+
+1. 寫一支畫法（例如 `src/renderer/bear.js`），掛到 `window.MascotArt`，並在 `index.html` 和 `settings.html` 載入（設定視窗的角色縮圖用同一份 `renderIcon`）
+2. 在 `src/renderer/app.js` 的 `MASCOT_DEFS` 加一筆：
+   - 選用哪一套動作：`crawl` 像螃蟹爬、`fly` 像小鳥飛、`swim` 像綠蠵龜游
+   - 爬行類的選項：`climber`（不倒掛、從視窗側邊爬上去）、`food`（偷偷放食物）、`foodReach`（站在食物旁邊吃，食物留在原地）、`run`（負載高時衝刺）、`curl`（被戳到捲成球）
+   - 游泳類的選項：`aquatic`（一直待在水裡、不上岸）、`waterDepth`（淺水多深）、`leap`（跳出水面）、`spout`（噴氣孔噴水）
+   - `typing` 決定打字時怎麼拍鍵盤（`hands` 用手拍、`stomp` 站上去踩、`front` 放在面前），沒寫的話站上去踩
+   - `sleep` 決定睡姿（`pose` 睡覺的姿勢、`bed` 變出小床），沒寫的話原地閉眼睛睡
+3. 在 `src/main/main.js` 與 `src/renderer/settings.js` 的 `MASCOTS` 各加一筆；settings.js 那筆的 `group` 決定牠的縮圖排在設定視窗角色的哪一排（`sky` 空中、`water` 水裡、`land` 地上）
+
+活動範圍的開關、跟滑鼠玩不用另外做，三套動作都已經接好。
+
+---
+
+## 數據是從哪裡來的
+
+這是這個專案唯一比較麻煩的部分，所以分成好幾層，抓得到哪層就用哪層：
+
+| 數據 | 來源 | 相容性 |
+| --- | --- | --- |
+| **CPU 使用率** | Node 內建的 `os.cpus()` 時間差 | ✅ 所有電腦、所有平台都可以 |
+| **GPU 使用率** | ① `nvidia-smi`（有 N 卡就用）<br>② LibreHardwareMonitor 的 WMI<br>③ Windows 內建的 `GPU Engine` 效能計數器 | ✅ Win10/11 幾乎都有第 ③ 層，NVIDIA / AMD / Intel 通吃 |
+| **CPU 溫度** | ① LibreHardwareMonitor 的 WMI<br>② ACPI 熱區 `MSAcpi_ThermalZoneTemperature` | ⚠️ 見下方說明 |
+| **GPU 溫度** | ① `nvidia-smi`<br>② LibreHardwareMonitor 的 WMI | ✅ N 卡沒問題，其他卡見下方說明 |
+
+效能計數器的名稱會隨 Windows 語言在地化（中文版叫「GPU 引擎」），所以程式會先去登錄檔 `Perflib` 把英文名字翻成當地名字再查，中文版 Windows 一樣抓得到。讀不到時這一輪顯示 N/A、下一輪繼續讀；連續讀不到 3 次才暫停 30 秒再試，不會徹底放棄。
+
+### 為什麼溫度顯示 N/A？
+
+因為 **Windows 本身沒有提供通用的 CPU/GPU 溫度介面**。筆電通常有 ACPI 熱區可以讀，桌上型電腦的溫度多半只能透過主機板晶片直接讀取，這件事需要核心層驅動。
+
+想看到溫度的話，裝並執行 [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)（免費開源）就好：
+
+1. 下載後執行 `LibreHardwareMonitor.exe`
+2. 到 `Options` → 勾選 **Remote Web Server 下方的 `WMI Provider`**
+3. 讓它留在背景（可以縮到系統匣）
+
+Monitor-CPU 會自動偵測到它開的 WMI namespace 並改用它的數據，**不用重開**，下一次取樣（約 2 秒）就會出現溫度。使用率不受影響，就算完全不裝，CPU 與 GPU 的使用率照樣正常運作。
+
+---
+
+## 視窗與滑鼠
+
+吉祥物是一條跨滿整個螢幕寬度、高 360px 的透明視窗（打開「可以在整個畫面活動」時則是蓋滿整台螢幕），貼在螢幕最底部並用 `screen-saver` 層級蓋在工具列上方；平常整片 `setIgnoreMouseEvents(true)` 讓點擊穿透到工具列，只有游標真的壓在吉祥物身上時才短暫接管滑鼠。
+
+- 前景是系統管理員權限的視窗（例如工作管理員、有些遊戲）時，Windows 不讓一般程式的滑鼠鉤子收到移動，所以主程序另外每 100ms 讀一次游標位置當備案
+- Windows 會默默移除太久沒回應的全域滑鼠鉤子（剛從睡眠恢復時很容易發生），所以睡眠恢復、解除鎖定後會重新裝一次鉤子；游標在視窗裡一直動卻收不到滑鼠事件時，也會自動重新接好
+- 其他視窗的位置是 `window-watcher.js` 用一個常駐的 PowerShell 呼叫 Windows 內建的 `user32` / `dwmapi` 每 200ms 讀一次，沒有原生 npm 套件；只有在整個畫面模式、而且開了「到其他視窗上」時才會執行（水生動物不會到其他視窗上，選牠們時也不讀）
+
+---
+
+## 繪圖方式（GPU 用量）
+
+吉祥物是一片透明視窗，每畫一格 Windows 都要把整片視窗重新合成到桌面上；打開「可以在整個畫面活動」時這片視窗是整台螢幕那麼大。為了不吃太多 GPU：
+
+- 有在動時每秒畫 30 格，閒著（坐著、停著、只剩眨眼、睡著）時每秒 12 格；畫面沒變的那一格直接跳過，頭上的數值標籤也只在內容或位置變了時才更新
+- **省 GPU**：關掉硬體加速、改用 CPU 繪圖，這個程式本身的 GPU 用量變成 0，只剩 Windows 合成畫面的部分，代價是 CPU 多用一點
+- **用顯示卡**：CPU 用得最少
+- **自動**：邏輯核心 8 個以上用「省 GPU」，少於 8 個（入門款筆電）用「用顯示卡」
+
+改了要重新啟動才生效，設定視窗會出現「重新啟動」按鈕。
+
+在 Intel UHD 770 內建顯示卡、20 個邏輯核心的桌機上量到的（整台電腦多用的量，整個畫面模式）：
+
+| 做法 | GPU | CPU |
+| --- | --- | --- |
+| 最初的版本（每秒 60 格） | 約 25～30% | 約 2.3% |
+| 用顯示卡 | 約 11～15% | 約 1.2% |
+| 省 GPU | 約 6～7% | 約 2.3% |
+
+只在工具列上的時候大約是這些數字的一半。
+
+---
+
+## 讀鍵盤、前景程式與閒置時間
+
+三個「小動作」都不需要額外安裝東西。
+
+### 打字時拍鍵盤（`key-watcher.js`）
+
+常駐的 PowerShell 用 Windows 內建的 `GetAsyncKeyState` 每 40ms 讀一次鍵盤（Add-Type 編譯的 C#，迴圈在 C# 裡跑，PowerShell 不用一直直譯），**只回報「新按下去幾下」和「最近 2.5 秒按過幾種不同的鍵」兩個數字**，不記錄按了哪些鍵。
+
+- 按住不放只算一下；滑鼠按鍵不算；Shift / Ctrl / Alt 只算分左右的那幾個，不然按一下會算兩下
+- 要連續打 5 秒以上（中間停超過 2 秒就重新算）、按了 25 下以上，而且最近按過 5 種以上不同的鍵才算開始打字；打遊戲多半一直按 WASD 那幾個鍵，不會觸發
+- 沒有任何鍵盤滑鼠動作時（`GetLastInputInfo` 沒變）整輪跳過，閒著時幾乎不花 CPU
+- 父程序（Electron）不見了會自己結束
+- 設定裡關掉「打字時拍鍵盤」或關掉桌面上的吉祥物，就完全不讀鍵盤
+
+### 跟滑鼠玩：判斷是不是在休閒
+
+同一個 PowerShell 每秒看一次前景是哪個程式（只看程式名稱，例如 `chrome`），和 Windows 內建的 `SHQueryUserNotificationState`（有沒有全螢幕的 Direct3D 遊戲、簡報模式、螢幕鎖定），變了才通知主程序。讀鍵盤和看前景程式可以分開開關。主程序在下面三個條件都符合時才算休閒：
+
+1. 前景程式在 `src/main/main.js` 的 `LEISURE_APPS` 清單裡：瀏覽器、影片播放器、Spotify、Office / WPS、記事本與文字編輯器、PDF 閱讀器、檔案總管、LINE / Discord 等。**不在清單裡的一律不算**，所以遊戲不會被誤認
+2. 不是全螢幕的 Direct3D、簡報模式或螢幕鎖定
+3. GPU 負載不超過 60%（`PLAY_GPU_MAX`；讀不到 GPU 就只看前兩條）
+
+游標位置是主程序用 `screen.getCursorScreenPoint()` 讀的（只讀不寫），休閒的時候才送給吉祥物（開發版一直送，測試按鈕才有游標可以追）。renderer 會估游標的移動速度，瞄準撲到的時候游標會在哪；玩的時候 `setHover` 一律不接管滑鼠，整片視窗維持穿透。被打斷（打字、被抓走、切到遊戲）的話 60 秒後再試，睡醒時重新倒數。
+
+### 太久沒動作就去睡覺
+
+閒置時間是主程序每 2 秒用 Electron 內建的 `powerMonitor.getSystemIdleTime()` 讀的，不需要另外的程序；收到按鍵時 renderer 會先把閒置歸零，不用等主程序下一次回報。
+
+---
+
+## 設定視窗
+
+- 分成「吉祥物 / 小動作 / 系統」三頁（開發時多一頁「測試」），會記住上次開的是哪一頁
+- 角色縮圖用各自畫法的 `renderIcon` 畫，所以 `settings.html` 也要載入每支畫法；CSP 因此加上 `img-src data:`
+- 明亮 / 黑暗 / 跟著 Windows：選擇存在設定視窗的 `localStorage`，`theme.js` 在 `<head>` 裡先套上 `<html data-theme>`，畫面出來前就決定好顏色；顏色都是 `settings.css` 裡 `:root` 的變數
+- 標題列用 Electron 的 `titleBarOverlay`：Windows 的標題列藏起來，最上面那條是自己畫的，右上角的縮小、關閉按鈕是 Windows 蓋上來的，顏色由主程序跟著設定視窗的明亮 / 黑暗換（`settings:titlebar`），視窗沒在使用時變淡
+- 改之前的版本留在 git 標籤 `settings-v1`
+
+---
+
+## 開機時自動啟動
+
+勾選後會寫入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `Monitor-CPU`。以前的版本有兩個問題，導致勾了也不會啟動：
+
+1. portable exe 執行時其實是先解壓到暫存資料夾再跑，以前登錄檔記的是暫存資料夾裡那份，登出後就被清掉了。現在改記你實際點的那個 exe（electron-builder 提供的 `PORTABLE_EXECUTABLE_FILE`）。
+2. Electron 寫入時不會幫路徑加引號，路徑有空白（例如使用者名稱「windows user」）時，Windows 會在空白處切斷路徑。現在路徑一律自己加引號。
+
+每次啟動都會重新寫一次，所以把 exe 搬到別的資料夾後，打開一次新位置的 exe 就會更新成新路徑。`npm start` 跑起來的開發版也會寫入（指向 `electron.exe` + 專案資料夾），最後執行的是哪一份，開機就會啟動哪一份。
+
+只允許跑一份：再執行一次 exe 會把吉祥物和小圖示兩個都叫回來，並打開設定視窗，不會多開第二隻。
+
+---
+
+## 右下角的小圖示
+
+系統匣圖示會在吉祥物視窗載入後，用同一份畫法一次畫好快取起來：螃蟹 21 種顏色（每 5% 一種）× 3 種解析度（16 / 24 / 32px），小鳥搖頭的 8 張，其他動物各一張。還沒畫好或畫失敗時退回 `tray-icon.js` 的點陣版本，確保入口一定存在。
+
+小圖示一直都在：「在右下角顯示小圖示」關掉時只是收進 `^` 裡，所以吉祥物和小圖示可以都關掉，一樣找得到設定。
+
+### 為什麼會直接顯示，而不是藏在 `^` 箭頭裡
+
+Windows 11 預設會把新程式的系統匣圖示收進 `^` 箭頭，要自己到「設定 → 個人化 → 工作列 → 其他系統匣圖示」打開。那個開關其實存在登錄檔 `HKCU\Control Panel\NotifyIconSettings` 的 `IsPromoted`。
+
+小圖示第一次出現時，程式會幫**自己的**那一筆打開，效果跟你在 Windows 設定裡手動打開一樣，不會動到其他程式的圖示。每個 exe 位置只會自動打開一次，之後你若在 Windows 設定裡把它收回去，程式會尊重你的選擇，不會再蓋掉。
+
+Windows 10 用的是另一種格式，這個功能不會生效，要自己把圖示拖到工作列上。
+
+---
+
+## 圖示
+
+exe 圖示 `build/icon.ico` 是兩個小腳掌（像設定視窗標題列上的 🐾），從 `src/renderer/paw.js` 的畫法產生；設定視窗的工作列圖示也是同一份畫法（程式啟動時跟系統匣圖示一起畫，不依賴打包進去的檔案）。改了腳掌的樣子之後重新產生：
+
+```bash
+npm run icon
+```
+
+腳掌是咖啡色加一圈白邊，深色、淺色的工作列上都看得清楚；20px 以下只畫一個腳掌，否則在檔案總管的小圖示裡會糊成一團。
