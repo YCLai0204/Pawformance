@@ -4065,6 +4065,8 @@ function wakeUp(instant) {
   sleep.on = false
   if (instant) sleep.k = 0
   else if (sleepDef().bed) sleep.poof = 1
+  // 剛睡醒不要馬上跟滑鼠玩：睡覺時倒數照樣在跑，使用者一回來動滑鼠就會撲上去，所以醒來重新倒數
+  play.cd = Math.max(play.cd, rand(PLAY_EVERY[0], PLAY_EVERY[1]))
   // 小鳥醒來伸個懶腰
   if (!instant && isFlyer() && bird.mode === 'perch') {
     bird.act = 'stretch'
