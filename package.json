@@ -1,6 +1,6 @@
 {
   "name": "pawformance",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "爪印 Pawformance：住在 Windows 工具列上的小動物，CPU / GPU 負載越高跑得越快、臉越紅。",
   "main": "src/main/main.js",
   "scripts": {
