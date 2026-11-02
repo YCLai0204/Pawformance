@@ -3673,7 +3673,8 @@ function drawScene(now) {
 /**
  * 使用者一直打字的時候，吉祥物也變出一個小鍵盤（keyboard.js）跟著亂拍：每按一下就拍一下、亮一顆鍵、噴出一個字。
  * 按了幾下是主程序的 key-watcher.js 讀的，只有次數，不知道按了哪些鍵。
- * 打遊戲多半一直按 WASD 那幾個鍵，所以要按過夠多種不同的鍵才算開始打字；開始之後只要繼續按就一直拍。
+ * 要連續打一小段時間才拿出鍵盤，只打幾個字不算；打遊戲多半一直按 WASD 那幾個鍵，所以還要按過夠多種不同的鍵。
+ * 開始之後只要繼續按就一直拍。
  *
  * 每種吉祥物在 MASCOT_DEFS 的 typing 決定怎麼拍：
  *   'hands'  鍵盤擋在身體前面，用手拍（螃蟹的螯、黑熊坐著把鍵盤放腿上）；畫法要支援 bash 和 prop
@@ -3683,8 +3684,10 @@ function drawScene(now) {
  */
 const KB = window.KeyboardArt
 const TYPE_WINDOW_MS = 2500 // 看最近多久的按鍵
-const TYPE_START = 8        // 這段時間內至少按幾下才算一直在打字
-const TYPE_DISTINCT = 5     // 而且至少按過幾種不同的鍵（打遊戲一直按那幾個鍵就不算）
+const TYPE_GAP = 2          // 中間停超過幾秒，連續打字就重新算
+const TYPE_START_SEC = 5    // 要連續打幾秒才拿出鍵盤（只打幾個字不會觸發）
+const TYPE_START = 25       // 而且這段連續打字至少按了幾下
+const TYPE_DISTINCT = 5     // 最近至少按過幾種不同的鍵（打遊戲一直按那幾個鍵就不算）
 const TYPE_STOP = 2.5       // 停下來多久收起鍵盤（秒）
 const TYPE_MAX_HITS = 12    // 每秒最多拍幾下（打太快也不會拍到看不清楚）
 const TYPE_COOLDOWN = 8     // 拍到一半被戳、被抓走之後，多久內不會再拿出鍵盤（秒）
@@ -3694,6 +3697,8 @@ const TYPE_SOUNDS = ['噠', '啪', '咚', '叩']
 const typing = {
   presses: [],   // 最近收到的按鍵 { t, n: 按了幾下, d: 最近按過幾種不同的鍵 }
   idle: 99,      // 多久沒按鍵了（秒）
+  streak: 0,     // 已經連續打了幾秒（中間停超過 TYPE_GAP 就歸零）
+  streakKeys: 0, // 這段連續打字按了幾下
   on: false,     // 鍵盤拿出來了、正在拍
   k: 0,          // 鍵盤出現到幾成（0..1），變出來、收起來時慢慢變
   cooldown: 0,
@@ -3722,6 +3727,11 @@ function typingNow() {
 function onKeys({ count, distinct }) {
   typing.presses.push({ t: performance.now(), n: count, d: distinct })
   if (typing.presses.length > 40) typing.presses.shift()
+  if (typing.idle > TYPE_GAP) {
+    typing.streak = 0
+    typing.streakKeys = 0
+  }
+  typing.streakKeys += count
   typing.idle = 0
   if (typing.on) typing.queue = Math.min(typing.queue + count, 6)
   // 有按鍵就是有人在：睡覺的醒來（主程序的閒置時間要 2 秒才報一次，這邊先歸零）
@@ -3792,16 +3802,21 @@ function stepTyping(dt) {
   }
   const now = performance.now()
   typing.idle += dt
+  if (typing.idle > TYPE_GAP) {
+    typing.streak = 0
+    typing.streakKeys = 0
+  } else {
+    typing.streak += dt
+  }
   typing.cooldown = Math.max(0, typing.cooldown - dt)
   typing.presses = typing.presses.filter((p) => now - p.t < TYPE_WINDOW_MS)
-  let count = 0
   let distinct = 0
-  for (const p of typing.presses) {
-    count += p.n
-    distinct = Math.max(distinct, p.d)
-  }
+  for (const p of typing.presses) distinct = Math.max(distinct, p.d)
+  // 要連續打一小段時間才拿出鍵盤，只打幾個字不算
+  const started = typing.streak >= TYPE_START_SEC && typing.streakKeys >= TYPE_START &&
+    distinct >= TYPE_DISTINCT && typing.idle < 1
   const want = config.typingFx !== false && typing.cooldown <= 0 &&
-    (typing.on ? typing.idle < TYPE_STOP : count >= TYPE_START && distinct >= TYPE_DISTINCT && typing.idle < 1)
+    (typing.on ? typing.idle < TYPE_STOP : started)
   if (want && !typing.on) {
     if (canSettle() && !sleepingNow()) startTyping() // 睡著的先醒來（被按鍵叫醒後一下子就好）
     else if (!canSettle()) comeDown()
@@ -4444,7 +4459,7 @@ window.crabAPI.onEgg((name) => {
     egg.speechText = `節日預覽：${label}`
     egg.speechT = 3
   } else if (name === 'typing') {
-    typing.fakeT = 8 // 假裝一直打字 8 秒
+    typing.fakeT = 12 // 假裝一直打字 12 秒（打 5 秒後才拿出鍵盤）
     typing.cooldown = 0
   } else if (name === 'sleep') {
     sleep.fakeT = 15 // 假裝閒置 15 秒（按鍵、戳牠會提早醒來）
