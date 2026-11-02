@@ -24,6 +24,8 @@ const ART = window.MascotArt || {}
  * 有 curl 的動物被抓著、在空中、衝刺時也是一顆球（BALL_POSES），捲起來、打開的過程由畫法依 curl 參數（0..1）畫。
  * typing 是使用者一直打字時怎麼拍鍵盤（見「打字時拍鍵盤」那一段）：style 是用手拍、站上去踩、還是放在面前，
  * w 是鍵盤多寬，pose 是拍的時候給畫法的姿勢，x 是放在面前時離腳底中心多遠（都是 scale = 1 時）。
+ * sleep 是太久沒動作時怎麼睡（見「太久沒動作就去睡覺」那一段）：pose 是睡覺的姿勢，bash 是螃蟹的螯垂下來，
+ * bed 是變出一張軟綿綿的圓床躺在上面睡（小鳥）；沒寫的就原地閉眼睛睡。
  *
  * 新增動物：寫一支畫法（掛到 window.MascotArt，見 bear.js），在 index.html 載入，
  * 在這裡加一筆，主程序與設定視窗的 MASCOTS 也各加一筆。
@@ -38,9 +40,10 @@ const MASCOT_DEFS = {
     faintFlip: true,
     loseClaw: true,
     typing: { style: 'hands', w: 104 },
+    sleep: { bash: [0.95, 0.95] }, // 兩隻螯垂在地上
     draw: (c, o) => window.CrabArt.drawCrab(c, { ...o, hue: loadToHue(o.load) }),
   },
-  bird: { engine: 'fly', halfW: 46, top: 74, typing: { style: 'stomp', w: 84 }, draw: window.BirdArt.drawBird },
+  bird: { engine: 'fly', halfW: 46, top: 74, typing: { style: 'stomp', w: 84 }, sleep: { bed: true }, draw: window.BirdArt.drawBird },
   bear: {
     engine: 'crawl',
     climber: true,
@@ -52,6 +55,7 @@ const MASCOT_DEFS = {
     food: ART.bear && ART.bear.drawFood,
     run: { on: 50, off: 45, boost: 1.5 },
     typing: { style: 'hands', w: 66, pose: 'type' },
+    sleep: { pose: 'sit' }, // 坐著打瞌睡
   },
   spoonbill: { engine: 'fly', halfW: 48, top: 86, typing: { style: 'stomp', w: 88 }, draw: ART.spoonbill && ART.spoonbill.draw },
   turtle: { engine: 'swim', halfW: 44, top: 32, typing: { style: 'front', w: 52, x: 70 }, draw: ART.turtle && ART.turtle.draw }, // 伸長脖子用鼻子敲面前的鍵盤
@@ -90,6 +94,7 @@ const MASCOT_DEFS = {
     foodReach: 58, // 要跟 pangolin.js 的 MOUND_X 一致
     run: { on: 60, off: 55, boost: 1.6 },
     typing: { style: 'front', w: 42, x: 66, pose: 'eat' }, // 低頭伸舌頭舔面前的鍵盤，跟舔白蟻窩一樣
+    sleep: { pose: 'curl' }, // 真的穿山甲就是捲成一顆球睡覺
   },
 }
 
@@ -451,6 +456,7 @@ function isAnimating() {
   if (drag || actor.speed > 3 || load >= 70 || bubbles.length) return true // 70% 以上會冒汗、冒熱氣
   if (eggAnimating()) return true // 頭暈的星星、滾走、甩掉的螯
   if (typing.k > 0 || typing.poof > 0 || typing.glyphs.length) return true // 拍鍵盤、噴出來的字
+  if ((sleep.k > 0 && sleep.k < 1) || sleep.poof > 0) return true // 正在睡著、醒來，小床變出來、收起來（睡著之後用閒置的格數）
   if (feast || scene || (roe && (roe.drop > 0 || roe.hatchT))) return true // 彩蛋的劇情、魚卵在沉、在孵化
   if (Math.abs(actor.vx) > 5 || actor.tumble) return true // 被丟出去後在地上滑、還沒翻正
   if (foods.some((f) => f.id === null && !f.landed)) return true // 食物在往下掉
@@ -491,6 +497,7 @@ function renderKey(now) {
   if (roe) parts.push('roe', q(toWX(roe.sx), 2)) // 魚卵出現、消失、視窗換位置時要重畫
   parts.push(holiday() || '') // 節日開始、結束時換帽子
   if (foods.length) parts.push(Math.floor(now / 80)) // 食物偶爾會閃一下
+  if (sleep.k > 0) parts.push('zzz', Math.floor(now / 80)) // 睡覺時頭上的 Zzz 慢慢飄
   for (const b of bubbles) parts.push(q(b.x, 2), q(b.y, 2))
   if (isAnimating()) parts.push(Math.floor(now / 30)) // 冒汗、咀嚼、塵土、速度線這些跟著時間動
   return parts.join(',')
@@ -502,6 +509,7 @@ function step(dt) {
   stepEggs(dt)
   stepRoe(dt)
   stepTyping(dt)
+  stepSleep(dt)
   if (feast || (scene && scene.hold)) {
     // 彩蛋的劇情（黑熊吃鮭魚、動物之間的互動）：照劇本走，平常的動作先停
     if (feast) stepFeast(dt)
@@ -523,7 +531,10 @@ function step(dt) {
     else if (load < run.off) actor.running = false
     if (actor.curl > 0) actor.curl -= dt
     stepCrawl(dt, load)
-    if (mascotDef().curl) actor.ballK = approach(actor.ballK, BALL_POSES.includes(crawlPose()) ? 1 : 0, dt / CURL_TIME)
+    if (mascotDef().curl) {
+      const ball = BALL_POSES.includes(crawlPose()) || (sleep.on && sleepDef().pose === 'curl') // 捲成球睡覺
+      actor.ballK = approach(actor.ballK, ball ? 1 : 0, dt / CURL_TIME)
+    }
     if (mascotDef().food) updateFood(dt)
     // 走路時臉轉向前進方向，停下來或爬牆時慢慢轉回正面（螃蟹的畫法不看這個）；停在牆上時東張西望
     const pose = crawlPose()
@@ -606,7 +617,7 @@ function stepCrawl(dt, load) {
     actor.phase += (Math.abs(dx) / (strideOf() * scale)) * Math.PI * 2
     return
   }
-  if (curled() || fainted() || typingNow()) {
+  if (curled() || fainted() || stayPut()) {
     actor.speed = 0
     return
   }
@@ -1393,8 +1404,8 @@ function stepCrawlFree(dt, load) {
     return
   }
 
-  if (typingNow()) {
-    // 打字中：停在原地拍鍵盤，位置照常對齊（視窗被拖動時跟著走）
+  if (stayPut()) {
+    // 打字、睡覺中：停在原地，位置照常對齊（視窗被拖動時跟著走）
     actor.speed = 0
     placeOnLoop(path, dt, 0)
     return
@@ -1722,6 +1733,10 @@ function stepFly(dt, load) {
     return
   }
 
+  if (sleepingNow() && bird.mode === 'perch') {
+    stepPerchedSleeping(dt)
+    return
+  }
   if (typingNow() && bird.mode === 'perch') {
     stepPerchedTyping(dt)
     return
@@ -1840,6 +1855,40 @@ function stepPerchedTyping(dt) {
   bird.tilt = approach(bird.tilt, 0, dt * 6)
   bird.stretch = approach(bird.stretch, 0, dt * 8)
   bird.fluff = approach(bird.fluff, 0, dt * 4)
+}
+
+/** 停著睡覺：羽毛蓬起來、頭歪一邊低下來，不會飛走；停的視窗不見了就醒來飛走。 */
+function stepPerchedSleeping(dt) {
+  const p = refreshPerch()
+  if (!p) {
+    wakeUp(true)
+    takeOff()
+    return
+  }
+  actor.lift = groundY() - p.y
+  actor.speed = 0
+  bird.act = 'idle'
+  bird.hopY = 0
+  bird.hopV = 0
+  bird.loop = -1
+  bird.takeoffT = Math.max(bird.takeoffT, 3) // 醒來一下才會想飛
+  // 躺在圓床上的：整隻往後倒、側躺在軟墊上、腳朝天、臉往上仰，肚子跟著呼吸一起一伏；站著睡的只低頭歪頭
+  const k = sleep.k
+  if (sleepDef().bed) {
+    bird.fluff = approach(bird.fluff, 0.7, dt * 2)
+    bird.peck = approach(bird.peck, 0, dt * 4)
+    bird.headTilt = approach(bird.headTilt, 0.7 * k, dt * 2)
+    bird.tilt = -1.5 * k
+    bird.squash = k * (0.12 + Math.sin(performance.now() * 0.0025) * 0.06)
+  } else {
+    bird.fluff = approach(bird.fluff, 1, dt * 2)
+    bird.peck = approach(bird.peck, 0.3 * k, dt * 2)
+    bird.headTilt = approach(bird.headTilt, 0.25 * k, dt * 2)
+    bird.tilt = approach(bird.tilt, 0, dt * 6)
+  }
+  bird.look = approach(bird.look, 0, dt * 4)
+  bird.spread = approach(bird.spread, 0, dt * 6)
+  bird.stretch = approach(bird.stretch, 0, dt * 6)
 }
 
 function stepFlying(dt, e, hyper) {
@@ -2114,13 +2163,13 @@ function stepSwim(dt, load) {
     }
   }
 
-  if (typingNow() && (turtle.mode === 'water' || turtle.mode === 'land')) {
-    // 打字中：趴在鍵盤上亂拍（在水裡的話鍵盤浮在水面上），不游走
+  if (stayPut() && (turtle.mode === 'water' || turtle.mode === 'land')) {
+    // 打字、睡覺中：不游走（打字時在鍵盤上亂拍，在水裡的話鍵盤浮在水面上）
     actor.speed = 0
     actor.lift = 0
     turtle.water = approach(turtle.water, turtle.mode === 'water' ? 1 : 0, dt * 1.6)
     turtle.tilt = approach(turtle.tilt, 0, dt * 4)
-    actor.phase += dt * (typingDef().style === 'front' ? 3 : 14) // 敲面前鍵盤的慢慢划，趴在鍵盤上的亂拍
+    if (typingNow()) actor.phase += dt * (typingDef().style === 'front' ? 3 : 14) // 敲面前鍵盤的慢慢划，趴在鍵盤上的亂拍
     return
   }
 
@@ -2368,7 +2417,7 @@ function renderSwimmer(now, rx, ry) {
     tilt: turtle.tilt,
     flinch: turtle.flinch,
     heat: clamp((load - 55) / 45, 0, 1),
-    blink: Math.max(actor.blink, egg.faintK), // 累倒時閉著眼
+    blink: Math.max(actor.blink, egg.faintK, sleep.k), // 累倒、睡覺時閉著眼
     shadow: turtle.water < 0.5 && actor.lift <= 0 && egg.faintK < 0.5 && !(typing.k > 0 && typingDef().style === 'stomp'),
     peck: typingNow() ? Math.max(typing.bash[0], typing.bash[1]) : 0, // 綠蠵龜用鼻子敲面前的鍵盤
     hat: holiday(), // 節日的帽子（holiday.js）
@@ -2384,6 +2433,7 @@ function renderSwimmer(now, rx, ry) {
   ctx.restore()
   drawFaintSmoke(now)
   drawTypingGlyphs()
+  drawZzz(now)
 }
 
 /** 往 target 靠近，每秒最多 rate。 */
@@ -2520,9 +2570,11 @@ function render(now) {
     const flying = bird.mode === 'fly'
     const carried = !!(drag && drag.moved)
     drawTypingProp(ctx)
+    const inBed = drawBedBack(ctx, now) // 小鳥睡覺的圓床：後半圈在後面，小鳥躺上去
     applyDizzySway(ctx, now)
     applyFaint(ctx)
     mascotDef().draw(ctx, {
+      inBed: inBed && sleep.k > 0.3, // 躺在床上：尾巴藏在床裡不畫，腳朝天
       scale,
       phase: actor.phase,
       bob: actor.bob,
@@ -2537,20 +2589,25 @@ function render(now) {
       stretchSide: bird.stretchSide,
       fluff: bird.fluff,
       squash: bird.squash,
-      legs: carried ? 'dangle' : flying ? 'tuck' : bird.act === 'walk' && actor.speed > 1 ? 'walk' : 'stand',
+      legs: carried ? 'dangle' : flying ? 'tuck' : inBed && sleep.k > 0.3 ? 'up' : bird.act === 'walk' && actor.speed > 1 ? 'walk' : 'stand',
       speed: actor.speed,
       dir: actor.dir,
       tailSwing: bird.tailSwing,
       heat: clamp((load - 55) / 45, 0, 1),
-      blink: Math.max(actor.blink, egg.faintK), // 累倒時閉著眼
-      shadow: !flying && bird.hopY === 0 && egg.faintK < 0.5 && typing.k <= 0, // 站在鍵盤上時影子是鍵盤的
+      blink: Math.max(actor.blink, egg.faintK, sleep.k), // 累倒、睡覺時閉著眼
+      shadow: !flying && bird.hopY === 0 && egg.faintK < 0.5 && typing.k <= 0 && !inBed, // 站在鍵盤上、躺在床上時影子是它們的
       hat, // 節日的帽子（holiday.js）
       time: now,
     })
+    if (inBed) {
+      ctx.restore() // 回到床腳的高度，蓋上被子、畫床尾板
+      drawBedFront(ctx, now)
+    }
     drawDizzyStars(ctx, now)
     ctx.restore()
     drawFaintSmoke(now)
     drawTypingGlyphs()
+    drawZzz(now)
     return
   }
 
@@ -2572,11 +2629,12 @@ function render(now) {
   drawTypingProp(ctx)
   applyDizzySway(ctx, now)
   applyFaint(ctx)
-  const pose = poseOverride || (typingNow() && typingDef().pose) || crawlPose()
+  const pose = poseOverride || (typingNow() && typingDef().pose) || (sleepingNow() && sleepDef().pose) || crawlPose()
   const hands = typingNow() && typingDef().style === 'hands'
   mascotDef().draw(ctx, {
-    // 打字時用手拍鍵盤（螃蟹、黑熊）：兩隻手壓下去到幾成，鍵盤交給畫法畫在身體和手中間
-    bash: hands ? typing.bash : undefined,
+    // 打字時用手拍鍵盤（螃蟹、黑熊）：兩隻手壓下去到幾成，鍵盤交給畫法畫在身體和手中間；
+    // 螃蟹睡覺時兩隻螯垂在地上（跟拍鍵盤同一套畫法）
+    bash: hands ? typing.bash : sleepingNow() && sleepDef().bash ? sleepDef().bash.map((b) => 0.5 + (b - 0.5) * sleep.k) : undefined, // 0.5 跟平常的高度差不多，睡著時慢慢垂下去
     prop: hands ? typingProp() : null,
     holding: feast && feast.phase === 'eat' ? 'salmon' : null, // 黑熊吃鮭魚（彩蛋）
     hat, // 節日的帽子（holiday.js）
@@ -2594,7 +2652,7 @@ function render(now) {
     speed: actor.speed,
     dir: actor.dir,
     heat: clamp((load - 55) / 45, 0, 1),
-    blink: Math.max(actor.blink, egg.faintK), // 累倒時閉著眼
+    blink: Math.max(actor.blink, egg.faintK, sleep.k), // 累倒、睡覺時閉著眼
     time: now,
     // 甩掉的螯（彩蛋）：最後 CLAW_REGROW 秒慢慢長回來
     lostClaw: egg.clawGone > 0 ? egg.clawSide : 0,
@@ -2611,6 +2669,7 @@ function render(now) {
   ctx.restore()
   drawFaintSmoke(now)
   drawTypingGlyphs()
+  drawZzz(now)
 }
 
 /**
@@ -2716,7 +2775,7 @@ function labelAnchor() {
     return { x: c.x, y: crawl.ny > 0.5 ? c.y + topH() * 0.5 + 8 : Math.max(2, c.y - topH() * 0.5 - 26 - typingLift()) }
   }
   const birdHop = isFlyer() ? bird.hopY : 0
-  return { x: actor.x, y: Math.max(2, feetY() - birdHop - topH() - 26 - typingLift()) }
+  return { x: actor.x, y: Math.max(2, feetY() - birdHop - topH() - 26 - typingLift() - bedLift()) }
 }
 
 function has(v) {
@@ -3665,11 +3724,14 @@ function onKeys({ count, distinct }) {
   if (typing.presses.length > 40) typing.presses.shift()
   typing.idle = 0
   if (typing.on) typing.queue = Math.min(typing.queue + count, 6)
+  // 有按鍵就是有人在：睡覺的醒來（主程序的閒置時間要 2 秒才報一次，這邊先歸零）
+  sleep.idle = 0
+  sleep.fakeT = 0
 }
 
-/** 現在能不能停下來拍鍵盤：要站在平的地方（工具列、視窗頂端、水面），而且沒有在忙別的。 */
-function canType() {
-  if (config.typingFx === false || drag || feast || (scene && scene.hold) || fainted() || rolling() || curled()) return false
+/** 現在能不能停下來（拍鍵盤、睡覺）：要站在平的地方（工具列、視窗頂端、水面），而且沒有在忙別的。 */
+function canSettle() {
+  if (drag || feast || (scene && scene.hold) || fainted() || rolling() || curled()) return false
   if (isFlyer()) return bird.mode === 'perch'
   if (isSwimmer()) return turtle.mode === 'land' || turtle.mode === 'water'
   if (crawl.eatT > 0) return false // 吃完再說
@@ -3677,8 +3739,8 @@ function canType() {
   return actor.lift <= 0 && Math.abs(actor.vx) <= 5
 }
 
-/** 想拍鍵盤但不在平的地方：先下來。 */
-function comeDownToType() {
+/** 想拍鍵盤、想睡覺，但不在平的地方：先下來。 */
+function comeDown() {
   if (drag || feast || (scene && scene.hold) || fainted()) return
   if (isFlyer()) {
     // 飛著的：不再繞圈，直接找地方降落
@@ -3741,11 +3803,11 @@ function stepTyping(dt) {
   const want = config.typingFx !== false && typing.cooldown <= 0 &&
     (typing.on ? typing.idle < TYPE_STOP : count >= TYPE_START && distinct >= TYPE_DISTINCT && typing.idle < 1)
   if (want && !typing.on) {
-    if (canType()) startTyping()
-    else comeDownToType()
+    if (canSettle() && !sleepingNow()) startTyping() // 睡著的先醒來（被按鍵叫醒後一下子就好）
+    else if (!canSettle()) comeDown()
   } else if (typing.on && !want) {
     stopTyping(false)
-  } else if (typing.on && !canType()) {
+  } else if (typing.on && !canSettle()) {
     // 被抓走、掉下去、累倒了：鍵盤直接不見；被抓走的話一陣子內不再拿出來
     if (drag) typing.cooldown = TYPE_COOLDOWN
     stopTyping(true)
@@ -3906,6 +3968,152 @@ function drawTypingGlyphs() {
     ctx.fillStyle = g.big ? '#ffd84a' : '#f4f6fa'
     ctx.fillText(g.ch, 0, 0)
     ctx.restore()
+  }
+  ctx.restore()
+}
+
+// ---------------------------------------------------------------- 太久沒動作就去睡覺
+
+/**
+ * 使用者太久沒碰鍵盤滑鼠（主程序用 Electron 的 powerMonitor 每 2 秒讀一次閒置了幾秒），吉祥物就停下來睡覺：
+ * 閉上眼睛、頭上飄 Zzz；有動作（按鍵、主程序讀到閒置時間歸零）、被戳、被抓走就醒來。
+ * 跟拍鍵盤一樣要先下到平的地方才睡。睡著之後用閒置的格數畫，使用者不在的時候也省 GPU。
+ * 每種吉祥物在 MASCOT_DEFS 的 sleep 決定睡姿：小鳥變出一張圓床躺在上面、腳朝天，穿山甲捲成球，黑熊坐著打瞌睡。
+ */
+const SLEEP_AFTER = 5 * 60 // 幾秒沒動作就去睡覺
+const BirdBed = window.BirdArt
+
+const sleep = {
+  idle: 0,       // 使用者閒置了幾秒（主程序報的，中間自己往上加）
+  on: false,     // 睡著了
+  k: 0,          // 睡到幾成（0 醒著 … 1 睡熟），睡著、醒來時慢慢變；小床也跟著變出來、收起來
+  poof: 0,       // 小床變出來、收起來那團煙（1 → 0）
+  fakeT: 0,      // 測試按鈕：假裝閒置的剩餘時間
+}
+
+function sleepDef() {
+  return mascotDef().sleep || {}
+}
+
+/** 正在睡（含正在睡著、正在醒來）：停在原地不走。 */
+function sleepingNow() {
+  return sleep.on || sleep.k > 0.01
+}
+
+/** 打字或睡覺：停在原地。 */
+function stayPut() {
+  return typingNow() || sleepingNow()
+}
+
+function stepSleep(dt) {
+  if (sleep.fakeT > 0) sleep.fakeT -= dt
+  sleep.idle += dt
+  const want = config.sleepIdle !== false && !typing.on && (sleep.fakeT > 0 || sleep.idle >= SLEEP_AFTER)
+  if (want && !sleep.on) {
+    if (canSettle()) startSleep()
+    else comeDown()
+  } else if (sleep.on && !want) {
+    wakeUp(false)
+  } else if (sleep.on && !canSettle()) {
+    wakeUp(true) // 被抓走、掉下去
+  }
+  sleep.k = approach(sleep.k, sleep.on ? 1 : 0, dt / (sleep.on ? 0.8 : 0.4))
+  sleep.poof = Math.max(0, sleep.poof - dt * 2.2)
+}
+
+function startSleep() {
+  sleep.on = true
+  if (sleepDef().bed) sleep.poof = 1
+  actor.speed = 0
+  actor.pause = 0
+}
+
+/** 醒來。instant 是被抓走、被戳、停的地方不見了：直接睜眼，小床直接不見。 */
+function wakeUp(instant) {
+  sleep.fakeT = 0
+  if (!sleep.on) return
+  sleep.on = false
+  if (instant) sleep.k = 0
+  else if (sleepDef().bed) sleep.poof = 1
+  // 小鳥醒來伸個懶腰
+  if (!instant && isFlyer() && bird.mode === 'perch') {
+    bird.act = 'stretch'
+    bird.actT = 1.8
+    bird.stretchSide = Math.random() < 0.5 ? -1 : 1
+  }
+}
+
+/** 主程序報的閒置秒數。 */
+function onIdle(seconds) {
+  if (Number.isFinite(seconds)) sleep.idle = seconds
+}
+
+function bedShown() {
+  return !!(sleepDef().bed && BirdBed.drawBed && (sleep.k > 0 || sleep.poof > 0))
+}
+
+/** 躺在床上時往上抬多少（px）。 */
+function bedLift() {
+  return bedShown() ? BirdBed.BED_LIFT * config.scale * Math.min(1, sleep.k) : 0
+}
+
+function bedPop() {
+  return sleep.on ? easeOutBack(sleep.k) : sleep.k // 變出來時彈一下，收起來直接縮小
+}
+
+/**
+ * 圓床的後半（底座、後半圈床緣、軟墊），原點是腳底；畫完把小鳥抬到軟墊上躺著。
+ * 回傳 true 的話呼叫端畫完小鳥要 restore，再畫前半。
+ */
+function drawBedBack(c, now) {
+  if (!bedShown()) return false
+  const s = config.scale
+  c.save()
+  c.scale(s, s)
+  BirdBed.drawBed(c, { part: 'back', pop: bedPop(), time: now })
+  KB.drawPoof(c, { w: 80, t: 1 - sleep.poof })
+  c.restore()
+  c.save()
+  // 小鳥超出床底的部分（倒下去途中的翅膀、身體）裁掉，不要穿到底座前面
+  c.scale(s, s)
+  BirdBed.clipBed(c, bedPop())
+  c.scale(1 / s, 1 / s)
+  c.translate(0, -bedLift())
+  return true
+}
+
+/** 圓床的前半（前半圈胖胖的床緣），蓋在小鳥的下緣前面。 */
+function drawBedFront(c, now) {
+  const s = config.scale
+  c.save()
+  c.scale(s, s)
+  BirdBed.drawBed(c, { part: 'front', pop: bedPop(), time: now })
+  c.restore()
+}
+
+/** 睡覺時頭上飄的 Zzz（視窗座標）。 */
+function drawZzz(now) {
+  if (sleep.k < 0.3) return
+  const s = config.scale
+  // 從頭的右側往右上飄，才不會跟頭上的數值標籤疊在一起
+  const x0 = actor.x + halfW() * 0.55
+  const y0 = feetY() - topH() * 0.85 - bedLift()
+  const fade = Math.min(1, (sleep.k - 0.3) / 0.4)
+  ctx.save()
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  for (let i = 0; i < 3; i++) {
+    const t = (now * 0.00035 + i / 3) % 1
+    ctx.globalAlpha = Math.sin(t * Math.PI) * fade
+    ctx.font = `bold ${Math.round((8 + t * 8) * s)}px "Segoe UI", sans-serif`
+    const x = x0 + (t * 16 + Math.sin(t * 6 + i) * 3) * s
+    const y = y0 - t * 34 * s
+    ctx.lineWidth = 3 * s
+    ctx.strokeStyle = 'rgba(20, 22, 27, 0.8)'
+    ctx.strokeText('Z', x, y)
+    ctx.fillStyle = '#e6edff'
+    ctx.fillText('Z', x, y)
   }
   ctx.restore()
 }
@@ -4114,6 +4322,11 @@ window.addEventListener('click', (e) => {
     stopTyping(true)
     typing.cooldown = TYPE_COOLDOWN
   }
+  if (sleepingNow()) {
+    // 睡覺時被戳：嚇醒，照平常一樣跑走
+    sleep.idle = 0
+    wakeUp(true)
+  }
   // 連點的話取消雙擊排好的「打開設定」，不然點一點設定視窗就跳出來了
   if (settingsTimer) {
     clearTimeout(settingsTimer)
@@ -4233,9 +4446,12 @@ window.crabAPI.onEgg((name) => {
   } else if (name === 'typing') {
     typing.fakeT = 8 // 假裝一直打字 8 秒
     typing.cooldown = 0
+  } else if (name === 'sleep') {
+    sleep.fakeT = 15 // 假裝閒置 15 秒（按鍵、戳牠會提早醒來）
   }
 })
 window.crabAPI.onKeys(onKeys)
+window.crabAPI.onIdle(onIdle)
 window.crabAPI.onConfig((data) => {
   const wasFlyer = isFlyer()
   const wasSwimmer = isSwimmer()
@@ -4247,7 +4463,13 @@ window.crabAPI.onConfig((data) => {
     hovering = false
     document.body.classList.remove('hot')
   }
-  if (config.mascot !== wasMascot) stopTyping(true) // 換了一隻：鍵盤是上一隻的
+  if (config.mascot !== wasMascot) {
+    // 換了一隻：鍵盤是上一隻的；睡覺的話新的那隻自己重新睡（小鳥才會變出小床）
+    stopTyping(true)
+    const fake = sleep.fakeT
+    wakeUp(true)
+    sleep.fakeT = fake
+  }
   // 從螃蟹換成小鳥：從地上開始
   if (isFlyer() && !wasFlyer) {
     actor.lift = 0

@@ -16,7 +16,7 @@
  *   stretch        0..1，伸展單邊翅膀（stretchSide 決定哪一邊）
  *   fluff          0..1，蓬起羽毛
  *   squash         0..1，落地時壓扁一下
- *   legs           'stand' | 'walk' | 'tuck'（飛行時收腳）| 'dangle'（被抓起來時亂踢）
+ *   legs           'stand' | 'walk' | 'tuck'（飛行時收腳）| 'dangle'（被抓起來時亂踢）| 'up'（躺在圓床上睡、腳朝天）
  *
  * 包在 IIFE 裡的理由同 crab.js：兩支 <script> 共用全域範圍，避免同名變數衝突。
  */
@@ -73,6 +73,7 @@ function drawBird(ctx, opts) {
     detail = 'high', // 'low'：線條加粗、省略細節，給小圖示用
     shadow = true,
     time = 0,
+    inBed = false,   // 躺在小床裡（drawBed）：尾巴藏在床裡不畫；一般的腳也不畫，除非 legs 是 'up'
   } = opts
 
   const icon = pose === 'icon'
@@ -96,7 +97,7 @@ function drawBird(ctx, opts) {
   ctx.translate(0, 26)
 
   if (wingsOut && speed > 260) drawSpeedLines(ctx, dir, time)
-  if (!low) drawTail(ctx, tailSwing)
+  if (!low && !inBed) drawTail(ctx, tailSwing)
 
   if (wingsOut) {
     const a = wingAngle(flap, spread)
@@ -108,7 +109,7 @@ function drawBird(ctx, opts) {
 
   // 腳畫在身體前面，才看得到抓著東西的粉紅色腳趾
   drawBody(ctx, fluff, low, lw, !wingsOut, stretch > 0.3 ? stretchSide : 0)
-  drawLegs(ctx, icon ? 'stand' : legs, phase, low)
+  if (!inBed || legs === 'up') drawLegs(ctx, icon ? 'stand' : legs, phase, low, tilt)
   drawHead(ctx, {
     swing: Math.sin(bob) * bobAmp,
     icon,
@@ -183,8 +184,31 @@ function drawTail(ctx, swing) {
   ctx.restore()
 }
 
-function drawLegs(ctx, mode, phase, low) {
+function drawLegs(ctx, mode, phase, low, tilt = 0) {
   ctx.save()
+  if (mode === 'up') {
+    // 躺著睡、腳朝天：從朝上那一側的肚子伸出來，不管身體轉了多少都直直朝上，腳趾蜷起來
+    for (const [hx, hy, lean] of [[13, -11, -0.15], [17, -19, 0.2]]) {
+      ctx.save()
+      ctx.translate(hx, hy)
+      ctx.rotate(-tilt + lean)
+      ctx.strokeStyle = C.leg
+      ctx.lineWidth = low ? 4.2 : 3
+      ctx.beginPath()
+      ctx.moveTo(0, 0)
+      ctx.lineTo(0, -11)
+      ctx.stroke()
+      ctx.lineWidth = low ? 3 : 2.2
+      ctx.beginPath()
+      ctx.moveTo(-3.5, -12.5)
+      ctx.quadraticCurveTo(-2, -15, 0, -11)
+      ctx.quadraticCurveTo(2, -15, 3.5, -12.5)
+      ctx.stroke()
+      ctx.restore()
+    }
+    ctx.restore()
+    return
+  }
   for (const side of [-1, 1]) {
     const x = side * 7
     let top = -9
@@ -411,6 +435,15 @@ function drawHead(ctx, o) {
         ctx.fill()
       }
     }
+    if (blink > 0.8) {
+      // 閉著眼：一條往下彎的線，才看得出是閉眼不是白眼
+      ctx.beginPath()
+      ctx.moveTo(ex - 3.4, ey - 0.4)
+      ctx.quadraticCurveTo(ex, ey + 2.6, ex + 3.4, ey - 0.4)
+      ctx.lineWidth = low ? 1.8 : 1.3
+      ctx.strokeStyle = C.outline
+      ctx.stroke()
+    }
   }
 
   // 彎彎的喙，尖端朝下；轉頭時只稍微偏過去，偏太多看起來像喙在臉上滑動
@@ -556,5 +589,152 @@ function renderIcon(size, turn = 0, detail = size <= 32 ? 'low' : 'high') {
   return c.toDataURL('image/png')
 }
 
-window.BirdArt = { drawBird, renderIcon }
+/**
+ * 小鳥睡覺的圓床（像寵物窩那種圓圓蓬蓬的床，正面稍微俯視）：原點是床底著地的中心，往上是負的。
+ * 分兩半畫，小鳥夾在中間、側躺在軟墊上、腳朝天：
+ *   'back'   圓鼓鼓的底座、後半圈的床緣、裡面的軟墊（在小鳥後面）
+ *   'front'  前半圈胖胖的床緣（在小鳥前面，蓋住小鳥的下緣）
+ * 小鳥躺上去時腳底（轉之前的原點）要往上抬 BED_LIFT。pop 是床變出來到幾成。
+ */
+const BED_LIFT = 8
+const BED = {
+  rim: '#f6bccb',
+  rimHi: '#fde3ea',
+  rimDark: '#e095aa',
+  rimDeep: '#cf7d95',
+  edge: '#b9667c',
+  cushion: '#fff4ea',
+  cushionDark: '#f0dccb',
+}
+// 床緣是一圈胖胖的甜甜圈：外圈與內圈的橢圓，中間差得多才看起來有厚度
+const RIM_OUT = { y: -25, rx: 47, ry: 17 }
+const RIM_IN = { y: -29, rx: 28, ry: 8 }
+const FLUFF_BUMPS = 22 // 外緣一圈毛茸茸的小起伏
+
+/** 橢圓的一段（a0 → a1），bumps > 0 時邊緣一點一點往外鼓，看起來軟綿綿的；接在目前的路徑後面。 */
+function fluffyArc(ctx, e, a0, a1, bumps, first) {
+  const steps = 72
+  for (let i = 0; i <= steps; i++) {
+    const a = a0 + ((a1 - a0) * i) / steps
+    const puff = bumps ? 1 + 0.022 * Math.abs(Math.sin((a * bumps) / 2)) : 1
+    const x = Math.cos(a) * e.rx * puff
+    const y = e.y + Math.sin(a) * e.ry * puff
+    if (i === 0 && first) ctx.moveTo(x, y)
+    else ctx.lineTo(x, y)
+  }
+}
+
+/**
+ * 把接下來畫的東西裁在床的範圍內：床緣以上都可以畫，床緣以下只留外圈橢圓裡面（前半圈床緣會蓋住）。
+ * 這樣小鳥倒下去的時候，翅膀和身體不會從床底下穿出來、蓋在底座前面。不會 save，呼叫端自己 restore。
+ */
+function clipBed(ctx, pop = 1) {
+  if (pop <= 0.01) return
+  const top = RIM_OUT.y * pop
+  const rx = RIM_OUT.rx * pop
+  ctx.beginPath()
+  ctx.moveTo(-1000, -1000)
+  ctx.lineTo(1000, -1000)
+  ctx.lineTo(1000, top)
+  ctx.lineTo(rx, top)
+  ctx.ellipse(0, top, rx, RIM_OUT.ry * pop, 0, 0, Math.PI)
+  ctx.lineTo(-1000, top)
+  ctx.closePath()
+  ctx.clip()
+}
+
+function drawBed(ctx, { part = 'back', pop = 1, time = 0 } = {}) {
+  if (pop <= 0.01) return
+  ctx.save()
+  ctx.scale(pop, pop)
+  ctx.globalAlpha *= Math.min(1, pop * 1.5)
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+
+  if (part === 'back') {
+    // 影子
+    ctx.save()
+    ctx.globalAlpha *= 0.22
+    ctx.fillStyle = '#000'
+    ctx.beginPath()
+    ctx.ellipse(0, 0, 46, 4.5, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+    // 底座：床緣下面圓鼓鼓的一圈，往下收到地面
+    ctx.beginPath()
+    ctx.moveTo(-RIM_OUT.rx + 1, RIM_OUT.y)
+    ctx.bezierCurveTo(-RIM_OUT.rx - 3, -10, -30, 0, 0, 0)
+    ctx.bezierCurveTo(30, 0, RIM_OUT.rx + 3, -10, RIM_OUT.rx - 1, RIM_OUT.y)
+    ctx.closePath()
+    const base = ctx.createLinearGradient(0, RIM_OUT.y, 0, 0)
+    base.addColorStop(0, BED.rimDark)
+    base.addColorStop(1, BED.rimDeep)
+    ctx.fillStyle = base
+    ctx.fill()
+    ctx.lineWidth = 1.3
+    ctx.strokeStyle = BED.edge
+    ctx.stroke()
+    // 整圈床緣（前半圈之後會再蓋一次，蓬起來蓋住小鳥）
+    ctx.beginPath()
+    fluffyArc(ctx, RIM_OUT, 0, Math.PI * 2, FLUFF_BUMPS, true)
+    ctx.closePath()
+    const rim = ctx.createLinearGradient(0, RIM_OUT.y - RIM_OUT.ry, 0, RIM_OUT.y + RIM_OUT.ry)
+    rim.addColorStop(0, BED.rimHi)
+    rim.addColorStop(0.5, BED.rim)
+    rim.addColorStop(1, BED.rimDark)
+    ctx.fillStyle = rim
+    ctx.fill()
+    ctx.stroke()
+    // 裡面的軟墊：凹下去的，靠後面那一側比較暗（被床緣擋住光）
+    ctx.beginPath()
+    ctx.ellipse(0, RIM_IN.y, RIM_IN.rx, RIM_IN.ry, 0, 0, Math.PI * 2)
+    const g = ctx.createLinearGradient(0, RIM_IN.y - RIM_IN.ry, 0, RIM_IN.y + RIM_IN.ry)
+    g.addColorStop(0, BED.cushionDark)
+    g.addColorStop(1, BED.cushion)
+    ctx.fillStyle = g
+    ctx.fill()
+    ctx.lineWidth = 1
+    ctx.strokeStyle = BED.rimDark
+    ctx.stroke()
+    // 後半圈床緣頂上的亮面
+    ctx.beginPath()
+    ctx.ellipse(0, (RIM_OUT.y + RIM_IN.y) / 2 - 1, (RIM_OUT.rx + RIM_IN.rx) / 2, (RIM_OUT.ry + RIM_IN.ry) / 2, 0, Math.PI + 0.35, Math.PI * 2 - 0.35)
+    ctx.lineWidth = 2
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)'
+    ctx.stroke()
+  } else {
+    // 前半圈床緣：外圈下半 + 內圈下半圍成一條胖胖的月牙，上亮下暗，看起來是圓鼓鼓的一圈
+    ctx.beginPath()
+    fluffyArc(ctx, RIM_OUT, 0, Math.PI, FLUFF_BUMPS, true)
+    ctx.ellipse(0, RIM_IN.y, RIM_IN.rx, RIM_IN.ry, 0, Math.PI, 0, true)
+    ctx.closePath()
+    const g = ctx.createLinearGradient(0, RIM_IN.y + RIM_IN.ry - 4, 0, RIM_OUT.y + RIM_OUT.ry)
+    g.addColorStop(0, BED.rimHi)
+    g.addColorStop(0.45, BED.rim)
+    g.addColorStop(1, BED.rimDark)
+    ctx.fillStyle = g
+    ctx.fill()
+    ctx.lineWidth = 1.3
+    ctx.strokeStyle = BED.edge
+    ctx.stroke()
+    // 圓鼓鼓的床緣頂上一道柔柔的亮光
+    ctx.beginPath()
+    ctx.ellipse(0, (RIM_OUT.y + RIM_IN.y) / 2 + 2, (RIM_OUT.rx + RIM_IN.rx) / 2, (RIM_OUT.ry + RIM_IN.ry) / 2, 0, 0.3, Math.PI - 0.3)
+    ctx.lineWidth = 3.2
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)'
+    ctx.stroke()
+    // 縫線，看起來是布做的、軟軟的
+    ctx.save()
+    ctx.setLineDash([2.5, 2.5])
+    ctx.beginPath()
+    ctx.ellipse(0, RIM_OUT.y + 3, RIM_OUT.rx - 3, RIM_OUT.ry - 3, 0, 0.2, Math.PI - 0.2)
+    ctx.lineWidth = 0.9
+    ctx.strokeStyle = BED.rimDeep
+    ctx.stroke()
+    ctx.restore()
+  }
+  ctx.restore()
+}
+
+window.BirdArt = { drawBird, renderIcon, drawBed, clipBed, BED_LIFT }
 })()

@@ -62,6 +62,7 @@ const DEFAULTS = {
   roamScreen: false,      // 可以在整個畫面活動（每種吉祥物都適用）；關掉就只在底下的工具列上
   perchWindows: true,     // 整個畫面活動時可以到其他視窗上（小鳥停標題列、螃蟹爬上去）
   typingFx: true,         // 一直打字的時候，吉祥物也拿出一個鍵盤亂拍
+  sleepIdle: true,        // 太久沒碰鍵盤滑鼠，吉祥物就去睡覺
   showCrab: true,         // 在桌面（工具列上）顯示吉祥物
   showTray: true,         // 小圖示直接顯示在時鐘旁邊；關掉的話收進 ^ 裡面（圖示一直都在，才找得到設定）
   renderMode: 'auto',     // 繪圖方式：'auto' 依核心數自動選 | 'cpu' 省 GPU（關掉硬體加速）| 'gpu' 用顯示卡；重新啟動才生效
@@ -87,6 +88,7 @@ const SETTING_RULES = {
   displayId: (v) => v === null || screen.getAllDisplays().some((d) => d.id === v),
   perchWindows: isBool,
   typingFx: isBool,
+  sleepIdle: isBool,
   showLabel: isBool,
   showCrab: isBool,
   showTray: isBool,
@@ -103,6 +105,7 @@ const BIRD_CYCLES_PER_SEC = [0.6, 2.5] // 0% 與 100% 負載時每秒搖幾個�
 // 圖示第一次出現後 Explorer 才會建立它的紀錄，所以分幾次、越等越久去找
 const PROMOTE_RETRY_MS = [1500, 3000, 6000, 12000, 20000]
 const CURSOR_POLL_MS = 100 // 多久讀一次游標位置（滑鼠鉤子收不到移動時的備案，見 startCursorPoll）
+const IDLE_POLL_MS = 2000  // 多久讀一次使用者閒置了多久（太久沒動作吉祥物就去睡覺）
 
 let win = null
 let guests = [] // 測試用：「呼叫所有生物」叫出來的其他動物，每隻一片自己的透明視窗（開發時才有）
@@ -974,6 +977,13 @@ if (!app.requestSingleInstanceLock()) {
       if (win && !win.isDestroyed() && win.isVisible() && !interactive) win.setAlwaysOnTop(true, 'screen-saver')
     }, 10000)
     startCursorPoll()
+    // 使用者多久沒碰鍵盤滑鼠（秒），吉祥物太久沒動作就去睡覺；Electron 內建的，不用另外的程序
+    setInterval(() => {
+      if (!config.showCrab) return
+      const idle = powerMonitor.getSystemIdleTime()
+      if (win && !win.isDestroyed()) win.webContents.send('idle', idle)
+      sendToGuests('idle', idle)
+    }, IDLE_POLL_MS)
     // 從睡眠恢復、解除鎖定之後：滑鼠鉤子可能被拿掉、視窗可能被蓋到下面，等系統穩定一點再重新接好
     for (const event of ['resume', 'unlock-screen']) {
       powerMonitor.on(event, () => setTimeout(refreshMouse, 2000))
@@ -1049,7 +1059,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   // 彩蛋的測試按鈕（開發時才有）
   ipcMain.on('settings:test-egg', (_e, name) => {
-    if (app.isPackaged || !['dizzy', 'shake', 'rest', 'faint', 'holiday', 'feast', 'hatch', 'scoop', 'friends', 'typing', 'all'].includes(name)) return
+    if (app.isPackaged || !['dizzy', 'shake', 'rest', 'faint', 'holiday', 'feast', 'hatch', 'scoop', 'friends', 'typing', 'sleep', 'all'].includes(name)) return
     if (name === 'all') {
       if (config.showCrab) toggleGuests() // 桌面上的吉祥物關掉時不叫
       return
