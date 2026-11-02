@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('crabAPI', {
   onEgg: (cb) => ipcRenderer.on('egg', (_e, name) => cb(name)),
   onKeys: (cb) => ipcRenderer.on('keys', (_e, keys) => cb(keys)),
   onIdle: (cb) => ipcRenderer.on('idle', (_e, seconds) => cb(seconds)),
+  onLeisure: (cb) => ipcRenderer.on('leisure', (_e, value) => cb(value)),
+  onPointer: (cb) => ipcRenderer.on('pointer', (_e, pos) => cb(pos)),
   salmonEggAt: (screenX) => ipcRenderer.send('salmon-egg-x', screenX),
   setExpanded: (value) => ipcRenderer.send('set-expanded', value),
   dropOnDisplay: (id) => ipcRenderer.send('drop-on-display', id),

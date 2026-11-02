@@ -63,6 +63,7 @@ const DEFAULTS = {
   perchWindows: true,     // 整個畫面活動時可以到其他視窗上（小鳥停標題列、螃蟹爬上去）
   typingFx: true,         // 一直打字的時候，吉祥物也拿出一個鍵盤亂拍
   sleepIdle: true,        // 太久沒碰鍵盤滑鼠，吉祥物就去睡覺
+  mousePlay: true,        // 看影片、寫文件這類休閒的時候，偶爾跟游標玩一下（玩遊戲時不會）
   showCrab: true,         // 在桌面（工具列上）顯示吉祥物
   showTray: true,         // 小圖示直接顯示在時鐘旁邊；關掉的話收進 ^ 裡面（圖示一直都在，才找得到設定）
   renderMode: 'auto',     // 繪圖方式：'auto' 依核心數自動選 | 'cpu' 省 GPU（關掉硬體加速）| 'gpu' 用顯示卡；重新啟動才生效
@@ -89,6 +90,7 @@ const SETTING_RULES = {
   perchWindows: isBool,
   typingFx: isBool,
   sleepIdle: isBool,
+  mousePlay: isBool,
   showLabel: isBool,
   showCrab: isBool,
   showTray: isBool,
@@ -106,6 +108,21 @@ const BIRD_CYCLES_PER_SEC = [0.6, 2.5] // 0% 與 100% 負載時每秒搖幾個�
 const PROMOTE_RETRY_MS = [1500, 3000, 6000, 12000, 20000]
 const CURSOR_POLL_MS = 100 // 多久讀一次游標位置（滑鼠鉤子收不到移動時的備案，見 startCursorPoll）
 const IDLE_POLL_MS = 2000  // 多久讀一次使用者閒置了多久（太久沒動作吉祥物就去睡覺）
+
+// 「跟滑鼠玩」只在前景是這些休閒程式的時候（程式名稱，不含 .exe，小寫）：瀏覽器、影片播放器、音樂、
+// Office / WPS、記事本與文字編輯器、PDF、檔案總管、聊天。不在清單裡的一律不玩，遊戲不會被誤認
+const LEISURE_APPS = new Set([
+  'chrome', 'msedge', 'firefox', 'brave', 'opera', 'vivaldi', 'whale', 'arc',
+  'vlc', 'potplayer', 'potplayer64', 'potplayermini', 'potplayermini64', 'mpc-hc', 'mpc-hc64', 'mpc-be', 'mpc-be64',
+  'mpv', 'kmplayer', 'kmplayer64x', 'wmplayer', 'video.ui', 'microsoft.media.player', 'spotify',
+  'winword', 'excel', 'powerpnt', 'onenote', 'outlook', 'olk', 'wps', 'et', 'wpp',
+  'notepad', 'notepad++', 'wordpad', 'code', 'obsidian', 'notion', 'typora',
+  'acrord32', 'acrobat', 'foxitpdfreader', 'sumatrapdf', 'explorer',
+  'line', 'discord', 'telegram', 'ms-teams',
+])
+const PLAY_GPU_MAX = 60   // GPU 負載超過這個（%）就當作在跑吃顯示卡的東西，不玩
+// SHQueryUserNotificationState：1 螢幕鎖定或螢幕保護、3 全螢幕 Direct3D（遊戲）、4 簡報模式，這些時候不玩
+const PLAY_BLOCK_STATES = [1, 3, 4]
 
 let win = null
 let guests = [] // 測試用：「呼叫所有生物」叫出來的其他動物，每隻一片自己的透明視窗（開發時才有）
@@ -431,16 +448,41 @@ function computeWindowShapes(list) {
   return { perches, windows }
 }
 
-/** 開著「打字時拍鍵盤」、而且桌面上有吉祥物時才讀鍵盤（只數次數，見 key-watcher.js）。 */
+/**
+ * 桌面上有吉祥物時：開著「打字時拍鍵盤」才讀鍵盤（只數次數），開著「跟滑鼠玩」才看前景程式（見 key-watcher.js）。
+ */
 function applyKeyWatcher() {
-  if (config.typingFx && config.showCrab) keyWatcher.start()
-  else keyWatcher.stop()
+  keyWatcher.configure({
+    keys: !!(config.typingFx && config.showCrab),
+    focus: !!(config.mousePlay && config.showCrab),
+  })
+  sendLeisure()
 }
 
 keyWatcher.on('keys', (keys) => {
   if (win && !win.isDestroyed()) win.webContents.send('keys', keys)
   sendToGuests('keys', keys)
 })
+
+let focusApp = { state: 0, app: '' } // 前景是哪個程式、有沒有全螢幕遊戲（key-watcher 每秒看一次，變了才通知）
+keyWatcher.on('focus', (f) => {
+  focusApp = f
+  sendLeisure()
+})
+
+/** 現在是不是休閒時間（可以跟滑鼠玩）：前景是清單裡的休閒程式、沒有全螢幕遊戲、GPU 負載不高。 */
+function leisureNow() {
+  if (!config.mousePlay || !config.showCrab) return false
+  if (!LEISURE_APPS.has(focusApp.app) || PLAY_BLOCK_STATES.includes(focusApp.state)) return false
+  const gpu = lastMetrics && lastMetrics.gpu ? lastMetrics.gpu.load : null
+  return !(gpu > PLAY_GPU_MAX) // 讀不到 GPU（N/A）就只看前景程式
+}
+
+function sendLeisure() {
+  const v = leisureNow()
+  if (win && !win.isDestroyed()) win.webContents.send('leisure', v)
+  sendToGuests('leisure', v)
+}
 
 windowWatcher.on('windows', (list) => {
   const shapes = computeWindowShapes(list)
@@ -721,6 +763,7 @@ function startCursorPoll() {
       return
     }
     const p = screen.getCursorScreenPoint()
+    sendPointer(p)
     const b = win.getContentBounds()
     const x = p.x - b.x
     const y = p.y - b.y
@@ -734,6 +777,20 @@ function startCursorPoll() {
     last = key
     win.webContents.send('cursor', { x, y })
   }, CURSOR_POLL_MS)
+}
+
+/**
+ * 「跟滑鼠玩」要追的游標位置（螢幕座標），游標有動才送；也送給測試用的其他動物。
+ * 只在休閒的時候送；開發時一直送，設定視窗的測試按鈕才有游標可以追。只讀位置，不會動到游標。
+ */
+let lastPointer = ''
+function sendPointer(p) {
+  if (!config.mousePlay || !(leisureNow() || !app.isPackaged)) return
+  const key = `${p.x},${p.y}`
+  if (key === lastPointer) return
+  lastPointer = key
+  win.webContents.send('pointer', { x: p.x, y: p.y })
+  sendToGuests('pointer', { x: p.x, y: p.y })
 }
 
 function applyCrabVisibility() {
@@ -805,7 +862,7 @@ function applySettings(patch) {
     toggleGuests()
   }
   if ('showCrab' in clean && !config.showCrab) closeGuests()
-  if ('typingFx' in clean) applyKeyWatcher()
+  if ('typingFx' in clean || 'mousePlay' in clean) applyKeyWatcher()
   if ('startOnLogin' in clean) applyLoginItem()
   return true
 }
@@ -955,6 +1012,7 @@ if (!app.requestSingleInstanceLock()) {
       if (win && !win.isDestroyed()) win.webContents.send('metrics', { ...state, load: currentLoad })
       sendToGuests('metrics', { ...state, load: currentLoad })
       sendToSettings('settings:metrics', lastMetrics)
+      sendLeisure() // GPU 負載變高（開始玩吃顯示卡的東西）就不玩
       if (tray) {
         tray.setToolTip(
           `CPU ${fmt(state.cpu.load, '%')}  ${fmt(state.cpu.temp, '°C')}\n` +
@@ -1059,7 +1117,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   // 彩蛋的測試按鈕（開發時才有）
   ipcMain.on('settings:test-egg', (_e, name) => {
-    if (app.isPackaged || !['dizzy', 'shake', 'rest', 'faint', 'holiday', 'feast', 'hatch', 'scoop', 'friends', 'typing', 'sleep', 'all'].includes(name)) return
+    if (app.isPackaged || !['dizzy', 'shake', 'rest', 'faint', 'holiday', 'feast', 'hatch', 'scoop', 'friends', 'typing', 'sleep', 'play', 'all'].includes(name)) return
     if (name === 'all') {
       if (config.showCrab) toggleGuests() // 桌面上的吉祥物關掉時不叫
       return

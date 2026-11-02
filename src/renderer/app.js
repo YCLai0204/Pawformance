@@ -456,6 +456,7 @@ function isAnimating() {
   if (drag || actor.speed > 3 || load >= 70 || bubbles.length) return true // 70% 以上會冒汗、冒熱氣
   if (eggAnimating()) return true // 頭暈的星星、滾走、甩掉的螯
   if (typing.k > 0 || typing.poof > 0 || typing.glyphs.length) return true // 拍鍵盤、噴出來的字
+  if (play.on || play.fx.length) return true // 跟滑鼠玩、撲到游標的「啪」
   if ((sleep.k > 0 && sleep.k < 1) || sleep.poof > 0) return true // 正在睡著、醒來，小床變出來、收起來（睡著之後用閒置的格數）
   if (feast || scene || (roe && (roe.drop > 0 || roe.hatchT))) return true // 彩蛋的劇情、魚卵在沉、在孵化
   if (Math.abs(actor.vx) > 5 || actor.tumble) return true // 被丟出去後在地上滑、還沒翻正
@@ -510,6 +511,7 @@ function step(dt) {
   stepRoe(dt)
   stepTyping(dt)
   stepSleep(dt)
+  stepPlay(dt)
   if (feast || (scene && scene.hold)) {
     // 彩蛋的劇情（黑熊吃鮭魚、動物之間的互動）：照劇本走，平常的動作先停
     if (feast) stepFeast(dt)
@@ -550,6 +552,7 @@ function step(dt) {
     if (crawl.peek && crawlFree()) facing = Math.sin(performance.now() / 450)
     actor.look = approach(actor.look, facing, dt * 5)
     actor.lookY = approach(actor.lookY, facingY, dt * 4)
+    if (play.on) playLook(dt) // 跟滑鼠玩：盯著游標
   }
   updateBubbles(dt, load)
   updateLabel()
@@ -1916,7 +1919,8 @@ function stepFlying(dt, e, hyper) {
   const dy = t.y - y
   const dist = Math.hypot(dx, dy) || 1
 
-  const maxV = (flyFree() ? 170 + 520 * e : 120 + 330 * e) + 260 * hyper
+  // 跟滑鼠玩的時候飛快一點，才追得上游標
+  const maxV = Math.max(t.play ? 420 * config.scale : 0, (flyFree() ? 170 + 520 * e : 120 + 330 * e) + 260 * hyper)
   const want = t.perch ? Math.min(maxV, dist * 2.4 + 30) : maxV
   let dvx = (dx / dist) * want
   let dvy = (dy / dist) * want
@@ -1969,14 +1973,14 @@ function stepFlying(dt, e, hyper) {
     bird.loop = 0
   }
 
-  if (!t.perch && dist < 40) {
+  if (!t.perch && dist < 40 && !t.play) {
     nextTarget()
   } else if (t.perch && (dist < 8 || (bird.flightT > 12 && dist < 60))) {
     landOn(t.perch, t.x)
     bird.squash = 1
     // 拖曳後放開、在工具列模式下落地：視窗縮回這台螢幕的底部
     if (expanded) dropOnDisplay(cur.id)
-  } else if (bird.flightT > 20) {
+  } else if (bird.flightT > 20 && !t.play) {
     bird.route = 0 // 飛太久了（目標一直跑掉），直接找地方降落
     bird.target = null
     bird.flightT = 0
@@ -2076,12 +2080,15 @@ function stepParticles(dt) {
 
 const LEAP_GRAVITY = 900 // 跳出水面時的重力（px/s²，乘上 scale），比掉落時小，弧線才不會太急
 
-/** 跳出水面：往前上方畫一個弧線，負載越高跳越高。上面空間不夠就不跳，回傳有沒有跳。 */
-function startLeap(e) {
+/**
+ * 跳出水面：往前上方畫一個弧線，負載越高跳越高。上面空間不夠就不跳，回傳有沒有跳。
+ * 跟滑鼠玩的時候用 want 指定要跳多高（跳到游標那裡）。
+ */
+function startLeap(e, want) {
   const s = config.scale
   // 數值氣泡也要有地方放
   const room = groundY() - Math.max(cur.top, 0) - topH() - LABEL_ROOM
-  const h = Math.min(mascotDef().leap.height * s * (0.75 + 0.5 * e), room)
+  const h = Math.min(want !== undefined ? want : mascotDef().leap.height * s * (0.75 + 0.5 * e), room)
   if (h < 20 * s) return false
   turtle.mode = 'leap'
   actor.vy = -Math.sqrt(2 * LEAP_GRAVITY * s * h)
@@ -2240,7 +2247,8 @@ function stepSwim(dt, load) {
       turtle.water = approach(turtle.water, 1, dt * 1.6)
       turtle.waterX = actor.x
       turtle.tilt = approach(turtle.tilt, 0, dt * 4)
-      const speed = (22 + 130 * Math.pow(e, 1.1) + 110 * hyper) * s * boost
+      // 跟滑鼠玩的時候游快一點，才追得到游標底下
+      const speed = Math.max(play.on ? 170 * s : 0, (22 + 130 * Math.pow(e, 1.1) + 110 * hyper) * s * boost)
       actor.speed = approach(actor.speed, speed, dt * 120 * s)
       if (Math.random() < dt * 0.08) actor.dir *= -1
       actor.x += actor.dir * actor.speed * dt
@@ -2294,8 +2302,9 @@ function stepSwim(dt, load) {
       if (!turtle.target) nextSwimTarget()
       const t = turtle.target
       turtle.timer -= dt
-      const maxV = (55 + 220 * e + 180 * hyper) * s * boost
-      const dist = swimToward(t.x, t.y, maxV, dt, hyper, t.kind !== 'wander')
+      // 跟滑鼠玩的時候游快一點，才追得上游標
+      const maxV = Math.max(t.play ? 280 * s : 0, (55 + 220 * e + 180 * hyper) * s * boost)
+      const dist = swimToward(t.x, t.y, maxV, dt, hyper, t.kind !== 'wander' && !t.dash)
       actor.speed = Math.hypot(turtle.vx, turtle.vy)
       if (Math.abs(turtle.vx) > 8) actor.dir = turtle.vx > 0 ? 1 : -1
       // 畫法是先左右翻再轉，所以正的角度不管朝哪邊都是頭朝下，不用再乘方向
@@ -2322,7 +2331,7 @@ function stepSwim(dt, load) {
         turtle.target = null
         setSwimPos(actor.x, groundY())
         splash(actor.x, groundY() - waterDepth(), 12)
-      } else if (turtle.timer < -25) {
+      } else if (turtle.timer < -25 && !t.play) {
         turtle.target = null // 太久了還沒到（目標一直跑掉），換一個
       }
       return
@@ -2434,6 +2443,7 @@ function renderSwimmer(now, rx, ry) {
   drawFaintSmoke(now)
   drawTypingGlyphs()
   drawZzz(now)
+  drawPlayFx()
 }
 
 /** 往 target 靠近，每秒最多 rate。 */
@@ -2534,6 +2544,8 @@ function render(now) {
     }
     boxes.push({ x: x1, y: y1, w: x2 - x1, h: y2 - y1 })
   }
+  // 撲到游標的「啪」可能離吉祥物有點遠
+  for (const f of play.fx) boxes.push({ x: f.x - 40 * scale, y: f.y - 40 * scale, w: 80 * scale, h: 80 * scale })
   if (lastBox) for (const b of lastBox) ctx.clearRect(b.x, b.y, b.w, b.h)
   else ctx.clearRect(0, 0, viewW, viewH)
   for (const b of boxes) ctx.clearRect(b.x, b.y, b.w, b.h)
@@ -2608,6 +2620,7 @@ function render(now) {
     drawFaintSmoke(now)
     drawTypingGlyphs()
     drawZzz(now)
+    drawPlayFx()
     return
   }
 
@@ -2629,6 +2642,7 @@ function render(now) {
   drawTypingProp(ctx)
   applyDizzySway(ctx, now)
   applyFaint(ctx)
+  applyPlayCrouch(ctx, now)
   const pose = poseOverride || (typingNow() && typingDef().pose) || (sleepingNow() && sleepDef().pose) || crawlPose()
   const hands = typingNow() && typingDef().style === 'hands'
   mascotDef().draw(ctx, {
@@ -2670,6 +2684,7 @@ function render(now) {
   drawFaintSmoke(now)
   drawTypingGlyphs()
   drawZzz(now)
+  drawPlayFx()
 }
 
 /**
@@ -4017,7 +4032,7 @@ function sleepingNow() {
 
 /** 打字或睡覺：停在原地。 */
 function stayPut() {
-  return typingNow() || sleepingNow()
+  return typingNow() || sleepingNow() || playHolding()
 }
 
 function stepSleep(dt) {
@@ -4133,6 +4148,396 @@ function drawZzz(now) {
   ctx.restore()
 }
 
+// ---------------------------------------------------------------- 跟滑鼠玩
+
+/**
+ * 使用者在看影片、寫文件、逛網頁這類休閒的時候，每隔幾分鐘跟游標玩一小段時間：
+ * 盯著游標、屁股扭一扭，然後撲上去（像貓追逗貓棒）；游標一直動就一直追著撲，碰到游標「啪」一下。
+ * 是不是休閒由主程序判斷（前景是瀏覽器、影片播放器、Office 這類程式，沒有全螢幕遊戲、GPU 負載不高），
+ * 玩遊戲的時候不會跑出來搗亂。
+ * 只是畫面上的動作：游標位置是主程序讀的，不會動到游標；玩的時候整片視窗維持穿透，
+ * 點擊一律落到後面的程式，不會因為吉祥物撲到游標底下就點到牠。
+ *
+ *   爬的（螃蟹、黑熊、穿山甲）  站在地上或視窗頂端，太遠就先跳近一點，搆得到就撲上去，落在下面的地方
+ *   飛的（小鳥、琵鷺）          飛到游標旁邊盤旋，再從游標身上俯衝過去，換邊再來
+ *   游的                        整個畫面模式：游到游標旁邊，再衝刺穿過去；工具列模式：在淺水裡游到游標底下，會跳的跳起來
+ */
+const PLAY_EVERY = [180, 360]  // 兩次之間隔多久（秒）
+const PLAY_FIRST = [60, 120]   // 開程式之後第一次最快多久
+const PLAY_LENGTH = [10, 15]   // 一次玩多久（秒）
+const PLAY_RETRY = 60          // 被打斷（打字、被抓走、切到遊戲）之後多久再試（秒）
+const PLAY_MOVED_MS = 3000     // 游標最近這麼久內有動才開始（使用者正在用滑鼠）
+const PLAY_AIM = [0.5, 1.0]    // 撲之前盯著、扭屁股多久（秒）
+const PLAY_REACH = 300         // 爬的撲得到多遠（px，乘上 scale），再遠就先跳近一點
+const PLAY_HOP = 150           // 跳近一點一次跳多遠
+const PLAY_MAX_H = 320         // 最高跳多高
+const PLAY_SIDE = 80           // 飛的、游的在游標旁邊多遠盤旋
+const PLAY_HIT = 30            // 身體中心離游標這麼近就算撲到
+const PLAY_PATIENCE = 2.5      // 飛的、游的盤旋這麼久還到不了旁邊，游標不太遠就直接衝（秒）
+const PLAY_DASH_MAX = 350      // 直接衝的話游標最遠多遠（px，乘上 scale）
+
+const play = {
+  on: false,
+  t: 0,                        // 這次還剩幾秒
+  cd: rand(PLAY_FIRST[0], PLAY_FIRST[1]), // 離下一次還多久
+  phase: 'aim',                // 'aim' 盯著、扭屁股 | 'go' 撲出去了（在空中、俯衝、衝刺中）
+  phaseT: 0,
+  aimT: 0,                     // 這次盯著多久了（飛的、游的一直到不了旁邊，太久就直接衝）
+  side: 1,                     // 飛的、游的現在在游標的哪一邊
+  hit: false,                  // 這一撲碰到游標了沒
+  fake: 0,                     // 測試按鈕：假裝在休閒的剩餘時間
+  fx: [],                      // 撲到游標時的「啪」{ x, y, life }（視窗座標）
+}
+let leisure = false            // 主程序說現在是休閒時間
+let pointer = null             // 主程序讀到的游標位置（螢幕座標）{ x, y, t: 最後一次移動的時間, vx, vy: 移動速度（px/s）}
+
+/** 游標在視窗座標的位置；不在吉祥物這台螢幕上就是 null。 */
+function playPoint() {
+  if (!pointer) return null
+  const x = pointer.x - winOrigin.x
+  const y = pointer.y - winOrigin.y
+  if (x < cur.left || x > cur.right || y < cur.top || y > cur.bottom) return null
+  return { x, y }
+}
+
+/** 身體中心（撲到游標要用身體碰到，不是腳）。 */
+function playBody() {
+  if (crawlFree()) return crawlCenter()
+  return { x: actor.x, y: feetY() - topH() * 0.5 }
+}
+
+/** 現在可以玩嗎：休閒時間、而且沒在忙別的。 */
+function playAllowed() {
+  if (config.mousePlay === false || !(leisure || play.fake > 0)) return false
+  if (drag || feast || scene || fainted() || rolling() || curled() || egg.dizzy > 0) return false
+  return !typingNow() && !sleepingNow()
+}
+
+/** 這隻現在的狀態能不能開始（站穩了、不是被丟出去飛到一半）。 */
+function playReady() {
+  if (isFlyer()) return bird.thrownT <= 0
+  if (isSwimmer()) return swimFree() ? ['swim', 'water', 'land'].includes(turtle.mode) : turtle.mode === 'water'
+  return canSettle()
+}
+
+/** 爬的玩的時候停在原地，不自己走開（跳起來、落地交給原本的物理）。 */
+function playHolding() {
+  return play.on && !isFlyer() && !isSwimmer()
+}
+
+function startPlay() {
+  const p = playPoint()
+  const s = config.scale
+  play.on = true
+  play.t = play.fake > 0 ? Math.max(play.fake, 8) : rand(PLAY_LENGTH[0], PLAY_LENGTH[1])
+  play.phase = 'aim'
+  play.phaseT = rand(PLAY_AIM[0], PLAY_AIM[1])
+  play.hit = false
+  play.side = actor.x < p.x ? -1 : 1
+  setHover(false) // 玩的時候不接管滑鼠
+  if (isFlyer() && bird.mode === 'perch') takeOff(actor.x + play.side) // 往游標那邊飛起來
+  if (swimFree() && (turtle.mode === 'water' || turtle.mode === 'land')) {
+    // 游出淺水，往游標那邊游上去
+    turtle.mode = 'swim'
+    turtle.timer = rand(14, 30)
+    turtle.vx = -play.side * Math.max(actor.speed, 80 * s)
+    turtle.vy = -rand(60, 120) * s
+    turtle.target = null
+    splash(actor.x, groundY() - waterDepth(), 10)
+  }
+}
+
+/** 玩夠了、或被打斷（cd 比較短）：回去做原本的事。 */
+function endPlay(cd = rand(PLAY_EVERY[0], PLAY_EVERY[1])) {
+  play.on = false
+  play.cd = cd
+  play.fake = 0
+  if (isFlyer() && bird.target && bird.target.play) {
+    bird.target = null
+    bird.route = 0 // 直接找地方降落
+  }
+  if (isSwimmer() && turtle.target && turtle.target.play) turtle.target = null
+}
+
+function stepPlay(dt) {
+  if (play.fake > 0) play.fake -= dt
+  for (const f of play.fx) f.life -= dt * 2.2
+  play.fx = play.fx.filter((f) => f.life > 0)
+  const p = playPoint()
+  if (!play.on) {
+    play.cd -= dt
+    const moved = pointer && performance.now() - pointer.t < PLAY_MOVED_MS
+    if ((play.cd <= 0 || play.fake > 0) && p && moved && playAllowed() && playReady()) startPlay()
+    return
+  }
+  play.t -= dt
+  if (!playAllowed() || !p) {
+    endPlay(PLAY_RETRY)
+    return
+  }
+  if (play.t <= 0) {
+    endPlay()
+    return
+  }
+  play.phaseT -= dt
+  play.aimT = play.phase === 'aim' ? play.aimT + dt : 0
+  if (isFlyer()) stepPlayFly(p)
+  else if (isSwimmer()) stepPlaySwim(p)
+  else stepPlayCrawl(p)
+  // 撲出去的時候身體碰到游標：「啪」一下
+  if (play.phase === 'go' && !play.hit) {
+    const b = playBody()
+    if (Math.hypot(p.x - b.x, p.y - b.y) < PLAY_HIT * config.scale) {
+      play.hit = true
+      play.fx.push({ x: p.x, y: p.y, life: 1 })
+    }
+  }
+}
+
+/** 爬的：站穩之後盯著游標、扭屁股，時間到就撲上去（太遠就先跳近一點）。 */
+function stepPlayCrawl(p) {
+  if (play.phase === 'go') {
+    if (canSettle()) {
+      // 落地站穩了：再盯一下
+      play.phase = 'aim'
+      play.phaseT = rand(PLAY_AIM[0], PLAY_AIM[1]) * 0.8
+    }
+    return
+  }
+  if (!canSettle() || play.phaseT > 0) return
+  pounceAt(playLead(p, pounceAt(p, true)))
+  play.phase = 'go'
+  play.hit = false
+}
+
+/** 往游標跳過去：游標在上面就讓最高點剛好在游標那裡，在下面就小跳一下落過去；太遠就先往那邊跳一小段。 */
+function pounceAt(p, dryRun) {
+  const s = config.scale
+  const g = GRAVITY
+  const y0 = feetY()
+  let dx = p.x - actor.x
+  const ty = p.y + topH() * 0.35 // 腳落在游標下面一點，撲到的是身體
+  const far = Math.abs(dx) > PLAY_REACH * s
+  const room = Math.max(24 * s, y0 - Math.max(cur.top, 0) - topH() - 4) // 上面還有多少空間
+  let vy
+  let T
+  if (far) {
+    dx = Math.sign(dx) * PLAY_HOP * s
+    vy = -Math.sqrt(2 * g * Math.min(45 * s, room))
+    T = (2 * -vy) / g // 落回同樣的高度
+  } else if (ty < y0) {
+    // 游標在上面：橫著跳得越遠，弧線也拉高一點，才不會平平地射出去
+    const h = clamp(Math.max(y0 - ty, Math.abs(dx) * 0.3), 24 * s, Math.min(PLAY_MAX_H * s, room))
+    vy = -Math.sqrt(2 * g * h)
+    T = -vy / g
+  } else {
+    const h = Math.min(Math.max(30 * s, Math.abs(dx) * 0.2), room)
+    vy = -Math.sqrt(2 * g * h)
+    T = (-vy + Math.sqrt(vy * vy + 2 * g * (ty - y0))) / g
+  }
+  if (dryRun) return T // 只算要飛多久（瞄準游標等一下會在哪）
+  const vx = dx / Math.max(0.12, T)
+  actor.dir = dx >= 0 ? 1 : -1
+  if (crawlFree()) {
+    crawlFall(vx, vy)
+    crawl.spin = 0
+  } else {
+    actor.vx = vx
+    actor.vy = vy
+    actor.spin = 0
+    actor.lift = Math.max(actor.lift, 0.01)
+  }
+}
+
+/** 飛的：在游標旁邊盤旋，時間到就從游標身上俯衝過去，到另一邊再來。 */
+function stepPlayFly(p) {
+  const s = config.scale
+  const b = flightBounds()
+  if (bird.mode === 'perch') takeOff(actor.x + play.side)
+  const body = topH() * 0.5
+  const beside = () => ({
+    x: clamp(p.x + play.side * PLAY_SIDE * s, b.left, b.right),
+    y: clamp(p.y + body - 30 * s, b.top, b.bottom - 10 * s),
+    perch: null,
+    play: true,
+  })
+  bird.target = beside()
+  if (play.phase === 'go') {
+    if (play.phaseT <= 0) {
+      play.phase = 'aim'
+      play.phaseT = rand(PLAY_AIM[0], PLAY_AIM[1])
+    }
+    return
+  }
+  // 還沒飛到旁邊就先不衝（盤旋太久的話，游標不太遠就直接衝）
+  if (Math.hypot(bird.target.x - actor.x, bird.target.y - feetY()) > 60 * s && !playImpatient(p)) play.phaseT = Math.max(play.phaseT, 0.3)
+  if (play.phaseT > 0) return
+  // 俯衝：直直衝過游標（補上剛被丟出去那段的重力，才會剛好穿過游標；瞄準到的時候游標在哪）
+  const aim = playLead(p, Math.hypot(p.x - actor.x, p.y + body - feetY()) / (750 * s))
+  const tx = aim.x
+  const ty = clamp(aim.y + body, b.top, b.bottom)
+  const dx = tx - actor.x
+  const dy = ty - feetY()
+  const d = Math.hypot(dx, dy) || 1
+  const v = 750 * s
+  const T = d / v
+  bird.vx = dx / T
+  bird.vy = dy / T - 0.5 * GRAVITY * 0.7 * T
+  bird.thrownT = T + 0.08
+  play.phase = 'go'
+  play.phaseT = T + 0.35
+  play.hit = false
+  play.side *= -1 // 衝過去之後在另一邊盤旋
+  bird.target = beside()
+}
+
+/** 盤旋太久還到不了旁邊，而且游標不太遠：直接衝。 */
+function playImpatient(p) {
+  const b = playBody()
+  return play.aimT > PLAY_PATIENCE && Math.hypot(p.x - b.x, p.y - b.y) < PLAY_DASH_MAX * config.scale
+}
+
+/** 游的：整個畫面模式游到游標旁邊再衝過去；工具列模式在淺水裡游到游標底下，會跳的跳起來撲。 */
+function stepPlaySwim(p) {
+  const s = config.scale
+  const body = topH() * 0.5
+  if (!swimFree()) {
+    if (turtle.mode === 'leap') return
+    if (play.phase === 'go') {
+      play.phase = 'aim'
+      play.phaseT = rand(PLAY_AIM[0], PLAY_AIM[1])
+    }
+    if (turtle.mode !== 'water') return
+    turtle.timer = Math.max(turtle.timer, 2) // 玩的時候不上岸
+    const dx = playLead(p, 0.4).x - actor.x
+    if (Math.abs(dx) > 30 * s) {
+      actor.dir = dx > 0 ? 1 : -1
+      turtle.boost = Math.max(turtle.boost, 0.2) // 游快一點
+      play.phaseT = Math.max(play.phaseT, 0.2)
+      return
+    }
+    if (play.phaseT > 0) return
+    // 會跳的：跳到游標的高度，最高點剛好在游標那裡
+    const want = Math.max(40 * s, groundY() - waterDepth() - (p.y + body * 0.6))
+    if (mascotDef().leap && startLeap(1, want)) {
+      const T = -actor.vy / (LEAP_GRAVITY * s)
+      turtle.vx = (playLead(p, T).x - actor.x) / Math.max(0.2, T)
+      play.phase = 'go'
+      play.hit = false
+    } else {
+      // 不會跳的（綠蠵龜）：在游標底下潑一下水
+      splash(actor.x + actor.dir * 16 * s, groundY() - waterDepth(), 12, 1.2)
+      play.phaseT = rand(PLAY_AIM[0], PLAY_AIM[1]) + 0.6
+    }
+    return
+  }
+  if (turtle.mode !== 'swim') return
+  const top = cur.top + topH() + 10
+  const beside = (extra = {}) => ({
+    kind: 'play',
+    play: true,
+    x: clamp(p.x + play.side * PLAY_SIDE * s, cur.left + halfW() + 6, cur.right - halfW() - 6),
+    y: clamp(p.y + body, top, groundY()),
+    ...extra,
+  })
+  if (play.phase === 'go') {
+    if (play.phaseT <= 0) {
+      play.phase = 'aim'
+      play.phaseT = rand(PLAY_AIM[0], PLAY_AIM[1])
+      turtle.target = beside()
+    }
+    return
+  }
+  turtle.target = beside()
+  if (Math.hypot(turtle.target.x - actor.x, turtle.target.y - feetY()) > 50 * s && !playImpatient(p)) play.phaseT = Math.max(play.phaseT, 0.3)
+  if (play.phaseT > 0) return
+  // 衝刺：往游標衝過去，穿到另一邊（瞄準到的時候游標在哪）
+  const aim = playLead(p, Math.hypot(p.x - actor.x, p.y + body - feetY()) / (520 * s))
+  const dx = aim.x - actor.x
+  const dy = clamp(aim.y + body, top, groundY()) - feetY()
+  const d = Math.hypot(dx, dy) || 1
+  const v = 520 * s
+  turtle.vx = (dx / d) * v
+  turtle.vy = (dy / d) * v
+  turtle.boost = 0.8
+  play.phase = 'go'
+  play.phaseT = d / v + 0.5
+  play.hit = false
+  play.side *= -1
+  turtle.target = beside({ dash: true })
+}
+
+/** 爬的玩的時候臉朝游標看（站穩時整隻轉過去面對游標）。 */
+function playLook(dt) {
+  const p = playPoint()
+  if (!p) return
+  const s = config.scale
+  const b = playBody()
+  actor.look = approach(actor.look, clamp((p.x - b.x) / (120 * s), -1, 1), dt * 6)
+  actor.lookY = approach(actor.lookY, clamp((p.y - b.y) / (120 * s), -1, 1), dt * 6)
+  if (play.phase === 'aim' && canSettle()) actor.dir = p.x >= actor.x ? 1 : -1
+}
+
+/** 爬的撲之前蹲低、扭屁股（原點在腳底）。 */
+function applyPlayCrouch(c, now) {
+  if (!play.on || play.phase !== 'aim' || !canSettle()) return
+  const k = clamp((1.1 - play.phaseT) / 0.6, 0.35, 1) // 越接近撲出去蹲得越低
+  const wiggle = Math.sin(now * 0.028)
+  c.rotate(wiggle * 0.05 * k)
+  c.scale(1 + 0.06 * k, 1 - 0.1 * k)
+}
+
+/** 撲到游標的「啪」：一圈往外擴的圈和幾道短線（視窗座標）。 */
+function drawPlayFx() {
+  if (!play.fx.length) return
+  const s = config.scale
+  ctx.save()
+  ctx.lineCap = 'round'
+  for (const f of play.fx) {
+    const t = 1 - f.life
+    ctx.globalAlpha = Math.min(1, f.life * 1.5)
+    const r = (6 + t * 18) * s
+    for (const [w, color] of [[4.5 * s, 'rgba(20, 22, 27, 0.6)'], [2.2 * s, '#ffe27a']]) {
+      ctx.lineWidth = w
+      ctx.strokeStyle = color
+      ctx.beginPath()
+      ctx.arc(f.x, f.y, r, 0, Math.PI * 2)
+      ctx.stroke()
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2 + 0.3
+        ctx.beginPath()
+        ctx.moveTo(f.x + Math.cos(a) * (r + 4 * s), f.y + Math.sin(a) * (r + 4 * s))
+        ctx.lineTo(f.x + Math.cos(a) * (r + 10 * s), f.y + Math.sin(a) * (r + 10 * s))
+        ctx.stroke()
+      }
+    }
+  }
+  ctx.restore()
+}
+
+function onPointer(pos) {
+  if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.y)) return
+  const now = performance.now()
+  let vx = 0
+  let vy = 0
+  if (pointer) {
+    // 游標的速度（平滑一下），撲過去的時候瞄準牠到的時候游標會在哪
+    const dt = (now - pointer.t) / 1000
+    if (dt > 0.02 && dt < 0.5) {
+      vx = pointer.vx * 0.5 + ((pos.x - pointer.x) / dt) * 0.5
+      vy = pointer.vy * 0.5 + ((pos.y - pointer.y) / dt) * 0.5
+    }
+  }
+  pointer = { x: pos.x, y: pos.y, t: now, vx, vy }
+}
+
+/** 游標 T 秒後大概在哪（照現在的速度，最多往前猜 200px；停住了就是原地）。 */
+function playLead(p, T) {
+  if (!pointer || performance.now() - pointer.t > 250) return p
+  const lim = 200 * config.scale
+  return { x: p.x + clamp(pointer.vx * T, -lim, lim), y: p.y + clamp(pointer.vy * T, -lim, lim) }
+}
+
 // ---------------------------------------------------------------- 滑鼠
 
 // 視窗預設整片穿透（工具列和其他視窗才點得到），只有游標壓在吉祥物身上時才短暫接管。
@@ -4152,6 +4557,7 @@ function overMascot(px, py) {
 }
 
 function setHover(over) {
+  if (play.on) over = false // 跟滑鼠玩的時候整片穿透，撲到游標底下也不會擋住點擊
   if (over === hovering) return
   hovering = over
   window.crabAPI.setInteractive(over)
@@ -4463,10 +4869,14 @@ window.crabAPI.onEgg((name) => {
     typing.cooldown = 0
   } else if (name === 'sleep') {
     sleep.fakeT = 15 // 假裝閒置 15 秒（按鍵、戳牠會提早醒來）
+  } else if (name === 'play') {
+    play.fake = 15 // 假裝在休閒 15 秒，游標有動就開始玩
   }
 })
 window.crabAPI.onKeys(onKeys)
 window.crabAPI.onIdle(onIdle)
+window.crabAPI.onLeisure((v) => { leisure = !!v })
+window.crabAPI.onPointer(onPointer)
 window.crabAPI.onConfig((data) => {
   const wasFlyer = isFlyer()
   const wasSwimmer = isSwimmer()
@@ -4478,6 +4888,7 @@ window.crabAPI.onConfig((data) => {
     hovering = false
     document.body.classList.remove('hot')
   }
+  if (config.mascot !== wasMascot && play.on) endPlay(PLAY_RETRY) // 換了一隻：正在玩的那隻不玩了
   if (config.mascot !== wasMascot) {
     // 換了一隻：鍵盤是上一隻的；睡覺的話新的那隻自己重新睡（小鳥才會變出小床）
     stopTyping(true)
