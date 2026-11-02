@@ -141,6 +141,9 @@ let promoteTimer = null
 const trayIcons = new Map()
 const birdIcons = []
 const staticIcons = new Map()
+let pawIcon = null // 設定視窗的工作列圖示：兩個小腳掌（paw.js），跟 exe 圖示一樣
+// 視窗圖示（工作列、Alt+Tab）在 100% / 150% / 200% 縮放下分別要 32 / 48 / 64px
+const WINDOW_ICON_SCALES = [[1, 32], [1.5, 48], [2, 64]]
 let birdFrame = 0
 let birdTimer = null
 const windowWatcher = new WindowWatcher()
@@ -518,9 +521,10 @@ async function prepareTrayIcons() {
       const art = (window.MascotArt || {})[id]
       if (art) statics[id] = ${JSON.stringify(sizes)}.map((px) => art.renderIcon(px))
     }
-    return { crab, bird, statics }
+    const paw = window.PawArt ? ${JSON.stringify(WINDOW_ICON_SCALES.map(([, px]) => px))}.map((px) => window.PawArt.renderIcon(px)) : null
+    return { crab, bird, statics, paw }
   })()`
-  const { crab, bird, statics } = await withTimeout(win.webContents.executeJavaScript(script), 5000)
+  const { crab, bird, statics, paw } = await withTimeout(win.webContents.executeJavaScript(script), 5000)
   const toImage = (urls) => {
     const img = nativeImage.createEmpty()
     TRAY_SCALES.forEach(([scaleFactor], i) => img.addRepresentation({ scaleFactor, dataURL: urls[i] }))
@@ -530,6 +534,11 @@ async function prepareTrayIcons() {
   birdIcons.length = 0
   bird.forEach((urls) => birdIcons.push(toImage(urls)))
   for (const [id, urls] of Object.entries(statics)) staticIcons.set(id, toImage(urls))
+  if (paw) {
+    pawIcon = nativeImage.createEmpty()
+    WINDOW_ICON_SCALES.forEach(([scaleFactor], i) => pawIcon.addRepresentation({ scaleFactor, dataURL: paw[i] }))
+    if (settingsWin && !settingsWin.isDestroyed()) settingsWin.setIcon(pawIcon) // 圖示畫好之前就打開的設定視窗
+  }
 }
 
 /** 這隻吉祥物用固定圖示的話回傳那張圖示（還沒畫好就是 null，先用螃蟹的頂著）。 */
@@ -921,7 +930,7 @@ function openSettings() {
     maximizable: false,
     fullscreenable: false,
     title: `${APP_NAME} 設定`,
-    icon: mascotIcon(),
+    icon: pawIcon || mascotIcon(), // 兩個小腳掌；還沒畫好的話先用吉祥物
     autoHideMenuBar: true,
     // 畫面出來前的底色，跟設定視窗的明亮／黑暗一致才不會閃一下（settings.css 的 --bg）
     backgroundColor: TITLEBAR_COLORS[settingsTheme].color,

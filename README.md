@@ -196,13 +196,13 @@ npm run dist
 
 ### 圖示
 
-exe 圖示 `build/icon.ico` 是從 `src/renderer/crab.js` 的畫法產生的，跟工具列上那隻是同一份。改了螃蟹長相之後重新產生：
+exe 圖示 `build/icon.ico` 是兩個小腳掌（像設定視窗標題列上的 🐾），從 `src/renderer/paw.js` 的畫法產生；設定視窗的工作列圖示也是同一份畫法（程式啟動時才畫，不依賴打包進去的檔案）。改了腳掌的樣子之後重新產生：
 
 ```bash
 npm run icon
 ```
 
-32px 以下的尺寸會自動改用線條較粗、省略細節的畫法，否則在檔案總管的小圖示裡會糊成一團。
+腳掌是咖啡色加一圈白邊，深色、淺色的工作列上都看得清楚；20px 以下只畫一個腳掌，否則在檔案總管的小圖示裡會糊成一團。右下角的小圖示不變，還是跟著目前的角色。
 
 ---
 
@@ -345,7 +345,7 @@ src/
   renderer/
     index.html
     style.css
-    crab.js        螃蟹的 Canvas 畫法（身體、螯、腳、眼柄、熱氣），也負責產生圖示
+    crab.js        螃蟹的 Canvas 畫法（身體、螯、腳、眼柄、熱氣），也負責產生系統匣圖示
     bird.js        小鳥的 Canvas 畫法（走路、展翅、歪頭、啄、理毛、伸展、翻跟斗）、睡覺的圓床，也負責產生系統匣圖示
     bear.js        台灣黑熊的 Canvas 畫法（走路、衝刺、扒牆、坐著、吃東西）、青剛櫟果實、系統匣圖示
     spoonbill.js   黑面琵鷺的 Canvas 畫法（參數跟 bird.js 一樣，覓食時湯匙嘴左右掃）、系統匣圖示
@@ -354,10 +354,11 @@ src/
     salmon.js      櫻花鉤吻鮭的 Canvas 畫法（游、跳出水面、被抓）、系統匣圖示
     dolphin.js     台灣白海豚的 Canvas 畫法（游、跳出水面、被抓）、噴氣孔位置、系統匣圖示
     keyboard.js    打字時變出來的小鍵盤（每種吉祥物共用）、變出來時的那團煙
+    paw.js         兩個小腳掌：exe 圖示和設定視窗的工作列圖示
     app.js         移動邏輯（螃蟹走路與沿著螢幕 / 視窗四周爬、小鳥的停留 / 飛行狀態機）、數值標籤、滑鼠命中判定
     settings.html  設定視窗（settings.css、settings.js）
 scripts/
-  make-icon.js     用 crab.js 產生 build/icon.ico
+  make-icon.js     用 paw.js 產生 build/icon.ico
 build/
   icon.ico         exe 圖示（16–256px）
   icon.png         256px 預覽

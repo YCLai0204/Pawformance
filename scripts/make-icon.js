@@ -3,8 +3,8 @@
 /**
  * 產生 exe 圖示：build/icon.ico（多尺寸）與 build/icon.png（256px）。
  *
- * 直接拿 src/renderer/crab.js 的 renderIcon 在隱藏視窗裡畫，所以圖示跟工具列上
- * 跑的那隻螃蟹是同一份畫法，改了螃蟹長相後重跑這支就會同步。
+ * 圖示是兩個小腳掌（像設定視窗標題列上的 🐾），直接拿 src/renderer/paw.js 的 renderIcon 在隱藏視窗裡畫，
+ * 跟設定視窗的工作列圖示是同一份畫法，改了腳掌的樣子後重跑這支就會同步。
  *
  *   npm run icon
  *   npm run icon -- --preview=某個資料夾   ← 另外把每個尺寸存成 PNG，方便檢查
@@ -19,7 +19,6 @@ const path = require('path')
 const ROOT = path.join(__dirname, '..')
 const OUT_DIR = path.join(ROOT, 'build')
 const SIZES = [16, 24, 32, 48, 64, 128, 256]
-const ICON_HUE = 186 // 閒置時的青色，也就是大家平常看到的那隻
 
 const previewArg = process.argv.find((a) => a.startsWith('--preview='))
 const previewDir = previewArg ? path.resolve(previewArg.slice('--preview='.length)) : null
@@ -53,13 +52,13 @@ app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false })
   try {
     await win.loadURL('about:blank')
-    const crabSrc = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'crab.js'), 'utf8')
+    const pawSrc = fs.readFileSync(path.join(ROOT, 'src', 'renderer', 'paw.js'), 'utf8')
     const render = `(() => {
       const out = {}
-      for (const size of ${JSON.stringify(SIZES)}) out[size] = window.CrabArt.renderIcon(size, ${ICON_HUE})
+      for (const size of ${JSON.stringify(SIZES)}) out[size] = window.PawArt.renderIcon(size)
       return out
     })()`
-    const urls = await win.webContents.executeJavaScript(`${crabSrc}\n;${render}`)
+    const urls = await win.webContents.executeJavaScript(`${pawSrc}\n;${render}`)
 
     const pngs = SIZES.map((size) => ({
       size,
