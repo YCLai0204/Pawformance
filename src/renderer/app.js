@@ -457,6 +457,7 @@ function isAnimating() {
   if (eggAnimating()) return true // 頭暈的星星、滾走、甩掉的螯
   if (typing.k > 0 || typing.poof > 0 || typing.glyphs.length) return true // 拍鍵盤、噴出來的字
   if (play.on || play.fx.length) return true // 跟滑鼠玩、撲到游標的「啪」
+  if (rpgFx.length) return true // 冒險模式的提示（升級的星星、寶箱、轉生的光）
   if ((sleep.k > 0 && sleep.k < 1) || sleep.poof > 0) return true // 正在睡著、醒來，小床變出來、收起來（睡著之後用閒置的格數）
   if (feast || scene || (roe && (roe.drop > 0 || roe.hatchT))) return true // 彩蛋的劇情、魚卵在沉、在孵化
   if (Math.abs(actor.vx) > 5 || actor.tumble) return true // 被丟出去後在地上滑、還沒翻正
@@ -512,6 +513,7 @@ function step(dt) {
   stepTyping(dt)
   stepSleep(dt)
   stepPlay(dt)
+  stepRpgFx(dt)
   if (feast || (scene && scene.hold)) {
     // 彩蛋的劇情（黑熊吃鮭魚、動物之間的互動）：照劇本走，平常的動作先停
     if (feast) stepFeast(dt)
@@ -2444,6 +2446,7 @@ function renderSwimmer(now, rx, ry) {
   drawTypingGlyphs()
   drawZzz(now)
   drawPlayFx()
+  drawRpgFx(now)
 }
 
 /** 往 target 靠近，每秒最多 rate。 */
@@ -2546,6 +2549,8 @@ function render(now) {
   }
   // 撲到游標的「啪」可能離吉祥物有點遠
   for (const f of play.fx) boxes.push({ x: f.x - 40 * scale, y: f.y - 40 * scale, w: 80 * scale, h: 80 * scale })
+  const fxBox = rpgFxBox() // 冒險模式的提示在頭上，飛起來的時候可能超出身體那一塊
+  if (fxBox) boxes.push(fxBox)
   if (lastBox) for (const b of lastBox) ctx.clearRect(b.x, b.y, b.w, b.h)
   else ctx.clearRect(0, 0, viewW, viewH)
   for (const b of boxes) ctx.clearRect(b.x, b.y, b.w, b.h)
@@ -2621,6 +2626,7 @@ function render(now) {
     drawTypingGlyphs()
     drawZzz(now)
     drawPlayFx()
+    drawRpgFx(now)
     return
   }
 
@@ -2685,6 +2691,7 @@ function render(now) {
   drawTypingGlyphs()
   drawZzz(now)
   drawPlayFx()
+  drawRpgFx(now)
 }
 
 /**
@@ -4019,6 +4026,7 @@ const sleep = {
   k: 0,          // 睡到幾成（0 醒著 … 1 睡熟），睡著、醒來時慢慢變；小床也跟著變出來、收起來
   poof: 0,       // 小床變出來、收起來那團煙（1 → 0）
   fakeT: 0,      // 測試按鈕：假裝閒置的剩餘時間
+  napT: 0,       // 冒險模式打輸頭目：打個小盹的剩餘時間（「太久沒動作就去睡覺」關著也會睡）
 }
 
 function sleepDef() {
@@ -4037,8 +4045,10 @@ function stayPut() {
 
 function stepSleep(dt) {
   if (sleep.fakeT > 0) sleep.fakeT -= dt
+  if (sleep.napT > 0) sleep.napT -= dt
   sleep.idle += dt
-  const want = config.sleepIdle !== false && !typing.on && (sleep.fakeT > 0 || sleep.idle >= SLEEP_AFTER)
+  const idleSleep = config.sleepIdle !== false && (sleep.fakeT > 0 || sleep.idle >= SLEEP_AFTER)
+  const want = !typing.on && (idleSleep || sleep.napT > 0)
   if (want && !sleep.on) {
     if (canSettle()) startSleep()
     else comeDown()
@@ -4061,6 +4071,7 @@ function startSleep() {
 /** 醒來。instant 是被抓走、被戳、停的地方不見了：直接睜眼，小床直接不見。 */
 function wakeUp(instant) {
   sleep.fakeT = 0
+  sleep.napT = 0
   if (!sleep.on) return
   sleep.on = false
   if (instant) sleep.k = 0
@@ -4148,6 +4159,185 @@ function drawZzz(now) {
     ctx.fillText('Z', x, y)
   }
   ctx.restore()
+}
+
+// ---------------------------------------------------------------- 冒險模式的桌面提示
+
+/**
+ * 冒險模式（遊戲在主程序跑，見 src/main/adventure.js）有事情發生時，吉祥物頭上冒一下提示：
+ *   'level'   升級：「Lv.12」和幾顆小星星
+ *   'loot'    挖到收藏品（寶箱）、掉裝備（寶石），顏色跟著稀有度
+ *   'rebirth' 轉生：身上閃一圈光，頭上「轉生 ★2」
+ *   'nap'     打輸頭目：打個小盹（跟太久沒動作去睡覺同一套，有動作、被戳就醒）
+ * 一次只冒一個，排隊輪流；全螢幕遊戲、簡報的時候主程序不會送過來。
+ */
+const RPG_FX_TIME = { level: 2.6, loot: 2.2, rebirth: 3.2 }
+const RPG_RARITY_COLOR = ['#e4e7ee', '#5aa7ff', '#b57bff', '#ffc23d']
+const rpgFx = [] // 排隊中的提示：{ kind, t（已經顯示幾秒）, ... }
+
+function onRpgFx(fx) {
+  if (!fx || typeof fx !== 'object') return
+  if (fx.kind === 'nap') {
+    sleep.napT = Math.max(sleep.napT, Number(fx.seconds) || 60)
+    return
+  }
+  if (!RPG_FX_TIME[fx.kind] || rpgFx.length >= 5) return
+  rpgFx.push({ ...fx, t: 0 })
+}
+
+function stepRpgFx(dt) {
+  if (!rpgFx.length) return
+  rpgFx[0].t += dt
+  if (rpgFx[0].t >= RPG_FX_TIME[rpgFx[0].kind]) rpgFx.shift()
+}
+
+/** 提示要清掉、重畫的範圍（頭上那一塊，轉生時身體周圍一大圈）。 */
+function rpgFxBox() {
+  if (!rpgFx.length) return null
+  const s = config.scale
+  const a = labelAnchor()
+  if (rpgFx[0].kind === 'rebirth') {
+    const cy = feetY() - topH() / 2
+    return { x: actor.x - 110 * s, y: Math.min(cy - 110 * s, a.y - 70 * s), w: 220 * s, h: Math.max(220 * s, cy + 110 * s - (a.y - 70 * s)) }
+  }
+  return { x: a.x - 70 * s, y: a.y - 80 * s, w: 140 * s, h: 100 * s }
+}
+
+function drawRpgFx(now) {
+  const fx = rpgFx[0]
+  if (!fx) return
+  const s = config.scale
+  const dur = RPG_FX_TIME[fx.kind]
+  const k = fx.t / dur
+  const alpha = Math.min(1, fx.t / 0.2, (dur - fx.t) / 0.6)
+  const a = labelAnchor()
+  const x = a.x
+  const y = a.y - 8 * s - k * 26 * s
+  ctx.save()
+  ctx.globalAlpha = Math.max(0, alpha)
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.lineJoin = 'round'
+  const text = (str, ty, size, fill) => {
+    ctx.font = `bold ${Math.round(size * s)}px "Segoe UI", "Microsoft JhengHei", sans-serif`
+    ctx.lineWidth = 4 * s
+    ctx.strokeStyle = 'rgba(20, 22, 27, 0.85)'
+    ctx.strokeText(str, x, ty)
+    ctx.fillStyle = fill
+    ctx.fillText(str, x, ty)
+  }
+  if (fx.kind === 'level') {
+    text(`Lv.${fx.level} ↑`, y, 15, '#ffd23d')
+    for (let i = 0; i < 4; i++) {
+      const ang = now / 400 + (i / 4) * Math.PI * 2
+      rpgStar(x + Math.cos(ang) * 34 * s, y + Math.sin(ang) * 12 * s, (3.5 + (i % 2) * 1.5) * s, '#fff3a0')
+    }
+  } else if (fx.kind === 'loot') {
+    const pop = easeOutBack(Math.min(1, fx.t / 0.35))
+    const color = RPG_RARITY_COLOR[fx.rarity] || RPG_RARITY_COLOR[0]
+    ctx.save()
+    ctx.translate(x, y)
+    ctx.scale(pop * s, pop * s)
+    if (fx.rarity >= 2) {
+      // 史詩、傳說：後面一圈光芒
+      ctx.save()
+      ctx.rotate(now / 900)
+      ctx.fillStyle = color
+      ctx.globalAlpha *= 0.35
+      for (let i = 0; i < 8; i++) {
+        ctx.rotate(Math.PI / 4)
+        ctx.beginPath()
+        ctx.moveTo(-3, 0)
+        ctx.lineTo(0, -24)
+        ctx.lineTo(3, 0)
+        ctx.fill()
+      }
+      ctx.restore()
+    }
+    if (fx.what === 'treasure') rpgChest(color)
+    else rpgGem(color)
+    ctx.restore()
+  } else if (fx.kind === 'rebirth') {
+    const cx = actor.x
+    const cy = feetY() - topH() / 2
+    const r = (10 + Math.min(1, fx.t / 1.6) * 90) * s
+    ctx.save()
+    ctx.globalAlpha = Math.max(0, alpha) * (1 - Math.min(1, fx.t / 1.6) * 0.7)
+    const g = ctx.createRadialGradient(cx, cy, r * 0.3, cx, cy, r)
+    g.addColorStop(0, 'rgba(255, 220, 120, 0)')
+    g.addColorStop(0.75, 'rgba(255, 210, 90, 0.55)')
+    g.addColorStop(1, 'rgba(255, 210, 90, 0)')
+    ctx.fillStyle = g
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.restore()
+    text(`轉生 ${'★'.repeat(Math.min(10, fx.count || 1))}`, y, 14, '#ffd23d')
+  }
+  ctx.restore()
+}
+
+function rpgStar(x, y, r, color) {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.beginPath()
+  for (let i = 0; i < 10; i++) {
+    const rr = i % 2 ? r * 0.45 : r
+    const ang = (i / 10) * Math.PI * 2 - Math.PI / 2
+    ctx.lineTo(Math.cos(ang) * rr, Math.sin(ang) * rr)
+  }
+  ctx.closePath()
+  ctx.fillStyle = color
+  ctx.fill()
+  ctx.lineWidth = 1
+  ctx.strokeStyle = 'rgba(20, 22, 27, 0.6)'
+  ctx.stroke()
+  ctx.restore()
+}
+
+/** 小寶箱（挖到收藏品），原點在中間，大約 30px 寬（還沒乘 scale）。 */
+function rpgChest(color) {
+  ctx.lineWidth = 2
+  ctx.strokeStyle = '#3b2f2a'
+  ctx.fillStyle = '#b8703a'
+  ctx.beginPath()
+  ctx.roundRect(-14, -4, 28, 16, 3)
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = '#d08a4a'
+  ctx.beginPath()
+  ctx.roundRect(-14, -14, 28, 11, [6, 6, 2, 2])
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = color
+  ctx.fillRect(-14, -5, 28, 3)
+  ctx.beginPath()
+  ctx.roundRect(-4, -7, 8, 9, 2)
+  ctx.fill()
+  ctx.stroke()
+}
+
+/** 小寶石（掉裝備）。 */
+function rpgGem(color) {
+  ctx.lineWidth = 2
+  ctx.strokeStyle = '#3b2f2a'
+  ctx.fillStyle = color
+  ctx.beginPath()
+  ctx.moveTo(-12, -6)
+  ctx.lineTo(-6, -13)
+  ctx.lineTo(6, -13)
+  ctx.lineTo(12, -6)
+  ctx.lineTo(0, 12)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.6)'
+  ctx.beginPath()
+  ctx.moveTo(-6, -6)
+  ctx.lineTo(-2, -11)
+  ctx.lineTo(2, -6)
+  ctx.closePath()
+  ctx.fill()
 }
 
 // ---------------------------------------------------------------- 跟滑鼠玩
@@ -4879,6 +5069,7 @@ window.crabAPI.onKeys(onKeys)
 window.crabAPI.onIdle(onIdle)
 window.crabAPI.onLeisure((v) => { leisure = !!v })
 window.crabAPI.onPointer(onPointer)
+window.crabAPI.onRpgFx(onRpgFx)
 window.crabAPI.onConfig((data) => {
   const wasFlyer = isFlyer()
   const wasSwimmer = isSwimmer()

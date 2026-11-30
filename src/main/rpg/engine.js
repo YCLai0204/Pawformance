@@ -1,0 +1,838 @@
+'use strict'
+
+/**
+ * 冒險模式的遊戲邏輯（企劃見 docs/rpg.md）。不碰 Electron：主程序每隔幾秒呼叫 tick() 推進時間，
+ * 冒險視窗的按鈕呼叫這裡的動作，存檔用 toJSON() / load()。這樣也能直接用 node 跑模擬調數字。
+ *
+ * 只有「現在桌面上那一隻」（active）在冒險；每隻吉祥物的等級、裝備、打到哪一層各自保存，
+ * 背包、材料、圖鑑大家共用。
+ */
+
+const D = require('../../renderer/rpg-data')
+const F = require('./formulas')
+const { fight, EVA_CAP, CRIT_CAP } = require('./battle')
+
+const SAVE_VERSION = 1
+const EXP_PER_MIN = 10
+const ACTIVITY_MULT = { idle: 1, active: 1.25, typing: 1.5, game: 1.5 }
+const ACTIVITY_NAME = { idle: '掛著', active: '在用電腦', typing: '打字、工作', game: '玩遊戲' }
+const DIG_EVERY_MIN = 8                  // 大約每 8 分鐘挖到一次
+const ENCOUNTER_SEC = [180, 300]         // 每 3～5 分鐘遇到一隻敵人
+const WINS_FOR_BOSS = 30                 // 同一層打贏幾場頭目才出現
+const REST_SEC = 600                     // 打輸頭目要休息多久
+const RETREAT_HP = 0.3                   // 打輸一般敵人，體力回到幾成
+const AUTO_BOSS_HP = 0.95                // 自動挑戰頭目要體力至少幾成
+const REGEN_PER_MIN = 0.01               // 不在休息時每分鐘回幾成體力
+const WIN_EXP = 15
+const BOSS_EXP = 150
+const DROP_CHANCE = 0.25
+const TREASURE_CHANCE = 0.15
+const REBIRTH_EXP_STEP = 0.15
+const REBIRTH_EXP_MAX = 5                // 經驗加成最多算幾轉
+const TALENT_PER_REBIRTH = 3
+const RESONANCE_MAX = 20
+const COLLECT_LUCK = 2                   // 集滿一層，那張地圖的吉祥物幸運 +2
+const TRAVEL_BONUS = 0.05                // 兩個飾品來自不同地圖：攻防體速 +5%
+const LOG_MAX = 200
+const GEAR_WEIGHTS = [70, 23, 6, 1]
+const TREASURE_WEIGHTS = [60, 28, 10, 2]
+const RARE_MAT_CHANCE = [0, 0.05, 0.15, 0.25, 0.4]
+const SLOTS = ['weapon', 'armor', 'acc1', 'acc2']
+
+function freshMascot() {
+  return {
+    level: 1,
+    exp: 0,
+    hp: null, // null = 滿的（第一次算數值時補上）
+    restT: 0,
+    rebirths: 0,
+    talents: {},
+    equip: { weapon: null, armor: null, acc1: null, acc2: null },
+    // 打到哪：frontier 是最遠到哪（maxCycle、maxLayer），cycle / layer 是現在待哪一層，wins 是最遠那一層打贏幾場
+    prog: { maxCycle: 0, maxLayer: 0, cycle: 0, layer: 0, wins: 0 },
+    kills: 0,
+    bossKills: 0,
+    digs: 0,
+    digP: 0,
+    encT: null,
+    bossRetryLevel: 0, // 輸給頭目之後，到這個等級才再自動挑戰
+  }
+}
+
+function freshState() {
+  const mascots = {}
+  for (const id of D.MASCOT_ORDER) mascots[id] = freshMascot()
+  const materials = {}
+  for (const r of D.REGION_ORDER) {
+    materials[D.REGIONS[r].materials.common.id] = 0
+    materials[D.REGIONS[r].materials.rare.id] = 0
+  }
+  return {
+    version: SAVE_VERSION,
+    mascots,
+    bag: [],
+    pending: [],
+    materials,
+    collection: {},
+    log: [],
+    settings: { autoBoss: false, autoSalvage: 'off', sortKey: 'rarity', keepSorted: false, fxMin: 'all' },
+    nextId: 1,
+    minutes: 0,
+    bagAlert: false,
+    newTreasures: [], // 挖到、還沒在圖鑑看過的收藏品
+  }
+}
+
+class Rpg {
+  constructor({ random = Math.random, now = Date.now } = {}) {
+    this.random = random
+    this.now = now
+    this.state = freshState()
+    this.active = 'crab'
+    this.events = []
+    this.lastBattle = null
+    this.lastMult = 1 // 最近一次 tick 的速度倍率（算「下一次挖到還要多久」用）
+  }
+
+  // ---------------------------------------------------------------- 存檔
+
+  /** 讀進存檔；格式不對的欄位用預設值補上，讀不懂整份就從頭開始。 */
+  load(raw) {
+    const fresh = freshState()
+    if (!raw || typeof raw !== 'object') {
+      this.state = fresh
+      return
+    }
+    const s = { ...fresh, ...raw }
+    s.settings = { ...fresh.settings, ...(raw.settings || {}) }
+    s.materials = { ...fresh.materials, ...(raw.materials || {}) }
+    s.mascots = {}
+    for (const id of D.MASCOT_ORDER) {
+      const m = (raw.mascots || {})[id] || {}
+      const base = freshMascot()
+      s.mascots[id] = {
+        ...base,
+        ...m,
+        talents: { ...(m.talents || {}) },
+        equip: { ...base.equip, ...(m.equip || {}) },
+        prog: { ...base.prog, ...(m.prog || {}) },
+      }
+    }
+    s.bag = Array.isArray(raw.bag) ? raw.bag.filter(validItem) : []
+    s.pending = Array.isArray(raw.pending) ? raw.pending.filter(validItem) : []
+    s.collection = raw.collection && typeof raw.collection === 'object' ? { ...raw.collection } : {}
+    s.log = Array.isArray(raw.log) ? raw.log.slice(-LOG_MAX) : []
+    s.newTreasures = Array.isArray(raw.newTreasures) ? raw.newTreasures.filter((id) => D.TREASURES[id]) : []
+    s.version = SAVE_VERSION
+    this.state = s
+  }
+
+  toJSON() {
+    return this.state
+  }
+
+  // ---------------------------------------------------------------- 現在是誰
+
+  /** 換角色：正在打的戰鬥直接結束（戰鬥是一次算完的，這裡只是不再播），休息的倒數各自保存。 */
+  setActive(id) {
+    if (!D.MASCOTS[id] || id === this.active) {
+      this.active = D.MASCOTS[id] ? id : this.active
+      return
+    }
+    this.active = id
+    this.lastBattle = null
+    const m = this.mascot()
+    if (m.encT === null) m.encT = this.encounterDelay()
+  }
+
+  mascot(id = this.active) {
+    return this.state.mascots[id]
+  }
+
+  region(id = this.active) {
+    return D.MASCOTS[id].region
+  }
+
+  // ---------------------------------------------------------------- 數值
+
+  /** 這隻吉祥物現在的完整數值（等級、裝備、天賦、地區共鳴、收集加成都算進去）。 */
+  stats(id = this.active) {
+    const m = this.mascot(id)
+    const st = F.baseStats(id, m.level)
+    const pct = { atkP: 0, defP: 0, hpP: 0, spdP: 0 }
+    const add = (stat, value) => {
+      if (stat in pct) pct[stat] += value
+      else st[stat] += value
+    }
+    const regions = []
+    for (const slot of SLOTS) {
+      const it = m.equip[slot]
+      if (!it) continue
+      for (const s of F.itemStats(it)) add(s.stat, s.value)
+      if (slot.startsWith('acc')) regions.push(it.region)
+    }
+    // 天賦
+    const reg = D.REGIONS[this.region(id)]
+    for (const tal of reg.talents) add(tal.stat, (m.talents[tal.id] || 0) * tal.per)
+    // 地區共鳴：同地區的吉祥物轉生次數加起來
+    add(reg.resonance, this.resonance(this.region(id)))
+    // 圖鑑：集滿一層，這張地圖的吉祥物幸運 +2
+    st.luck += this.completedLayers(this.region(id)) * COLLECT_LUCK
+    // 旅行者：兩個飾品來自不同地圖
+    const travel = regions.length === 2 && regions[0] !== regions[1]
+    const tb = travel ? TRAVEL_BONUS * 100 : 0
+    st.atk *= 1 + (pct.atkP + tb) / 100
+    st.def *= 1 + (pct.defP + tb) / 100
+    st.hp *= 1 + (pct.hpP + tb) / 100
+    st.spd *= 1 + (pct.spdP + tb) / 100
+    st.crit = Math.min(CRIT_CAP, st.crit)
+    st.eva = Math.min(EVA_CAP, st.eva)
+    st.travel = travel
+    st.maxHp = st.hp
+    return st
+  }
+
+  resonance(region) {
+    const sum = D.REGIONS[region].mascots.reduce((n, id) => n + this.state.mascots[id].rebirths, 0)
+    return Math.min(RESONANCE_MAX, sum)
+  }
+
+  completedLayers(region) {
+    return D.MAPS[region].filter((layer) => layer.treasures.every((tr) => this.state.collection[tr.id] > 0)).length
+  }
+
+  talentPoints(id = this.active) {
+    const m = this.mascot(id)
+    const spent = Object.values(m.talents).reduce((a, b) => a + b, 0)
+    return { total: m.rebirths * TALENT_PER_REBIRTH, spent, free: m.rebirths * TALENT_PER_REBIRTH - spent }
+  }
+
+  expBonus(id = this.active) {
+    return 1 + REBIRTH_EXP_STEP * Math.min(REBIRTH_EXP_MAX, this.mascot(id).rebirths)
+  }
+
+  bossReady(id = this.active) {
+    const p = this.mascot(id).prog
+    return p.cycle === p.maxCycle && p.layer === p.maxLayer && p.wins >= WINS_FOR_BOSS
+  }
+
+  // ---------------------------------------------------------------- 時間
+
+  encounterDelay() {
+    return ENCOUNTER_SEC[0] + this.random() * (ENCOUNTER_SEC[1] - ENCOUNTER_SEC[0])
+  }
+
+  /**
+   * 推進 dt 秒。activity：'idle' 掛著、'active' 在用電腦、'typing' 打字、'game' 玩遊戲。
+   * 回傳這段時間發生的事（升級、掉寶、戰鬥、打輸頭目……），主程序拿去冒桌面提示、更新冒險視窗。
+   */
+  tick(dt, activity = 'idle') {
+    this.events = []
+    if (!(dt > 0)) return this.events
+    const id = this.active
+    const m = this.mascot()
+    const st = this.stats()
+    if (m.hp === null || m.hp > st.maxHp) m.hp = st.maxHp
+    const mult = ACTIVITY_MULT[activity] || 1
+    this.lastMult = mult
+    const minutes = dt / 60
+    this.state.minutes += minutes
+
+    // 經驗
+    this.gainExp(EXP_PER_MIN * minutes * mult * this.expBonus())
+
+    // 體力：休息中照休息的進度回，平常每分鐘回 1%（體力回復越高回越快）
+    if (m.restT > 0) {
+      m.restT = Math.max(0, m.restT - dt)
+      m.hp = Math.min(st.maxHp, m.hp + st.maxHp * dt / REST_SEC)
+      if (m.restT === 0) {
+        m.hp = st.maxHp
+        this.log('rest', `${D.MASCOTS[id].name}睡飽了，體力回滿！`)
+        this.emit({ type: 'rested' })
+      }
+    } else {
+      m.hp = Math.min(st.maxHp, m.hp + st.maxHp * REGEN_PER_MIN * (1 + st.regen / 100) * minutes)
+    }
+
+    // 挖寶（休息中也照挖）
+    m.digP += minutes * mult * (1 + st.dig / 100) / DIG_EVERY_MIN
+    while (m.digP >= 1) {
+      m.digP -= 1
+      this.dig()
+    }
+
+    // 遇敵（休息中不打）
+    if (m.encT === null) m.encT = this.encounterDelay()
+    if (m.restT <= 0) {
+      m.encT -= dt
+      if (m.encT <= 0) {
+        m.encT = this.encounterDelay()
+        // 自動挑戰頭目只在體力快滿的時候；輸過的話等升級之後才再自動挑戰，不然一直輸、一直去睡覺
+        const fresh = m.hp >= st.maxHp * AUTO_BOSS_HP
+        const retry = m.level >= (m.bossRetryLevel || 0)
+        this.battle(this.state.settings.autoBoss && this.bossReady() && fresh && retry)
+      }
+    }
+    return this.events
+  }
+
+  emit(ev) {
+    this.events.push(ev)
+  }
+
+  log(kind, text, extra) {
+    this.state.log.push({ t: this.now(), kind, text, ...(extra || {}) })
+    if (this.state.log.length > LOG_MAX) this.state.log.splice(0, this.state.log.length - LOG_MAX)
+  }
+
+  gainExp(amount) {
+    const m = this.mascot()
+    if (m.level >= D.LEVEL_CAP) {
+      m.exp = 0
+      return
+    }
+    m.exp += amount
+    while (m.level < D.LEVEL_CAP && m.exp >= F.expNeed(m.level)) {
+      m.exp -= F.expNeed(m.level)
+      m.level++
+      const st = this.stats()
+      m.hp = st.maxHp // 升級時體力回滿
+      this.log('level', `${D.MASCOTS[this.active].name}升到 Lv.${m.level} 了！`)
+      this.emit({ type: 'level', level: m.level })
+      if (m.level >= D.LEVEL_CAP) {
+        m.exp = 0
+        this.log('level', `${D.MASCOTS[this.active].name}到等級上限了，可以轉生！`)
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- 挖寶
+
+  weighted(weights, luck, minRarity = 0, legendBoost = 1) {
+    const w = weights.map((v, i) => (i < minRarity ? 0 : i === 0 ? v : v * (1 + luck / 100) * (i === 3 ? legendBoost : 1)))
+    const sum = w.reduce((a, b) => a + b, 0)
+    let r = this.random() * sum
+    for (let i = 0; i < w.length; i++) {
+      r -= w[i]
+      if (r < 0) return i
+    }
+    return w.length - 1
+  }
+
+  /** 挖一次。force.treasure：測試用，一定挖到這個稀有度的收藏品。 */
+  dig(force = {}) {
+    const m = this.mascot()
+    const st = this.stats()
+    const region = this.region()
+    const reg = D.REGIONS[region]
+    const { cycle, layer } = m.prog
+    m.digs++
+    const qty = 1 + Math.floor(this.random() * 2) + Math.floor(cycle / 2)
+    this.state.materials[reg.materials.common.id] += qty
+    const got = [`${reg.materials.common.name} ×${qty}`]
+    if (this.random() < Math.min(0.9, RARE_MAT_CHANCE[layer] + 0.1 * cycle)) {
+      this.state.materials[reg.materials.rare.id] += 1
+      got.push(`${reg.materials.rare.name} ×1`)
+    }
+    this.log('dig', `${reg.verb} ${got.join('、')}`)
+    this.emit({ type: 'dig', text: got.join('、') })
+    const forced = Number.isInteger(force.treasure)
+    if (forced || this.random() < TREASURE_CHANCE * (1 + st.luck / 100)) {
+      const rarity = forced ? Math.max(0, Math.min(3, force.treasure)) : this.weighted(TREASURE_WEIGHTS, st.luck)
+      const tr = D.MAPS[region][layer].treasures[rarity]
+      const first = !this.state.collection[tr.id]
+      this.state.collection[tr.id] = (this.state.collection[tr.id] || 0) + 1
+      if (!this.state.newTreasures.includes(tr.id)) this.state.newTreasures.push(tr.id)
+      this.log('treasure', `${reg.verb}收藏品「${tr.name}」${first ? '，圖鑑新增一種！' : ''}`, { rarity, ref: tr.id })
+      this.emit({ type: 'loot', what: 'treasure', rarity, first, id: tr.id, text: `收藏品「${tr.name}」` })
+      if (first && this.completedLayers(region) === D.MAPS[region].length) {
+        this.log('treasure', `集滿${reg.name}的圖鑑，得到稱號「${reg.title}」！`, { rarity: 3 })
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- 戰鬥
+
+  /** 現在待的這一層的敵人。 */
+  makeEnemy(boss) {
+    const m = this.mascot()
+    const { cycle, layer } = m.prog
+    const L = D.MAPS[this.region()][layer]
+    const [lo, hi] = D.LAYER_LEVELS[layer]
+    const def = boss ? L.boss : L.enemies[Math.floor(this.random() * L.enemies.length)]
+    const level = boss ? hi + 1 : lo + Math.floor(this.random() * (hi - lo + 1))
+    return { id: def.id, name: def.name, boss: !!boss, level, cycle, layer, shown: F.displayLevel(level, cycle), ...F.enemyStats(level, cycle, boss) }
+  }
+
+  /** 手動挑戰頭目（冒險視窗的按鈕）。 */
+  challengeBoss() {
+    this.events = []
+    const m = this.mascot()
+    if (!this.bossReady() || m.restT > 0) return { ok: false, events: this.events }
+    m.encT = this.encounterDelay()
+    this.battle(true)
+    return { ok: true, events: this.events }
+  }
+
+  battle(boss) {
+    const id = this.active
+    const m = this.mascot()
+    const st = this.stats()
+    const enemy = this.makeEnemy(boss)
+    const me = { ...st, hp: m.hp }
+    const res = fight(me, enemy, this.random)
+    const name = D.MASCOTS[id].name
+    const record = {
+      t: this.now(),
+      mascot: id,
+      enemy: { id: enemy.id, name: enemy.name, boss: enemy.boss, level: enemy.shown, maxHp: Math.round(enemy.maxHp) },
+      me: { maxHp: Math.round(st.maxHp), hp: Math.round(m.hp) },
+      turns: res.turns,
+      result: res.result,
+      rewards: [],
+    }
+    m.hp = res.hpA
+    if (res.result === 'win') {
+      m.kills++
+      const exp = (boss ? BOSS_EXP : WIN_EXP) * this.expBonus()
+      this.gainExp(exp)
+      record.rewards.push(`經驗 +${Math.round(exp)}`)
+      const p = m.prog
+      const atFrontier = p.cycle === p.maxCycle && p.layer === p.maxLayer
+      if (boss) {
+        m.bossKills++
+        this.log('boss', `打倒頭目「${enemy.name}」！`, { rarity: 2, ref: enemy.id })
+        this.advanceFrontier()
+      } else if (atFrontier) {
+        p.wins++
+        if (p.wins === WINS_FOR_BOSS) this.log('boss', `這一層的頭目「${D.MAPS[this.region()][p.layer].boss.name}」出現了！`, { ref: D.MAPS[this.region()][p.layer].boss.id })
+      }
+      if (boss || this.random() < DROP_CHANCE) {
+        const item = this.dropItem(enemy, boss)
+        record.rewards.push(`${item.name}（${D.RARITIES[item.rarity].name}）`)
+      }
+      this.log('battle', `打贏了 ${enemy.name}（Lv.${enemy.shown}）`, { ref: enemy.id })
+    } else if (res.result === 'lose') {
+      if (boss) {
+        m.hp = 0
+        m.restT = REST_SEC
+        m.bossRetryLevel = m.level + 1
+        this.log('battle', `輸給頭目「${enemy.name}」…${name}累到去睡覺了，休息 10 分鐘`, { ref: enemy.id })
+        this.emit({ type: 'nap' })
+      } else {
+        m.hp = st.maxHp * RETREAT_HP
+        this.log('battle', `打不過 ${enemy.name}（Lv.${enemy.shown}），先撤退`, { ref: enemy.id })
+      }
+    } else {
+      this.log('battle', `跟 ${enemy.name}（Lv.${enemy.shown}）打成平手`, { ref: enemy.id })
+    }
+    this.lastBattle = record
+    this.emit({ type: 'battle', battle: record })
+    return record
+  }
+
+  advanceFrontier() {
+    const p = this.mascot().prog
+    if (p.cycle !== p.maxCycle || p.layer !== p.maxLayer) return
+    p.wins = 0
+    if (p.maxLayer < D.MAPS[this.region()].length - 1) {
+      p.maxLayer++
+    } else {
+      p.maxCycle++
+      p.maxLayer = 0
+      this.log('boss', `${D.REGIONS[this.region()].name}進入下一輪：${D.cycleName(p.maxCycle)}！`, { rarity: 3 })
+    }
+    p.cycle = p.maxCycle
+    p.layer = p.maxLayer
+    this.emit({ type: 'advance' })
+  }
+
+  // ---------------------------------------------------------------- 掉寶與背包
+
+  /** 打贏掉一件裝備。force：測試用，指定稀有度（rarity）、專屬還是飾品（kind：'excl' | 'acc'）。 */
+  dropItem(enemy, boss, force = {}) {
+    const st = this.stats()
+    const exclusive = force.kind ? force.kind === 'excl' : this.random() < 0.5
+    const legendBoost = enemy.cycle >= 3 ? 2 : 1
+    const rarity = Number.isInteger(force.rarity) ? Math.max(0, Math.min(3, force.rarity)) : this.weighted(GEAR_WEIGHTS, st.luck, boss ? 1 : 0, legendBoost)
+    const item = F.makeItem({
+      id: this.state.nextId++,
+      kind: exclusive ? (this.random() < 0.5 ? 'weapon' : 'armor') : 'acc',
+      owner: exclusive ? this.active : null,
+      region: this.region(),
+      layer: enemy.layer,
+      cycle: enemy.cycle,
+      power: enemy.shown,
+      rarity,
+      random: this.random,
+      time: this.now(),
+    })
+    this.receive(item)
+    this.emit({ type: 'loot', what: 'gear', rarity, text: item.name })
+    return item
+  }
+
+  /** 新拿到的裝備放進背包；自動分解、背包滿了的處理都在這裡。 */
+  receive(item) {
+    const s = this.state
+    const auto = s.settings.autoSalvage
+    if ((auto === 'common' && item.rarity === 0) || (auto === 'rare' && item.rarity <= 1)) {
+      const y = this.addYield(item)
+      this.log('salvage', `${item.name}（${D.RARITIES[item.rarity].name}）自動分解成 ${y}`)
+      return
+    }
+    if (s.bag.length < D.BAG_SIZE) {
+      s.bag.push(item)
+      this.log('gear', `得到 ${item.name}（${D.RARITIES[item.rarity].name}）`, { rarity: item.rarity, item: item.id })
+      if (s.settings.keepSorted) this.sortBag()
+      return
+    }
+    s.bagAlert = true
+    if (item.rarity >= 2 && s.pending.length < D.PENDING_SIZE) {
+      s.pending.push(item)
+      this.log('gear', `背包滿了，${item.name}（${D.RARITIES[item.rarity].name}）先放進暫存區`, { rarity: item.rarity, item: item.id })
+      return
+    }
+    const y = this.addYield(item)
+    this.log('salvage', `背包滿了，${item.name} 分解成 ${y}`)
+  }
+
+  addYield(item) {
+    const y = F.salvageYield(item)
+    const mats = D.REGIONS[item.region].materials
+    this.state.materials[mats.common.id] += y.common
+    this.state.materials[mats.rare.id] += y.rare
+    return y.rare ? `${mats.common.name} ×${y.common}、${mats.rare.name} ×${y.rare}` : `${mats.common.name} ×${y.common}`
+  }
+
+  /** 找一件裝備：在背包、暫存區，還是穿在誰身上。 */
+  findItem(itemId) {
+    const s = this.state
+    let i = s.bag.findIndex((x) => x.id === itemId)
+    if (i >= 0) return { item: s.bag[i], where: 'bag', index: i }
+    i = s.pending.findIndex((x) => x.id === itemId)
+    if (i >= 0) return { item: s.pending[i], where: 'pending', index: i }
+    for (const id of D.MASCOT_ORDER) {
+      for (const slot of SLOTS) {
+        const it = s.mascots[id].equip[slot]
+        if (it && it.id === itemId) return { item: it, where: 'equip', mascot: id, slot }
+      }
+    }
+    return null
+  }
+
+  removeFrom(found) {
+    if (found.where === 'bag') this.state.bag.splice(found.index, 1)
+    else if (found.where === 'pending') this.state.pending.splice(found.index, 1)
+    else if (found.where === 'equip') this.state.mascots[found.mascot].equip[found.slot] = null
+  }
+
+  /** 穿到現在這隻身上。飾品可以指定第幾格（acc1 / acc2），沒指定就放空的那格。 */
+  equip(itemId, slot) {
+    const found = this.findItem(itemId)
+    if (!found || found.where === 'equip') return { ok: false, reason: '找不到這件裝備' }
+    const item = found.item
+    const m = this.mascot()
+    if (item.kind !== 'acc' && item.owner !== this.active) return { ok: false, reason: `這是${D.MASCOTS[item.owner].name}的專屬裝備` }
+    let target = item.kind
+    if (item.kind === 'acc') target = slot === 'acc1' || slot === 'acc2' ? slot : !m.equip.acc1 ? 'acc1' : !m.equip.acc2 ? 'acc2' : 'acc1'
+    const old = m.equip[target]
+    this.removeFrom(found)
+    if (old) {
+      if (found.where === 'pending' && this.state.bag.length >= D.BAG_SIZE) this.state.pending.push(old)
+      else this.state.bag.push(old)
+    }
+    item.isNew = false
+    m.equip[target] = item
+    this.clampHp()
+    return { ok: true }
+  }
+
+  /**
+   * 一鍵換上最強的：專屬兩格挑最強的，飾品挑最強的兩個；
+   * 兩個飾品同一張地圖、而另一張地圖有差不多強的（九成以上），就換成它拿「旅行者」加成。
+   */
+  autoEquip() {
+    const m = this.mascot()
+    const pool = () => [...this.state.bag, ...this.state.pending]
+    let changed = 0
+    for (const kind of ['weapon', 'armor']) {
+      const best = pool().filter((x) => x.kind === kind && x.owner === this.active).sort((a, b) => F.itemScore(b) - F.itemScore(a))[0]
+      if (best && (!m.equip[kind] || F.itemScore(best) > F.itemScore(m.equip[kind]))) {
+        this.equip(best.id)
+        changed++
+      }
+    }
+    const accs = [...pool().filter((x) => x.kind === 'acc'), m.equip.acc1, m.equip.acc2].filter(Boolean).sort((a, b) => F.itemScore(b) - F.itemScore(a))
+    let pick = accs.slice(0, 2)
+    if (pick.length === 2 && pick[0].region === pick[1].region) {
+      const other = accs.find((x) => x.region !== pick[0].region)
+      if (other && F.itemScore(other) >= F.itemScore(pick[1]) * 0.9) pick = [pick[0], other]
+    }
+    const wornIds = [m.equip.acc1, m.equip.acc2].filter(Boolean).map((x) => x.id)
+    for (const it of pick) {
+      if (wornIds.includes(it.id)) continue
+      // 換掉沒被選中的那一格
+      const slot = !m.equip.acc1 || !pick.some((p) => p.id === m.equip.acc1.id) ? 'acc1' : 'acc2'
+      this.equip(it.id, slot)
+      changed++
+    }
+    return { ok: true, changed }
+  }
+
+  unequip(slot) {
+    const m = this.mascot()
+    const it = m.equip[slot]
+    if (!it) return { ok: false }
+    if (this.state.bag.length >= D.BAG_SIZE) return { ok: false, reason: '背包滿了' }
+    m.equip[slot] = null
+    this.state.bag.push(it)
+    this.clampHp()
+    return { ok: true }
+  }
+
+  clampHp() {
+    const m = this.mascot()
+    const max = this.stats().maxHp
+    if (m.hp === null || m.hp > max) m.hp = max
+  }
+
+  enhance(itemId) {
+    const found = this.findItem(itemId)
+    if (!found) return { ok: false, reason: '找不到這件裝備' }
+    const item = found.item
+    const cost = F.enhanceCost(item)
+    if (!cost) return { ok: false, reason: '已經強化到 +10 了' }
+    const mats = D.REGIONS[item.region].materials
+    const have = this.state.materials
+    if (have[mats.common.id] < cost.common || have[mats.rare.id] < cost.rare) return { ok: false, reason: '材料不夠' }
+    have[mats.common.id] -= cost.common
+    have[mats.rare.id] -= cost.rare
+    item.plus++
+    this.log('gear', `${item.name} 強化到 +${item.plus}`, { rarity: item.rarity, item: item.id })
+    return { ok: true }
+  }
+
+  lock(itemId, locked) {
+    const found = this.findItem(itemId)
+    if (!found) return { ok: false }
+    found.item.locked = !!locked
+    return { ok: true }
+  }
+
+  /** 一鍵分解的候選：穿著中、上鎖的不會選到。 */
+  salvageCandidates(filter = {}) {
+    const max = Number.isInteger(filter.maxRarity) ? filter.maxRarity : 0
+    const region = this.region()
+    const out = []
+    for (const it of [...this.state.bag, ...this.state.pending]) {
+      if (it.locked || it.rarity > max) continue
+      if (filter.otherRegion && it.region === region) continue
+      if (filter.weaker && !this.weakerThanWorn(it)) continue
+      out.push(it)
+    }
+    const total = {}
+    for (const it of out) {
+      const y = F.salvageYield(it)
+      const mats = D.REGIONS[it.region].materials
+      total[mats.common.id] = (total[mats.common.id] || 0) + y.common
+      if (y.rare) total[mats.rare.id] = (total[mats.rare.id] || 0) + y.rare
+    }
+    return { ids: out.map((x) => x.id), total }
+  }
+
+  /** 比穿在身上的弱：專屬裝備跟那隻吉祥物同一格比，飾品跟現在這隻比較弱的那個飾品比。 */
+  weakerThanWorn(item) {
+    if (item.kind === 'acc') {
+      const eq = this.mascot().equip
+      if (!eq.acc1 || !eq.acc2) return false
+      return F.itemScore(item) < Math.min(F.itemScore(eq.acc1), F.itemScore(eq.acc2))
+    }
+    const worn = this.state.mascots[item.owner].equip[item.kind]
+    return !!worn && F.itemScore(item) < F.itemScore(worn)
+  }
+
+  salvage(ids) {
+    const set = new Set(ids)
+    let n = 0
+    const before = { ...this.state.materials }
+    for (const list of [this.state.bag, this.state.pending]) {
+      for (let i = list.length - 1; i >= 0; i--) {
+        const it = list[i]
+        if (!set.has(it.id) || it.locked) continue
+        this.addYield(it)
+        list.splice(i, 1)
+        n++
+      }
+    }
+    if (!n) return { ok: false }
+    const gained = Object.keys(this.state.materials)
+      .filter((k) => this.state.materials[k] > before[k])
+      .map((k) => `${materialName(k)} ×${this.state.materials[k] - before[k]}`)
+    this.log('salvage', `分解了 ${n} 件裝備，得到 ${gained.join('、')}`)
+    if (this.state.bag.length < D.BAG_SIZE) this.state.bagAlert = false
+    return { ok: true, count: n }
+  }
+
+  /** 暫存區的裝備搬回背包（背包有空位才行）。 */
+  takePending(itemId) {
+    const s = this.state
+    const i = s.pending.findIndex((x) => x.id === itemId)
+    if (i < 0 || s.bag.length >= D.BAG_SIZE) return { ok: false, reason: '背包滿了' }
+    s.bag.push(s.pending.splice(i, 1)[0])
+    return { ok: true }
+  }
+
+  sortBag(key = this.state.settings.sortKey) {
+    const kindOrder = { weapon: 0, armor: 1, acc: 2 }
+    const cmp = {
+      rarity: (a, b) => b.rarity - a.rarity || F.itemScore(b) - F.itemScore(a),
+      plus: (a, b) => b.plus - a.plus || b.rarity - a.rarity,
+      score: (a, b) => F.itemScore(b) - F.itemScore(a),
+      slot: (a, b) => kindOrder[a.kind] - kindOrder[b.kind] || String(a.owner).localeCompare(String(b.owner)) || b.rarity - a.rarity,
+      time: (a, b) => b.t - a.t || b.id - a.id,
+    }[key]
+    if (!cmp) return { ok: false }
+    this.state.settings.sortKey = key
+    this.state.bag.sort(cmp)
+    return { ok: true }
+  }
+
+  /** 看過了：what 是 'bag'（背包的「新」標籤）或 'book'（圖鑑新挖到的收藏品）。 */
+  markSeen(what = 'bag') {
+    if (what === 'book') {
+      this.state.newTreasures = []
+      return
+    }
+    for (const it of this.state.bag) it.isNew = false
+    for (const it of this.state.pending) it.isNew = false
+    this.state.bagAlert = this.state.bag.length >= D.BAG_SIZE
+  }
+
+  // ---------------------------------------------------------------- 地圖
+
+  /** 選要待哪一層：最遠到過的那一層以內都可以。 */
+  selectLayer(cycle, layer) {
+    const p = this.mascot().prog
+    const n = D.MAPS[this.region()].length
+    if (!Number.isInteger(cycle) || !Number.isInteger(layer) || cycle < 0 || layer < 0 || layer >= n) return { ok: false }
+    if (cycle > p.maxCycle || (cycle === p.maxCycle && layer > p.maxLayer)) return { ok: false }
+    p.cycle = cycle
+    p.layer = layer
+    return { ok: true }
+  }
+
+  // ---------------------------------------------------------------- 轉生與天賦
+
+  rebirth() {
+    const id = this.active
+    const m = this.mascot()
+    if (m.level < D.LEVEL_CAP || m.rebirths >= D.MAX_REBIRTH) return { ok: false }
+    m.level = 1
+    m.exp = 0
+    m.rebirths++
+    m.restT = 0
+    m.prog.cycle = 0
+    m.prog.layer = 0
+    m.hp = this.stats().maxHp
+    this.log('rebirth', `${D.MASCOTS[id].name}轉生了！（第 ${m.rebirths} 次）多了 ${TALENT_PER_REBIRTH} 點天賦`, { rarity: 3 })
+    this.emit({ type: 'rebirth', count: m.rebirths })
+    return { ok: true, events: this.events }
+  }
+
+  setTalent(talentId, delta) {
+    const reg = D.REGIONS[this.region()]
+    if (!reg.talents.some((x) => x.id === talentId)) return { ok: false }
+    const m = this.mascot()
+    const cur = m.talents[talentId] || 0
+    const next = cur + (delta > 0 ? 1 : -1)
+    if (next < 0 || next > D.TALENT_MAX) return { ok: false }
+    if (delta > 0 && this.talentPoints().free <= 0) return { ok: false }
+    m.talents[talentId] = next
+    this.clampHp()
+    return { ok: true }
+  }
+
+  setSetting(key, value) {
+    const rules = {
+      autoBoss: (v) => typeof v === 'boolean',
+      autoSalvage: (v) => ['off', 'common', 'rare'].includes(v),
+      keepSorted: (v) => typeof v === 'boolean',
+      fxMin: (v) => ['all', 'rare'].includes(v),
+    }
+    if (!rules[key] || !rules[key](value)) return { ok: false }
+    this.state.settings[key] = value
+    if (key === 'keepSorted' && value) this.sortBag()
+    return { ok: true }
+  }
+
+  // ---------------------------------------------------------------- 給冒險視窗看的
+
+  view() {
+    const s = this.state
+    // 裝備附上算好的數值、強化要多少材料、分解換多少，冒險視窗不用自己再算一次
+    const deco = (it) => (it ? { ...it, stats: F.itemStats(it), cost: F.enhanceCost(it), yield: F.salvageYield(it), score: F.itemScore(it) } : null)
+    const mascots = {}
+    for (const id of D.MASCOT_ORDER) {
+      const m = s.mascots[id]
+      const st = this.stats(id)
+      mascots[id] = {
+        level: m.level,
+        exp: m.exp,
+        need: m.level >= D.LEVEL_CAP ? 0 : F.expNeed(m.level),
+        hp: m.hp === null ? st.maxHp : m.hp,
+        restT: m.restT,
+        rebirths: m.rebirths,
+        talents: m.talents,
+        talentPoints: this.talentPoints(id),
+        expBonus: this.expBonus(id),
+        equip: Object.fromEntries(SLOTS.map((slot) => [slot, deco(m.equip[slot])])),
+        prog: m.prog,
+        bossReady: this.bossReady(id),
+        kills: m.kills,
+        bossKills: m.bossKills,
+        digs: m.digs,
+        stats: st,
+      }
+    }
+    const m = this.mascot()
+    const digSpeed = this.lastMult * (1 + this.stats().dig / 100) / DIG_EVERY_MIN // 每分鐘挖幾次
+    return {
+      active: this.active,
+      region: this.region(),
+      mascots,
+      bag: s.bag.map(deco),
+      pending: s.pending.map(deco),
+      materials: s.materials,
+      collection: s.collection,
+      log: s.log.slice(-120),
+      settings: s.settings,
+      bagAlert: s.bagAlert,
+      minutes: s.minutes,
+      nextEncounter: m.restT > 0 ? null : Math.max(0, Math.round(m.encT || 0)),
+      digProgress: m.digP,
+      digEta: Math.max(0, Math.round(((1 - m.digP) / digSpeed) * 60)), // 照現在的速度，下一次挖到還要幾秒
+      newTreasures: s.newTreasures,
+      resonance: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.resonance(r)])),
+      completed: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.completedLayers(r)])),
+      winsForBoss: WINS_FOR_BOSS,
+      restSec: REST_SEC,
+      lastBattle: this.lastBattle,
+    }
+  }
+}
+
+function materialName(id) {
+  for (const r of D.REGION_ORDER) {
+    const m = D.REGIONS[r].materials
+    if (m.common.id === id) return m.common.name
+    if (m.rare.id === id) return m.rare.name
+  }
+  return id
+}
+
+function validItem(it) {
+  return it && typeof it === 'object' && Number.isInteger(it.id) && ['weapon', 'armor', 'acc'].includes(it.kind) && it.main && D.REGIONS[it.region]
+}
+
+module.exports = { Rpg, ACTIVITY_MULT, ACTIVITY_NAME, SLOTS, WINS_FOR_BOSS, REST_SEC, materialName }

@@ -10,6 +10,7 @@
 - [繪圖方式（GPU 用量）](#繪圖方式gpu-用量)
 - [讀鍵盤、前景程式與閒置時間](#讀鍵盤前景程式與閒置時間)
 - [設定視窗](#設定視窗)
+- [冒險模式](#冒險模式)
 - [開機時自動啟動](#開機時自動啟動)
 - [右下角的小圖示](#右下角的小圖示)
 - [圖示](#圖示)
@@ -65,9 +66,16 @@ src/
     window-watcher.js 常駐的 PowerShell，列出其他視窗的位置給小鳥找標題列停、螃蟹爬
     key-watcher.js    常駐的 PowerShell，數使用者按了幾下鍵盤（不記錄按了哪些鍵），也每秒看一次前景是哪個程式
     tray-icon.js      備用的點陣系統匣圖示（Canvas 版還沒畫好或畫失敗時才用）
+    adventure.js      冒險模式在主程序這邊：每 5 秒推進遊戲、存檔、冒險視窗和它的 IPC、請吉祥物冒提示
+    rpg/
+      engine.js       冒險的遊戲邏輯（經驗、挖寶、遇敵、掉寶、背包、強化、分解、轉生、天賦），不碰 Electron
+      formulas.js     數值公式（升級經驗、吉祥物和敵人的數值、裝備）
+      battle.js       一場戰鬥怎麼算
+      save.js         存檔（先寫暫存檔再改名，留一份備份）
   preload/
     preload.js          吉祥物視窗的 contextBridge，只開放需要的幾個方法
     settings-preload.js 設定視窗的 contextBridge
+    adventure-preload.js 冒險視窗的 contextBridge
   renderer/
     index.html
     style.css
@@ -84,8 +92,13 @@ src/
     paw.js         兩個小腳掌：exe 圖示和設定視窗的工作列圖示
     app.js         動作邏輯（爬、飛、游三套）、小動作、彩蛋、數值標籤、滑鼠命中判定
     settings.html  設定視窗（settings.css、settings.js、theme.js）
+    adventure.html 冒險視窗（adventure.css 疊在 settings.css 上、adventure.js）
+    rpg-data.js    冒險的遊戲資料：吉祥物成長、三張地圖 15 層的敵人和收藏品（含小知識）、裝備名稱、材料、天賦
+    rpg-art.js     冒險的 Q 版圖：敵人、收藏品、裝備、材料
 scripts/
   make-icon.js     用 paw.js 產生 build/icon.ico
+  rpg-sim.js       冒險的節奏模擬（幾天升到幾級、打到哪一層、勝率）
+  rpg-test.js      冒險引擎的動作檢查
 build/
   icon.ico         exe 圖示（16–256px）
   icon.png         256px 預覽
@@ -181,7 +194,7 @@ docs/              說明文件與 README 用的圖片（不會被打包進 exe�
 - 要連續打 5 秒以上（中間停超過 2 秒就重新算）、按了 25 下以上，而且最近按過 5 種以上不同的鍵才算開始打字；打遊戲多半一直按 WASD 那幾個鍵，不會觸發
 - 沒有任何鍵盤滑鼠動作時（`GetLastInputInfo` 沒變）整輪跳過，閒著時幾乎不花 CPU
 - 父程序（Electron）不見了會自己結束
-- 設定裡關掉「打字時拍鍵盤」或關掉桌面上的吉祥物，就完全不讀鍵盤
+- 設定裡關掉「打字時拍鍵盤」或關掉桌面上的吉祥物，就不讀鍵盤；但冒險模式開著的話還是會讀（打字時經驗漲比較快，一樣只數次數），這時候按鍵不會送給吉祥物，不會跑出鍵盤
 
 ### 跟滑鼠玩：判斷是不是在休閒
 
@@ -206,6 +219,48 @@ docs/              說明文件與 README 用的圖片（不會被打包進 exe�
 - 明亮 / 黑暗 / 跟著 Windows：選擇存在設定視窗的 `localStorage`，`theme.js` 在 `<head>` 裡先套上 `<html data-theme>`，畫面出來前就決定好顏色；顏色都是 `settings.css` 裡 `:root` 的變數
 - 標題列用 Electron 的 `titleBarOverlay`：Windows 的標題列藏起來，最上面那條是自己畫的，右上角的縮小、關閉按鈕是 Windows 蓋上來的，顏色由主程序跟著設定視窗的明亮 / 黑暗換（`settings:titlebar`），視窗沒在使用時變淡
 - 改之前的版本留在 git 標籤 `settings-v1`
+
+---
+
+## 冒險模式
+
+玩法和數字見 [rpg.md](rpg.md)。這裡只寫程式怎麼分工。
+
+- **遊戲在主程序跑**：`src/main/rpg/engine.js` 是純 JavaScript，不碰 Electron；`adventure.js` 每 5 秒呼叫 `tick(經過幾秒, 在做什麼)`。一次最多算 15 秒，電腦睡眠、休眠、改系統時間都不會多算；程式關著不會成長
+- **在做什麼**：螢幕鎖定、5 分鐘沒碰鍵盤滑鼠算「掛著」；全螢幕 Direct3D 或 GPU 超過 60% 而前景不是休閒程式算「玩遊戲」；最近 30 秒按了 25 下、5 種以上不同的鍵算「打字」；其他算「在用電腦」
+- **存檔**：`%APPDATA%\Pawformance\rpg.json`，有事情發生後 4 秒存、平常每分鐘存、離開時一定存；先寫 `rpg.json.tmp` 再改名，上一版留成 `rpg.json.bak`，讀不到就讀備份。**開發版（`npm start`）用另一個 `rpg-dev.json`**，測試灌進去的東西不會跑到正式版的存檔
+- **遊戲資料**放在 `src/renderer/rpg-data.js`：冒險視窗用 `<script>` 載入（掛在 `window.RpgData`），主程序用 `require`。放在 renderer 資料夾，冒險視窗跟其他腳本一樣用同一層的路徑載入，不用另外確認 CSP 的 `'self'` 管不管得到上一層資料夾
+- **冒險視窗**只負責顯示：主程序有變化時送 `rpg:state`（最多每 0.8 秒一次），按鈕叫 `rpg:act`，主程序只接受 `adventure.js` 的 `ACTIONS` 裡的動作。畫面用字串組出來，跟上次一樣就不動 DOM；CSP 不准 HTML 裡寫 `style="…"`，進度條寬度寫在 `data-w`，放進去之後再用 JS 設
+- **戰鬥是一次算完的**，結果（每一下的紀錄）送給冒險視窗照著播動畫；視窗沒開就只留紀錄
+- **拿到東西的提示**：挖到、掉了東西時主程序送 `rpg:got`，冒險視窗左上角的吉祥物跳一下、冒「拿到什麼」的泡泡；背包的新裝備（`isNew`）和圖鑑新挖到的收藏品（`newTreasures`）加起來是吉祥物右下角的數字，點一下跳到那一頁
+- **倒數**（休息、下一隻敵人、下一次挖到）：主程序每 5 秒送一次剩幾秒，冒險視窗自己每秒扣。下一次挖到是照最近一次的速度倍率估的（`digEta`）
+- **桌面提示**：主程序送 `rpg-fx` 給吉祥物視窗，`app.js` 的「冒險模式的桌面提示」畫星星、寶箱、轉生光圈；打輸頭目的打盹用 `sleep.napT`，跟太久沒動作的睡覺同一套。前景是全螢幕遊戲、簡報時主程序不送
+- **Q 版圖**：`rpg-art.js` 有 36 種敵人畫法、40 種收藏品畫法，120 種東西靠 `rpg-data.js` 裡的 `art: { shape, c, v }`（畫法、兩個顏色、變化）共用；沒拿到的收藏品用 `source-in` 塗成剪影
+
+### 調數字
+
+改了 `src/main/rpg/formulas.js` 或 `engine.js` 的常數之後：
+
+```bash
+node scripts/rpg-test.js            # 動作都還正常
+node scripts/rpg-sim.js crab 40 1   # 每天 8 小時，40 天的節奏
+```
+
+### 測試分頁（開發版才有）
+
+`npm start` 的冒險視窗多一頁 **🧪 測試**：點一下就挖一次、一定挖到某個稀有度的收藏品、掉指定稀有度的專屬裝備或飾品、材料 +100、升一級、快轉 10 分鐘或 1 小時、馬上遇敵、讓頭目出現、補滿體力、冒桌面提示、開發版存檔從頭開始。打包後的 exe 沒有這一頁，主程序也不理 `rpg:dev`。
+
+### 不動滑鼠鍵盤就能檢查畫面（開發版才有）
+
+`npm start` 跑著的時候，再跑一次 electron 帶參數，會交給正在跑的那一份處理：
+
+```powershell
+node_modules\.bin\electron.cmd . --dev-test=rpg-hour     # 快轉一小時（測試分頁的按鈕都能用，例如 rpg-gear-3-acc、rpg-treasure-2、rpg-reset）
+node_modules\.bin\electron.cmd . --dev-shot=map          # 打開冒險視窗（不搶焦點）、切到那一頁，一段一段往下捲截圖：.tmp\shot-map.png、shot-map-2.png……
+node_modules\.bin\electron.cmd . --dev-shot=mascot       # 吉祥物視窗截圖（透明的，桌面提示看得到）
+```
+
+`--dev-js=…` 可以在截圖前跑一段頁面上的程式，例如 `--dev-js=openModal({kind:'cleanup'})` 或 `--dev-js=api.dev('gear-3-acc')`（看拿到東西的泡泡；經過 cmd 的關係不要用 `=>`）。設定視窗的「測試」分頁也有幾個冒險按鈕。
 
 ---
 

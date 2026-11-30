@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('settingsAPI', {
   onState: (cb) => ipcRenderer.on('settings:state', (_e, data) => cb(data)),
   onMetrics: (cb) => ipcRenderer.on('settings:metrics', (_e, data) => cb(data)),
   temperatureHelp: () => ipcRenderer.send('settings:temp-help'),
+  openAdventure: () => ipcRenderer.send('settings:open-adventure'),
   quit: () => ipcRenderer.send('settings:quit'),
   relaunch: () => ipcRenderer.send('settings:relaunch'),
   testEgg: (name) => ipcRenderer.send('settings:test-egg', name),

@@ -10,6 +10,7 @@ const { Metrics } = require('./metrics')
 const { WindowWatcher } = require('./window-watcher')
 const { KeyWatcher } = require('./key-watcher')
 const { createCrabIcon } = require('./tray-icon')
+const { createAdventure } = require('./adventure')
 
 const APP_NAME = 'Pawformance'       // 設定資料夾、開機啟動的登錄檔項目、單一執行個體鎖都用這個
 const APP_LABEL = '爪印 Pawformance' // 畫面上看到的名字：視窗標題、小圖示的提示、選單
@@ -71,6 +72,7 @@ const DEFAULTS = {
   renderMode: 'auto',     // 繪圖方式：'auto' 依核心數自動選 | 'cpu' 省 GPU（關掉硬體加速）| 'gpu' 用顯示卡；重新啟動才生效
   promotedTrayPaths: [],  // 已經自動設成「直接顯示在右下角」過的 exe 路徑
   salmonEgg: null,        // 彩蛋：黑熊吃掉鮭魚後留下的魚卵 { hatchAt: 孵化時間(ms), x: 螢幕座標 | null }，孵化前不能選鮭魚
+  rpgEnabled: true,       // 冒險模式：桌面上那隻在背景升級、挖寶、打怪（見 adventure.js）；關掉就完全不跑
 }
 
 // 有哪些吉祥物。新增動物時加在這裡，畫法與動作寫在 renderer，設定視窗的說明寫在 settings.js 的 MASCOTS
@@ -97,6 +99,7 @@ const SETTING_RULES = {
   showCrab: isBool,
   showTray: isBool,
   startOnLogin: isBool,
+  rpgEnabled: isBool,
 }
 
 // 系統匣圖示每 5% 一種顏色；Windows 在 100% / 150% / 200% 縮放下分別要 16 / 24 / 32px
@@ -151,6 +154,7 @@ let birdTimer = null
 const windowWatcher = new WindowWatcher()
 const keyWatcher = new KeyWatcher()
 let lastPerchesJson = ''
+let adventure = null // 冒險模式（adventure.js），設定讀進來之後才建立
 
 const configPath = () => path.join(app.getPath('userData'), 'settings.json')
 
@@ -465,16 +469,20 @@ function computeWindowShapes(list) {
 
 /**
  * 桌面上有吉祥物時：開著「打字時拍鍵盤」才讀鍵盤（只數次數），開著「跟滑鼠玩」才看前景程式（見 key-watcher.js）。
+ * 冒險模式開著也要兩個都讀：打字、玩遊戲時經驗漲比較快（一樣只數次數，不記錄按了什麼）。
  */
 function applyKeyWatcher() {
   keyWatcher.configure({
-    keys: !!(config.typingFx && config.showCrab),
-    focus: !!(config.mousePlay && config.showCrab),
+    keys: !!((config.typingFx && config.showCrab) || config.rpgEnabled),
+    focus: !!((config.mousePlay && config.showCrab) || config.rpgEnabled),
   })
   sendLeisure()
 }
 
 keyWatcher.on('keys', (keys) => {
+  if (adventure) adventure.onKeys(keys)
+  // 拍鍵盤關著的話吉祥物不用知道（鍵盤是為了冒險模式才讀的）
+  if (!config.typingFx || !config.showCrab) return
   if (win && !win.isDestroyed()) win.webContents.send('keys', keys)
   sendToGuests('keys', keys)
 })
@@ -497,6 +505,44 @@ function sendLeisure() {
   const v = leisureNow()
   if (win && !win.isDestroyed()) win.webContents.send('leisure', v)
   sendToGuests('leisure', v)
+}
+
+// ---------------------------------------------------------------- 冒險模式
+
+/** 給冒險模式判斷使用者在做什麼：前景程式、全螢幕狀態、是不是休閒程式、GPU 負載。 */
+function rpgFocus() {
+  const gpu = lastMetrics && lastMetrics.gpu ? lastMetrics.gpu.load : null
+  return { state: focusApp.state, app: focusApp.app, leisure: LEISURE_APPS.has(focusApp.app), gpu: gpu === null ? 0 : gpu }
+}
+
+/** 冒險裡發生的事請吉祥物冒提示；前景是全螢幕遊戲、簡報的時候不冒。 */
+function sendRpgFx(fx) {
+  if (!win || win.isDestroyed() || !config.showCrab) return
+  if (focusApp.state === 3 || focusApp.state === 4) return
+  win.webContents.send('rpg-fx', fx)
+}
+
+function initAdventure() {
+  adventure = createAdventure({
+    userData: () => app.getPath('userData'),
+    focus: rpgFocus,
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    sendFx: sendRpgFx,
+    dev: () => !app.isPackaged,
+    appLabel: APP_LABEL,
+    windowIcon: () => pawIcon || mascotIcon(),
+    titlebarColors: TITLEBAR_COLORS,
+    titlebarHeight: TITLEBAR_HEIGHT,
+    initialTheme: () => settingsTheme,
+    openSettings,
+  })
+  adventure.load()
+  adventure.setMascot(config.mascot)
+  if (config.rpgEnabled) adventure.start()
+}
+
+function openAdventure() {
+  if (adventure) adventure.openWindow()
 }
 
 windowWatcher.on('windows', (list) => {
@@ -885,8 +931,17 @@ function applySettings(patch) {
     toggleGuests()
   }
   if ('showCrab' in clean && !config.showCrab) closeGuests()
-  if ('typingFx' in clean || 'mousePlay' in clean) applyKeyWatcher()
+  if ('typingFx' in clean || 'mousePlay' in clean || 'rpgEnabled' in clean) applyKeyWatcher()
   if ('startOnLogin' in clean) applyLoginItem()
+  if ('mascot' in clean && adventure) adventure.setMascot(config.mascot) // 換角色：正在打的戰鬥直接結束，不算輸
+  if ('rpgEnabled' in clean && adventure) {
+    if (config.rpgEnabled) adventure.start()
+    else {
+      adventure.stop()
+      adventure.closeWindow()
+    }
+    if (tray) tray.setContextMenu(buildMenu()) // 選單裡的「冒險…」跟著出現、消失
+  }
   return true
 }
 
@@ -897,6 +952,7 @@ function buildMenu() {
   return Menu.buildFromTemplate([
     { label: APP_LABEL, enabled: false },
     { type: 'separator' },
+    ...(config.rpgEnabled ? [{ label: '冒險…', click: openAdventure }] : []),
     { label: '設定…', click: openSettings },
     { type: 'separator' },
     { label: '離開', click: () => { app.quit() } },
@@ -1047,7 +1103,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   // 再開一次 exe 就是「把吉祥物找回來」：兩個入口都強制打開，順便打開設定視窗
-  app.on('second-instance', () => {
+  app.on('second-instance', (_e, argv) => {
+    if (!app.isPackaged && devCommand(argv)) return
     applySettings({ showCrab: true, showTray: true })
     openSettings()
   })
@@ -1058,6 +1115,7 @@ if (!app.requestSingleInstanceLock()) {
     applyLoginItem()
     createWindow()
     createTray() // 一直都在：「在右下角顯示小圖示」關掉時是收進 ^ 裡面
+    initAdventure()
 
     metrics = new Metrics({ probeScript: probeScriptPath() })
     metrics.on('update', (state) => {
@@ -1106,6 +1164,7 @@ if (!app.requestSingleInstanceLock()) {
   // 註冊這個監聽器（即使什麼都不做）就會取消 Electron 的自動結束，讓程式常駐在背景
   app.on('window-all-closed', () => {})
   app.on('before-quit', () => {
+    if (adventure) adventure.flush() // 冒險的進度一定要存
     if (metrics) metrics.stop()
     windowWatcher.stop()
     keyWatcher.stop()
@@ -1158,6 +1217,7 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.handle('settings:get', () => settingsState())
   ipcMain.handle('settings:update', (_e, patch) => ({ ok: applySettings(patch), state: settingsState() }))
   ipcMain.on('settings:temp-help', () => { showTemperatureHelp() })
+  ipcMain.on('settings:open-adventure', openAdventure)
   ipcMain.on('settings:quit', () => { app.quit() })
   // 設定視窗切換明亮／黑暗（或跟著 Windows 變了）：標題列跟著換色
   ipcMain.on('settings:titlebar', (e, theme) => {
@@ -1178,6 +1238,11 @@ if (!app.requestSingleInstanceLock()) {
   })
   // 彩蛋的測試按鈕（開發時才有）
   ipcMain.on('settings:test-egg', (_e, name) => {
+    // 冒險模式的測試：快轉、讓頭目出現、冒提示（見 adventure.js 的 test）
+    if (!app.isPackaged && typeof name === 'string' && name.startsWith('rpg-')) {
+      if (adventure) adventure.test(name)
+      return
+    }
     if (app.isPackaged || !['dizzy', 'shake', 'rest', 'faint', 'holiday', 'feast', 'hatch', 'scoop', 'friends', 'typing', 'sleep', 'play', 'all'].includes(name)) return
     if (name === 'all') {
       if (config.showCrab) toggleGuests() // 桌面上的吉祥物關掉時不叫
@@ -1207,6 +1272,64 @@ if (!app.requestSingleInstanceLock()) {
     if (win && !win.isDestroyed()) win.webContents.send('egg', name)
     sendToGuests('egg', name) // 叫出所有生物的時候大家一起做
   })
+}
+
+/**
+ * 開發時的檢查工具（打包後不理）：再跑一次 `electron . --dev-shot=分頁` 會打開冒險視窗、切到那一頁，
+ * 把那個視窗（只有那個視窗）截圖存到專案的 .tmp/；`--dev-test=rpg-hour` 之類的跟設定視窗的測試按鈕一樣。
+ * 不用動到滑鼠鍵盤就能看畫面。
+ */
+function devCommand(argv) {
+  const arg = (name) => {
+    const a = argv.find((x) => x.startsWith(`--${name}=`))
+    return a ? a.slice(name.length + 3) : null
+  }
+  const test = arg('dev-test')
+  if (test && adventure) {
+    if (test.startsWith('rpg-')) adventure.test(test)
+    else if (win && !win.isDestroyed()) win.webContents.send('egg', test)
+    return true
+  }
+  const shot = arg('dev-shot')
+  if (!shot) return false
+  const name = shot.replace(/[^a-z0-9-]/gi, '')
+  const out = (i) => path.join(app.getAppPath(), '.tmp', `shot-${name}${i ? `-${i + 1}` : ''}.png`)
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  // 冒險視窗的內容比視窗長：一段一段往下捲，存成 shot-分頁.png、shot-分頁-2.png……
+  const capture = (w, js, close) => setTimeout(async () => {
+    try {
+      if (js) await w.webContents.executeJavaScript(js)
+      await wait(900)
+      const pages = close ? await w.webContents.executeJavaScript(
+        `(() => { const s = document.getElementById('scroll'); return s ? Math.min(6, Math.ceil(s.scrollHeight / s.clientHeight)) : 1 })()`) : 1
+      for (let i = 0; i < pages; i++) {
+        if (i) {
+          await w.webContents.executeJavaScript(`document.getElementById('scroll').scrollTop = ${i} * (document.getElementById('scroll').clientHeight - 40)`)
+          await wait(400)
+        }
+        const image = await w.webContents.capturePage()
+        fs.writeFileSync(out(i), image.toPNG())
+        console.log(`[dev-shot] ${out(i)}`)
+      }
+    } catch (err) {
+      console.error('[dev-shot] 失敗：', err)
+    }
+    if (close && !w.isDestroyed()) w.close()
+  }, 1500)
+  if (shot === 'mascot') {
+    if (win && !win.isDestroyed()) capture(win)
+  } else if (adventure) {
+    // 冒險視窗的分頁；打開但不搶焦點，截完就關掉。js 是截圖前在頁面上跑的（例如打開某件裝備的小視窗）
+    // shot=current：使用者已經開著的冒險視窗，照原樣截目前看到的那一段，不換頁也不關
+    if (shot === 'current') {
+      if (adventure.isOpen()) capture(adventure.openWindow({ inactive: true }), null, false)
+      return true
+    }
+    const js = arg('dev-js')
+    const w = adventure.openWindow({ inactive: true })
+    capture(w, `showTab(${JSON.stringify(shot.split('-')[0])});${js || ''}`, true)
+  }
+  return true
 }
 
 function withTimeout(promise, ms) {
