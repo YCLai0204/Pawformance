@@ -1325,7 +1325,13 @@ function devCommand(argv) {
       if (adventure.isOpen()) capture(adventure.openWindow({ inactive: true }), null, false)
       return true
     }
-    const js = arg('dev-js')
+    // --dev-jsfile=.tmp/x.js：程式太長、塞不進命令列的時候改從檔案讀（只讀專案裡的 .tmp）
+    const file = arg('dev-jsfile')
+    let js = arg('dev-js')
+    if (file) {
+      const p = path.resolve(app.getAppPath(), file)
+      if (p.startsWith(path.join(app.getAppPath(), '.tmp'))) js = fs.readFileSync(p, 'utf8')
+    }
     const w = adventure.openWindow({ inactive: true })
     capture(w, `showTab(${JSON.stringify(shot.split('-')[0])});${js || ''}`, true)
   }

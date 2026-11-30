@@ -1268,6 +1268,464 @@
 
   // ---------------------------------------------------------------- 對外
 
+
+  // ---------------------------------------------------------------- 第二版：原本共用畫法的分開畫
+
+  /**
+   * 原本幾個東西共用一種畫法、只換顏色，看起來太像，這裡給它們各自的樣子
+   * （rpg-data.js 裡的 art.shape 指到這些新的名字）。
+   */
+  Object.assign(ENEMY, {
+    // 飄走的塑膠袋：提把翹起來、被風吹著跑
+    windbag(c, [a, b]) {
+      c.save()
+      c.rotate(-0.18)
+      for (const d of [-1, 1]) {
+        c.beginPath()
+        c.ellipse(d * 11, -24, 7, 12, d * 0.3, Math.PI, 0)
+        paint(c, null, INK, 3)
+      }
+      c.beginPath()
+      c.moveTo(-22, -20)
+      c.bezierCurveTo(-30, 6, -24, 30, -2, 30)
+      c.bezierCurveTo(20, 30, 30, 8, 24, -20)
+      c.quadraticCurveTo(0, -12, -22, -20)
+      paint(c, a)
+      line(c, -6, 4, -2, 22, b, 2)
+      line(c, 10, 0, 12, 18, b, 2)
+      face(c, 0, -2, 0.75)
+      c.restore()
+      // 風
+      for (const [y, l] of [[-10, 18], [6, 24], [20, 14]]) line(c, -48, y, -48 + l, y - 3, b, 2.5)
+    },
+
+    // 海裡的塑膠袋：像水母，底下拖著一條條撕破的塑膠
+    jellybag(c, [a, b]) {
+      for (let i = 0; i < 5; i++) {
+        const x = -18 + i * 9
+        c.beginPath()
+        c.moveTo(x, 4)
+        c.bezierCurveTo(x - 6, 16, x + 6, 26, x - 2, 42)
+        paint(c, null, b, 4)
+      }
+      c.beginPath()
+      c.moveTo(-28, 6)
+      c.bezierCurveTo(-30, -30, 30, -30, 28, 6)
+      c.quadraticCurveTo(0, 14, -28, 6)
+      c.globalAlpha = 0.92
+      paint(c, a)
+      c.globalAlpha = 1
+      face(c, 0, -8, 0.75)
+    },
+
+    // 非法鳥網：兩根竹竿中間拉著細細的網，卡了一隻小鳥
+    mistnet(c, [a, b]) {
+      rrect(c, -38, -36, 32 + 44, 66, 4, 'rgba(255,255,255,0.35)', null)
+      c.save()
+      c.beginPath()
+      c.rect(-38, -34, 76, 62)
+      c.clip()
+      for (let x = -38; x <= 38; x += 7) line(c, x, -34, x + 6, 28, b, 1.2)
+      for (let y = -34; y <= 28; y += 7) line(c, -38, y, 38, y + 2, b, 1.2)
+      c.restore()
+      line(c, -40, -42, -40, 44, a, 6)
+      line(c, 40, -42, 40, 44, a, 6)
+      line(c, -40, -36, 40, -36, INK, 2)
+      // 卡住的小鳥
+      ellipse(c, 14, 10, 9, 7, '#c9a36a')
+      ellipse(c, 20, 4, 5, 5, '#c9a36a')
+      line(c, 6, 16, 2, 22, INK, 2)
+      // 網中間打結的地方當臉
+      ellipse(c, -12, -6, 13, 11, a)
+      face(c, -12, -7, 0.6)
+    },
+
+    // 刺網：上面一排浮球、下面一排鉛墜，中間直直的網
+    gillnet(c, [a, b]) {
+      c.save()
+      c.beginPath()
+      c.rect(-44, -22, 88, 50)
+      c.clip()
+      for (let x = -44; x <= 44; x += 8) line(c, x, -22, x, 28, b, 1.4)
+      for (let y = -22; y <= 28; y += 8) line(c, -44, y, 44, y, b, 1.4)
+      c.restore()
+      line(c, -46, -24, 46, -24, INK, 2.5)
+      line(c, -46, 30, 46, 30, INK, 2.5)
+      for (const x of [-36, -12, 12, 36]) ellipse(c, x, -26, 7, 6, '#f08a3a')
+      for (const x of [-30, -6, 18, 40]) rrect(c, x - 4, 28, 8, 6, 2, '#5a5a62')
+      ellipse(c, 0, 2, 15, 12, a)
+      face(c, 0, 1, 0.65)
+    },
+
+    // 汙染的地下水：混濁的一大滴水，裡面有一圈圈的髒東西
+    murkydrop(c, [a, b]) {
+      c.beginPath()
+      c.moveTo(0, -42)
+      c.bezierCurveTo(14, -20, 34, 0, 30, 18)
+      c.bezierCurveTo(26, 38, -26, 38, -30, 18)
+      c.bezierCurveTo(-34, 0, -14, -20, 0, -42)
+      paint(c, a)
+      c.save()
+      c.clip()
+      for (const [x, y, r] of [[-14, 22, 9], [12, 26, 7], [16, 6, 5], [-18, 4, 4]]) ellipse(c, x, y, r, r * 0.7, b, null)
+      c.restore()
+      ellipse(c, -12, -6, 4, 7, 'rgba(255,255,255,0.35)', null, 0, 0.4)
+      face(c, 2, 12, 0.75)
+    },
+
+    // 工業廢水：灰色的排水管一直流出顏色怪怪的水
+    pipeout(c, [a, b]) {
+      ellipse(c, 6, 34, 40, 10, b)
+      c.beginPath()
+      c.moveTo(-22, -10)
+      c.quadraticCurveTo(-4, -6, 0, 30)
+      c.lineTo(14, 30)
+      c.quadraticCurveTo(8, -6, -22, -22)
+      paint(c, b)
+      rrect(c, -50, -30, 34, 24, 5, a)
+      ellipse(c, -16, -18, 7, 12, shade(a, -0.25))
+      for (const [x, y] of [[20, 26], [28, 30], [-8, 32]]) ellipse(c, x, y, 3, 2, 'rgba(255,255,255,0.5)', null)
+      face(c, -34, -18, 0.55)
+    },
+
+    // 亞洲錦蛙：圓滾滾、頭小小的，背上從眼睛往後一條淺色的寬帶
+    kaloula(c, [a, b]) {
+      for (const d of [-1, 1]) ellipse(c, d * 24, 26, 10, 6, shade(a, -0.15))
+      ellipse(c, 0, 8, 34, 26, a)
+      c.save()
+      c.beginPath()
+      c.ellipse(0, 8, 34, 26, 0, 0, Math.PI * 2)
+      c.clip()
+      for (const d of [-1, 1]) {
+        c.beginPath()
+        c.moveTo(d * 10, -20)
+        c.quadraticCurveTo(d * 34, 0, d * 22, 34)
+        paint(c, null, b, 7)
+      }
+      c.restore()
+      ellipse(c, 0, -14, 14, 9, a)
+      face(c, 0, -14, 0.6)
+    },
+
+    // 沙氏變色蜥：褐色、背上一排小冠，喉嚨下面撐開一大片橘紅色的喉扇
+    anole(c, [a, b]) {
+      c.beginPath()
+      c.moveTo(-20, 10)
+      c.bezierCurveTo(-40, 14, -48, 24, -50, 34)
+      paint(c, null, a, 6)
+      ellipse(c, -4, 8, 24, 11, a)
+      for (let i = 0; i < 6; i++) poly(c, [[-22 + i * 7, -1], [-19 + i * 7, -7], [-16 + i * 7, -1]], shade(a, -0.2), null)
+      // 喉扇
+      c.beginPath()
+      c.moveTo(16, 6)
+      c.bezierCurveTo(10, 30, 34, 34, 34, 10)
+      paint(c, '#f06a3a')
+      ellipse(c, 26, -2, 14, 10, a)
+      for (const x of [-16, 10]) line(c, x, 16, x - 4, 28, INK, 3)
+      face(c, 27, -4, 0.55)
+    },
+
+    // 多線南蜥：光滑發亮，身上好幾條直直的線，沒有冠也沒有喉扇
+    skink(c, [a, b]) {
+      c.beginPath()
+      c.moveTo(-24, 8)
+      c.bezierCurveTo(-40, 10, -46, 20, -52, 22)
+      paint(c, null, a, 5)
+      ellipse(c, -2, 6, 28, 11, a)
+      c.save()
+      c.beginPath()
+      c.ellipse(-2, 6, 28, 11, 0, 0, Math.PI * 2)
+      c.clip()
+      for (const y of [0, 5, 10]) line(c, -30, y, 26, y - 1, b, 2)
+      c.restore()
+      ellipse(c, -6, 1, 14, 3, 'rgba(255,255,255,0.45)', null)
+      ellipse(c, 28, 2, 12, 9, a)
+      for (const x of [-16, 12]) line(c, x, 14, x - 5, 24, INK, 3)
+      face(c, 29, 0, 0.5)
+    },
+
+    // 溫室氣體：灰綠色的雲上面寫著 CO₂
+    ghgcloud(c, [a, b]) {
+      ENEMY.cloud(c, [a, b], 'gas')
+      rrect(c, 4, 16, 38, 20, 8, '#ffffff')
+      c.fillStyle = INK
+      c.font = 'bold 14px "Segoe UI", sans-serif'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText('CO₂', 23, 27)
+    },
+  })
+
+  Object.assign(TREASURE, {
+    // 腳印：一塊沙地上的掌印；v 'cat' 石虎（四個趾、沒有爪痕）、'otter' 水獺（五個趾、中間有蹼）
+    paw(c, [a, b], v) {
+      ellipse(c, 0, 4, 40, 34, a)
+      for (const [x, y] of [[-26, -14], [24, 20], [-20, 22]]) ellipse(c, x, y, 2, 1.5, shade(a, -0.2), null)
+      if (v === 'otter') {
+        c.beginPath()
+        c.moveTo(-22, -4)
+        c.quadraticCurveTo(0, -30, 22, -4)
+        c.lineTo(0, 10)
+        c.closePath()
+        paint(c, shade(b, 0.35), null)
+        for (const [x, y] of [[-22, -6], [-12, -18], [0, -22], [12, -18], [22, -6]]) ellipse(c, x, y, 5, 6, b, null)
+        ellipse(c, 0, 12, 14, 11, b, null)
+      } else {
+        for (const [x, y] of [[-17, -10], [-6, -20], [6, -20], [17, -10]]) ellipse(c, x, y, 5.5, 6.5, b, null)
+        c.beginPath()
+        c.moveTo(-15, 10)
+        c.bezierCurveTo(-16, -6, 16, -6, 15, 10)
+        c.bezierCurveTo(12, 22, -12, 22, -15, 10)
+        paint(c, b, null)
+      }
+      sparkle(c, 30, -26, 0.9)
+    },
+
+    // 藻礁：殼狀珊瑚藻一層一層疊起來的粉紅色礁石
+    algal(c, [a, b]) {
+      ellipse(c, 0, 30, 44, 10, '#d8c9a0')
+      for (const [y, w, k] of [[22, 40, 0], [8, 34, 0.08], [-6, 26, 0.16], [-18, 16, 0.24]]) {
+        c.beginPath()
+        c.moveTo(-w, y + 6)
+        for (let x = -w; x <= w; x += 8) c.quadraticCurveTo(x + 4, y - 6, x + 8, y + 2)
+        c.lineTo(w, y + 8)
+        c.closePath()
+        paint(c, shade(a, k))
+      }
+      for (const [x, y] of [[-20, 16], [10, 2], [-6, -10], [22, 16]]) ellipse(c, x, y, 2.5, 2, b, null)
+      sparkle(c, 30, -28, 0.9)
+    },
+
+    // 綠島大香菇：海底一顆像大香菇的珊瑚，旁邊游著小魚
+    mushroomcoral(c, [a, b]) {
+      ellipse(c, 0, 38, 40, 7, '#d8c9a0')
+      rrect(c, -12, 4, 24, 34, 6, shade(a, -0.15))
+      c.beginPath()
+      c.moveTo(-42, 8)
+      c.bezierCurveTo(-44, -40, 44, -40, 42, 8)
+      c.quadraticCurveTo(0, 18, -42, 8)
+      paint(c, a)
+      for (const [x, y] of [[-24, -6], [-8, -16], [10, -14], [26, -4], [-14, 2], [14, 2], [0, -4]]) ellipse(c, x, y, 3, 2.4, shade(a, -0.2), null)
+      for (const [x, y, d] of [[-34, -26, 1], [32, 22, -1]]) {
+        ellipse(c, x, y, 6, 3.5, b, null)
+        poly(c, [[x - d * 6, y], [x - d * 11, y - 4], [x - d * 11, y + 4]], b, null)
+      }
+      sparkle(c, 34, -32, 0.9)
+    },
+
+    // 左鎮人的頭骨化石：石板上一顆人的頭骨
+    skull(c, [a, b]) {
+      rrect(c, -40, -36, 80, 72, 12, shade(b, 0.55))
+      ellipse(c, 0, -6, 24, 22, a)
+      rrect(c, -14, 8, 28, 16, 6, a)
+      for (const d of [-1, 1]) ellipse(c, d * 9, -4, 6.5, 7, b, null)
+      poly(c, [[0, 4], [-3, 10], [3, 10]], b, null)
+      for (let i = -2; i <= 2; i++) line(c, i * 5, 16, i * 5, 22, b, 1.5)
+      line(c, -18, -20, -10, -14, shade(a, -0.25), 1.5)
+      sparkle(c, 30, -28, 0.9)
+    },
+
+    // 台灣藍寶：磨成橢圓形的藍玉髓，裡面透著光
+    cabochon(c, [a, b]) {
+      ellipse(c, 0, 26, 30, 7, 'rgba(0,0,0,0.12)', null)
+      ellipse(c, 0, 0, 34, 26, a)
+      const g = c.createRadialGradient(-10, -10, 2, 0, 0, 32)
+      g.addColorStop(0, b)
+      g.addColorStop(1, 'rgba(255,255,255,0)')
+      ellipse(c, 0, 0, 30, 22, g, null)
+      ellipse(c, -12, -10, 9, 5, 'rgba(255,255,255,0.75)', null, 0, -0.4)
+      sparkle(c, 28, -24, 1)
+    },
+
+    // 黑翅螢：黑色的翅膀、橘色的胸，尾巴亮著黃綠色的光
+    firefly(c, [a, b]) {
+      const g = c.createRadialGradient(0, 22, 2, 0, 22, 34)
+      g.addColorStop(0, 'rgba(240,255,120,0.9)')
+      g.addColorStop(1, 'rgba(240,255,120,0)')
+      ellipse(c, 0, 22, 34, 30, g, null)
+      for (const d of [-1, 1]) {
+        line(c, d * 8, -8, d * 22, -2, INK, 2)
+        line(c, d * 8, 2, d * 22, 10, INK, 2)
+      }
+      ellipse(c, 0, 20, 10, 10, a)
+      for (const d of [-1, 1]) ellipse(c, d * 7, 0, 8, 20, b, INK, 3, d * 0.12)
+      ellipse(c, 0, -20, 10, 7, '#f0a040')
+      ellipse(c, 0, -28, 6, 5, b)
+      for (const d of [-1, 1]) line(c, d * 3, -32, d * 10, -42, INK, 1.8)
+      sparkle(c, 28, -26, 0.9)
+    },
+
+    // 阿里山山椒魚：從上面看，彎彎的身體、四隻短腳、長尾巴
+    salamander(c, [a, b]) {
+      c.beginPath()
+      c.moveTo(-4, 14)
+      c.bezierCurveTo(-20, 30, -40, 26, -46, 10)
+      paint(c, null, a, 10)
+      for (const [x, y, dx, dy] of [[10, -12, 16, -8], [10, -12, -14, -12], [-2, 12, 16, 10], [-2, 12, -16, 8]]) {
+        line(c, x, y, x + dx, y + dy, INK, 8)
+        line(c, x, y, x + dx, y + dy, a, 5)
+        ellipse(c, x + dx, y + dy, 3, 3, a, null)
+      }
+      c.beginPath()
+      c.moveTo(18, -22)
+      c.bezierCurveTo(4, -6, 10, 6, -4, 16)
+      paint(c, null, INK, 22)
+      c.beginPath()
+      c.moveTo(18, -22)
+      c.bezierCurveTo(4, -6, 10, 6, -4, 16)
+      paint(c, null, a, 17)
+      for (const [x, y] of [[12, -10], [6, 2], [2, 10]]) ellipse(c, x, y, 2, 1.5, b, null)
+      ellipse(c, 22, -28, 13, 10, a)
+      for (const d of [-1, 1]) ellipse(c, 22 + d * 7, -31, 2.6, 2.6, INK, null)
+      sparkle(c, -28, -26, 0.9)
+    },
+
+    // 鯨鯊的斑點：深藍灰色的皮膚上一格格淺色的線和白點
+    sharkspot(c, [a, b]) {
+      rrect(c, -38, -32, 76, 64, 16, a)
+      c.save()
+      c.beginPath()
+      c.roundRect(-38, -32, 76, 64, 16)
+      c.clip()
+      for (let x = -40; x <= 40; x += 19) line(c, x, -34, x + 4, 34, 'rgba(255,255,255,0.35)', 2)
+      for (let y = -30; y <= 30; y += 17) line(c, -40, y, 40, y + 3, 'rgba(255,255,255,0.35)', 2)
+      for (let x = -30; x <= 34; x += 19) for (let y = -22; y <= 30; y += 17) ellipse(c, x + 1, y, 3.6, 3.6, b, null)
+      c.restore()
+      sparkle(c, 30, -28, 0.9)
+    },
+
+    // 台灣一葉蘭：一顆假球莖、一片葉子，開一朵粉紅色的花
+    orchid(c, [a, b]) {
+      ellipse(c, -6, 34, 12, 8, '#7a9a5a')
+      c.beginPath()
+      c.moveTo(-6, 28)
+      c.bezierCurveTo(-30, 10, -34, -8, -30, -18)
+      c.bezierCurveTo(-20, -6, -10, 10, -6, 28)
+      paint(c, b)
+      line(c, -2, 28, 6, -6, '#6a8a4a', 3)
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2 - Math.PI / 2
+        ellipse(c, 10 + Math.cos(ang) * 14, -16 + Math.sin(ang) * 14, 7, 13, a, INK, 2.5, ang + Math.PI / 2)
+      }
+      c.beginPath()
+      c.moveTo(2, -10)
+      c.bezierCurveTo(0, 14, 22, 14, 18, -10)
+      paint(c, '#fff4f8', INK, 2.5)
+      for (const [x, y] of [[8, -2], [12, 2], [14, -4]]) ellipse(c, x, y, 1.6, 1.6, '#d0507a', null)
+      sparkle(c, 34, -32, 0.9)
+    },
+  })
+
+  // 羽毛多了幾種樣子（v）：每一種鳥的羽毛有自己的特徵
+  const featherBase = TREASURE.feather
+  TREASURE.feather = function (c, colors, v) {
+    if (!FEATHER_EXTRA[v]) return featherBase(c, colors, v)
+    c.save()
+    c.rotate(0.45)
+    FEATHER_EXTRA[v](c, colors)
+    c.restore()
+    sparkle(c, 26, -26, 0.9)
+  }
+
+  function featherShape(c, h, w) {
+    c.beginPath()
+    c.moveTo(0, h)
+    c.bezierCurveTo(-w * 1.6, h * 0.3, -w, -h * 0.7, 0, -h)
+    c.bezierCurveTo(w, -h * 0.7, w * 1.6, h * 0.3, 0, h)
+  }
+
+  /** 在羽毛裡面畫花紋：先畫外形、裁切，畫完再描邊和羽軸。 */
+  function featherWith(c, h, w, fill, pattern) {
+    featherShape(c, h, w)
+    paint(c, fill, null)
+    c.save()
+    featherShape(c, h, w)
+    c.clip()
+    pattern()
+    c.restore()
+    featherShape(c, h, w)
+    paint(c, null, INK, 3)
+    line(c, 0, h + 6, 0, -h + 4, INK, 2.5)
+  }
+
+  const FEATHER_EXTRA = {
+    // 黃頭鷺的繁殖羽：好幾根細細的飾羽散開
+    plume(c, [a, b]) {
+      for (const ang of [-0.35, -0.12, 0.12, 0.35]) {
+        c.save()
+        c.rotate(ang)
+        c.beginPath()
+        c.moveTo(0, 30)
+        c.bezierCurveTo(-8, 0, -4, -26, 0, -40)
+        c.bezierCurveTo(4, -26, 8, 0, 0, 30)
+        paint(c, a, INK, 2)
+        for (let y = -30; y < 24; y += 8) line(c, 0, y, -5, y - 4, b, 1.2)
+        c.restore()
+      }
+      line(c, 0, 36, 0, 24, INK, 2.5)
+    },
+    // 貓頭鷹（草鴞、領角鴞）：短而圓、軟軟的，下面有絨毛、身上有斑點
+    owl(c, [a, b]) {
+      featherWith(c, 28, 18, a, () => {
+        for (const [x, y] of [[-8, -12], [6, -4], [-6, 6], [8, 14], [-2, -22], [0, 18]]) ellipse(c, x, y, 3, 2.4, b, null)
+      })
+      for (const d of [-1, 1]) line(c, d * 4, 26, d * 12, 36, a, 2)
+    },
+    // 樹麻雀：小小的，中間一條深色的羽軸斑
+    short(c, [a, b]) {
+      featherWith(c, 26, 12, a, () => ellipse(c, 0, 0, 5, 22, b, null))
+    },
+    // 黑冠麻鷺：寬寬的，佈滿細碎的小點
+    dots(c, [a, b]) {
+      featherWith(c, 32, 16, a, () => {
+        for (let y = -28; y < 28; y += 5) for (let x = -14; x < 14; x += 6) ellipse(c, x + (y % 2 ? 3 : 0), y, 1.2, 1, b, null)
+      })
+    },
+    // 黑鳶：尾羽末端分岔（像魚尾）
+    fork(c, [a, b]) {
+      c.beginPath()
+      c.moveTo(0, 36)
+      c.bezierCurveTo(-18, 14, -16, -18, -14, -40)
+      c.lineTo(0, -28)
+      c.lineTo(14, -40)
+      c.bezierCurveTo(16, -18, 18, 14, 0, 36)
+      paint(c, a)
+      c.save()
+      c.clip()
+      for (let y = -36; y < 36; y += 10) line(c, -20, y, 20, y + 3, b, 2.5)
+      c.restore()
+      line(c, 0, 42, 0, -26, INK, 2.5)
+    },
+    // 八色鳥：綠、藍、紅三段顏色
+    tri(c, [a, b]) {
+      featherWith(c, 36, 14, a, () => {
+        rrect(c, -30, -40, 60, 26, 0, b, null)
+        rrect(c, -30, 18, 60, 30, '#e0453a', null)
+      })
+    },
+    // 赤腹鷹、燕鷗：末端是另一個顏色
+    tip(c, [a, b]) {
+      featherWith(c, 34, 14, a, () => ellipse(c, 0, -34, 20, 16, b, null))
+    },
+    // 熊鷹：一個個三角形的斑紋，像百步蛇身上的花紋
+    chevron(c, [a, b]) {
+      featherWith(c, 40, 15, a, () => {
+        for (let y = -32; y < 34; y += 14) poly(c, [[-12, y + 8], [0, y - 2], [12, y + 8], [0, y + 4]], b, null)
+      })
+    },
+    // 家燕：又細又長的尾羽，帶一個白點
+    streamer(c, [a, b]) {
+      featherWith(c, 44, 6, a, () => ellipse(c, 2, 4, 3, 6, b, null))
+    },
+    // 斑尾鷸：淺色的邊、裡面一點一點的斑
+    speckle(c, [a, b]) {
+      featherWith(c, 34, 14, shade(a, 0.4), () => {
+        ellipse(c, 0, 0, 10, 30, a, null)
+        for (const [x, y] of [[-3, -18], [3, -8], [-4, 4], [4, 14], [0, 24]]) ellipse(c, x, y, 2.2, 1.8, b, null)
+      })
+    },
+  }
+
   function drawArt(c, art, kind) {
     const table = kind === 'enemy' ? ENEMY : TREASURE
     const fn = table[art.shape] || (kind === 'enemy' ? ENEMY.sludge : TREASURE.rock)

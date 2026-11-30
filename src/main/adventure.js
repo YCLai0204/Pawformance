@@ -295,7 +295,7 @@ function createAdventure(hooks) {
     if (cmd === 'hour') fastForward(3600)
     else if (cmd === 'min10') fastForward(600)
     else if (cmd === 'dig') run(() => rpg.dig())
-    else if (cmd === 'treasure') run(() => rpg.dig({ treasure: Number(a) || 0 }))
+    else if (cmd === 'treasure') run(() => rpg.dig(a === 'hard' ? { hard: true } : { treasure: Number(a) || 0 }))
     else if (cmd === 'gear') run(() => rpg.dropItem(rpg.makeEnemy(false), false, { rarity: Number(a) || 0, kind: b === 'acc' ? 'acc' : 'excl' }))
     else if (cmd === 'level') run(() => rpg.gainExp(Math.max(1, (m.level < D.LEVEL_CAP ? expNeed(m.level) : 0) - m.exp)))
     else if (cmd === 'cap') {

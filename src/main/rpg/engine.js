@@ -37,6 +37,8 @@ const LOG_MAX = 200
 const GEAR_WEIGHTS = [70, 23, 6, 1]
 const TREASURE_WEIGHTS = [60, 28, 10, 2]
 const RARE_MAT_CHANCE = [0, 0.05, 0.15, 0.25, 0.4]
+const HARD_CYCLE = 3                     // 第幾輪開始是「困難」（0、1、2 是普通 1～3）
+const HARD_TREASURE_CHANCE = 0.06        // 困難以上挖到收藏品時，換成這一層困難限定收藏品的機率
 const SLOTS = ['weapon', 'armor', 'acc1', 'acc2']
 
 function freshMascot() {
@@ -319,7 +321,7 @@ class Rpg {
     return w.length - 1
   }
 
-  /** 挖一次。force.treasure：測試用，一定挖到這個稀有度的收藏品。 */
+  /** 挖一次。測試用：force.treasure 一定挖到這個稀有度的收藏品，force.hard 一定挖到這一層的困難限定收藏品。 */
   dig(force = {}) {
     const m = this.mascot()
     const st = this.stats()
@@ -336,14 +338,18 @@ class Rpg {
     }
     this.log('dig', `${reg.verb} ${got.join('、')}`)
     this.emit({ type: 'dig', text: got.join('、') })
-    const forced = Number.isInteger(force.treasure)
+    const forced = Number.isInteger(force.treasure) || !!force.hard
     if (forced || this.random() < TREASURE_CHANCE * (1 + st.luck / 100)) {
-      const rarity = forced ? Math.max(0, Math.min(3, force.treasure)) : this.weighted(TREASURE_WEIGHTS, st.luck)
-      const tr = D.MAPS[region][layer].treasures[rarity]
+      const L = D.MAPS[region][layer]
+      // 困難以上的輪次，偶爾挖到這一層的困難限定收藏品（算傳說）
+      const hard = !!L.hard && (force.hard || (!forced && cycle >= HARD_CYCLE && this.random() < HARD_TREASURE_CHANCE))
+      let rarity = Number.isInteger(force.treasure) ? Math.max(0, Math.min(3, force.treasure)) : this.weighted(TREASURE_WEIGHTS, st.luck)
+      if (hard) rarity = 3
+      const tr = hard ? L.hard : L.treasures[rarity]
       const first = !this.state.collection[tr.id]
       this.state.collection[tr.id] = (this.state.collection[tr.id] || 0) + 1
       if (!this.state.newTreasures.includes(tr.id)) this.state.newTreasures.push(tr.id)
-      this.log('treasure', `${reg.verb}收藏品「${tr.name}」${first ? '，圖鑑新增一種！' : ''}`, { rarity, ref: tr.id })
+      this.log('treasure', `${reg.verb}${hard ? '困難限定的' : ''}收藏品「${tr.name}」${first ? '，圖鑑新增一種！' : ''}`, { rarity, ref: tr.id })
       this.emit({ type: 'loot', what: 'treasure', rarity, first, id: tr.id, text: `收藏品「${tr.name}」` })
       if (first && this.completedLayers(region) === D.MAPS[region].length) {
         this.log('treasure', `集滿${reg.name}的圖鑑，得到稱號「${reg.title}」！`, { rarity: 3 })
@@ -835,4 +841,4 @@ function validItem(it) {
   return it && typeof it === 'object' && Number.isInteger(it.id) && ['weapon', 'armor', 'acc'].includes(it.kind) && it.main && D.REGIONS[it.region]
 }
 
-module.exports = { Rpg, ACTIVITY_MULT, ACTIVITY_NAME, SLOTS, WINS_FOR_BOSS, REST_SEC, materialName }
+module.exports = { Rpg, ACTIVITY_MULT, ACTIVITY_NAME, SLOTS, WINS_FOR_BOSS, REST_SEC, HARD_CYCLE, materialName }

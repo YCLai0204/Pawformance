@@ -764,7 +764,7 @@ main {
 
 .book-layer {
   display: grid;
-  grid-template-columns: 110px repeat(4, 1fr);
+  grid-template-columns: 96px repeat(5, 1fr);
   gap: 6px;
   align-items: stretch;
 }
@@ -810,9 +810,22 @@ main {
   height: 50px;
 }
 
+/* 困難限定：金色雙框 */
+.entry.hard {
+  border-style: double;
+  border-width: 4px;
+  padding: 2px 0;
+}
+
 .entry.unknown {
   border-style: dashed;
   color: var(--muted);
+}
+
+/* 還沒挖到的困難限定：跟其他沒挖到的一樣是虛線，雙框留給挖到的 */
+.entry.unknown.hard {
+  border-width: 2px;
+  padding: 4px 2px;
 }
 
 .entry .ename {

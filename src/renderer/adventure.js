@@ -1425,28 +1425,35 @@ function renderBook() {
   const region = ui.bookRegion || S.region
   const reg = D.REGIONS[region]
   const map = D.MAPS[region]
-  const got = map.reduce((n, L) => n + L.treasures.filter((x) => S.collection[x.id] > 0).length, 0)
-  const all = D.REGION_ORDER.reduce((n, r) => n + D.MAPS[r].reduce((k, L) => k + L.treasures.filter((x) => S.collection[x.id] > 0).length, 0), 0)
+  const have = (tr) => S.collection[tr.id] > 0
+  const got = map.reduce((n, L) => n + L.treasures.filter(have).length, 0)
+  const gotHard = map.filter((L) => L.hard && have(L.hard)).length
+  const all = D.REGION_ORDER.reduce((n, r) => n + D.MAPS[r].reduce((k, L) => k + L.treasures.filter(have).length + (L.hard && have(L.hard) ? 1 : 0), 0), 0)
+  const total = Object.keys(D.TREASURES).length
   const silhouette = getComputedStyle(document.documentElement).getPropertyValue('--switch-off').trim() || '#999'
+  // 一格收藏品；hard 是困難限定的（第五格，金色雙框、標「困難限定」）
+  const entry = (tr, r, hard) => {
+    const n = S.collection[tr.id] || 0
+    const label = hard ? '困難限定' : rname(r)
+    return n
+      ? `<button type="button" class="entry r${r} ${hard ? 'hard' : ''}" data-action="entry" data-id="${tr.id}">${bookNew.has(tr.id) ? '<span class="new">新</span>' : ''}${img(treasureIcon(tr.id, 50), 50)}<span class="ename">${esc(tr.name)}</span><span class="rtext">${label}${n > 1 ? ` ×${n}` : ''}</span></button>`
+      : `<button type="button" class="entry unknown r${r} ${hard ? 'hard' : ''}" data-action="entry" data-id="${tr.id}">${img(treasureIcon(tr.id, 50, silhouette), 50)}<span class="ename">？？？</span><span class="rtext">${label}</span></button>`
+  }
   const rows = map.map((L, li) => {
-    const done = L.treasures.every((x) => S.collection[x.id] > 0)
+    const done = L.treasures.every(have)
     return `<div class="book-layer">
-      <div class="book-name">第 ${li + 1} 層<span>${esc(L.name)}</span>${done ? '<small class="done">✅ 集滿：幸運 +2%</small>' : `<small>${L.treasures.filter((x) => S.collection[x.id] > 0).length} / 4</small>`}</div>
-      ${L.treasures.map((tr, r) => {
-        const n = S.collection[tr.id] || 0
-        return n
-          ? `<button type="button" class="entry r${r}" data-action="entry" data-id="${tr.id}">${bookNew.has(tr.id) ? '<span class="new">新</span>' : ''}${img(treasureIcon(tr.id, 50), 50)}<span class="ename">${esc(tr.name)}</span><span class="rtext">${rname(r)}${n > 1 ? ` ×${n}` : ''}</span></button>`
-          : `<button type="button" class="entry unknown r${r}" data-action="entry" data-id="${tr.id}">${img(treasureIcon(tr.id, 50, silhouette), 50)}<span class="ename">？？？</span><span class="rtext">${rname(r)}</span></button>`
-      }).join('')}
+      <div class="book-name">第 ${li + 1} 層<span>${esc(L.name)}</span>${done ? '<small class="done">✅ 集滿：幸運 +2%</small>' : `<small>${L.treasures.filter(have).length} / 4</small>`}</div>
+      ${L.treasures.map((tr, r) => entry(tr, r, false)).join('')}
+      ${L.hard ? entry(L.hard, 3, true) : ''}
     </div>`
   }).join('')
   setHTML($('#panel-book'), `
     <section class="card">
       <div class="toolbar">
         <div class="seg">${D.REGION_ORDER.map((r) => `<button type="button" data-action="bookRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
-        <span class="note">這張地圖 <b>${got}</b> / 20・全部 <b>${all}</b> / 60</span>
+        <span class="note">這張地圖 <b>${got}</b> / 20・困難限定 <b>${gotHard}</b> / ${map.length}・全部 <b>${all}</b> / ${total}</span>
       </div>
-      ${got === 20 ? `<p class="note good">🏅 集滿了！得到稱號「${esc(reg.title)}」</p>` : `<p class="note">${esc(reg.name)}的收藏品只有${esc(reg.mascots.map(mname).join('、'))}挖得到。集滿一層，這張地圖的吉祥物幸運 +2%；集滿整張地圖有稱號。</p>`}
+      ${got === 20 ? `<p class="note good">🏅 集滿了！得到稱號「${esc(reg.title)}」</p>` : `<p class="note">${esc(reg.name)}的收藏品只有${esc(reg.mascots.map(mname).join('、'))}挖得到。集滿一層，這張地圖的吉祥物幸運 +2%；集滿整張地圖有稱號。最右邊一排是困難以上的輪次才挖得到的（不算在集滿裡）。</p>`}
     </section>
     <section class="card">${rows}</section>`)
 }
@@ -1485,7 +1492,7 @@ function renderDev() {
       <section class="card">
         <h2><span class="h-icon" aria-hidden="true">⛏️</span>挖寶</h2>
         <div class="buttons">${btn('dig', `${esc(D.REGIONS[S.region].verb)}一次`)}${btn('mats', '每種材料 +100')}</div>
-        <div class="dev-row"><span class="note">一定挖到收藏品</span><div class="buttons">${rar('treasure')}</div></div>
+        <div class="dev-row"><span class="note">一定挖到收藏品</span><div class="buttons">${rar('treasure')}${btn('treasure-hard', '困難限定', 'r3 rbtn')}</div></div>
       </section>
       <section class="card">
         <h2><span class="h-icon" aria-hidden="true">🎁</span>掉裝備</h2>
@@ -1613,12 +1620,12 @@ function factModal(kind, id) {
   const n = S.collection[id] || 0
   if (!n) {
     return `
-      <div class="modal-head r${tr.rarity}">${img(treasureIcon(id, 64, getComputedStyle(document.documentElement).getPropertyValue('--switch-off').trim() || '#999'), 64)}<div><h3>？？？</h3><div><span class="rtext">${rname(tr.rarity)}</span>・${esc(D.REGIONS[tr.region].name)}第 ${tr.layer + 1} 層「${esc(D.MAPS[tr.region][tr.layer].name)}」</div></div></div>
-      <p class="note">還沒${esc(D.REGIONS[tr.region].verb)}。只有${esc(D.REGIONS[tr.region].mascots.map(mname).join('、'))}在這一層挖寶時有機會遇到。</p>
+      <div class="modal-head r${tr.rarity}">${img(treasureIcon(id, 64, getComputedStyle(document.documentElement).getPropertyValue('--switch-off').trim() || '#999'), 64)}<div><h3>？？？</h3><div><span class="rtext">${tr.hard ? "困難限定（傳說）" : rname(tr.rarity)}</span>・${esc(D.REGIONS[tr.region].name)}第 ${tr.layer + 1} 層「${esc(D.MAPS[tr.region][tr.layer].name)}」</div></div></div>
+      <p class="note">還沒${esc(D.REGIONS[tr.region].verb)}。只有${esc(D.REGIONS[tr.region].mascots.map(mname).join('、'))}在這一層挖寶時有機會遇到${tr.hard ? '，而且要在困難以上的輪次（打穿普通 3 之後）' : ''}。</p>
       <div class="buttons"><button type="button" class="btn" data-action="close-modal">關閉</button></div>`
   }
   return `
-    <div class="modal-head r${tr.rarity}">${img(treasureIcon(id, 64), 64)}<div><h3>${esc(tr.name)}</h3><div><span class="rtext">${rname(tr.rarity)}</span>・${esc(D.REGIONS[tr.region].name)}第 ${tr.layer + 1} 層「${esc(D.MAPS[tr.region][tr.layer].name)}」</div><div class="note">已經${esc(D.REGIONS[tr.region].verb)} ${n} 個</div></div></div>
+    <div class="modal-head r${tr.rarity}">${img(treasureIcon(id, 64), 64)}<div><h3>${esc(tr.name)}</h3><div><span class="rtext">${tr.hard ? "困難限定（傳說）" : rname(tr.rarity)}</span>・${esc(D.REGIONS[tr.region].name)}第 ${tr.layer + 1} 層「${esc(D.MAPS[tr.region][tr.layer].name)}」</div><div class="note">已經${esc(D.REGIONS[tr.region].verb)} ${n} 個</div></div></div>
     <div class="fact">${esc(tr.fact)}</div>
     <div class="buttons"><button type="button" class="btn" data-action="close-modal">關閉</button></div>`
 }

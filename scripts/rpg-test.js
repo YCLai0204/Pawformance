@@ -98,4 +98,18 @@ const v = rpg.view()
 assert.strictEqual(v.active, 'dolphin')
 assert.strictEqual(v.region, 'water')
 assert(v.mascots.crab.equip.weapon === null || v.mascots.crab.equip.weapon.stats)
+
+// 困難限定的收藏品：普通的輪次挖不到，困難以上才挖得到；不影響「集滿一層」
+const hardOf = (region, layer) => D.MAPS[region][layer].hard.id
+const c = new Rpg({ random, now: () => 1 })
+c.setActive('dolphin')
+for (let i = 0; i < 3000; i++) c.dig()
+assert(!c.state.collection[hardOf('water', 0)], '普通 1 挖不到困難限定的')
+c.mascot().prog.cycle = 3
+for (let i = 0; i < 3000; i++) c.dig()
+assert(c.state.collection[hardOf('water', 0)] > 0, '困難 1 挖得到困難限定的')
+assert.strictEqual(D.TREASURES[hardOf('water', 0)].rarity, 3)
+const before2 = c.completedLayers('water')
+c.dig({ hard: true })
+assert.strictEqual(c.completedLayers('water'), before2, '困難限定的不算在「集滿一層」裡')
 console.log('全部通過')
