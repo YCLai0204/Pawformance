@@ -214,6 +214,7 @@ function nextGot() {
     return
   }
   gotBusy = true
+  stagePop(g)
   const pic = $('#hero-pic')
   pic.classList.remove('hop', 'r0', 'r1', 'r2', 'r3')
   void pic.offsetWidth // 重新播動畫
@@ -436,42 +437,550 @@ function renderStageText() {
 // ---------------------------------------------------------------- 戰鬥畫面
 
 /**
- * 很早期寶可夢那種戰鬥畫面：吉祥物在左、敵人在右，攻擊時往前衝一下再退回來，
- * 被打到閃一下、跳出傷害數字，上面兩條血條。沒在打的時候吉祥物在原地晃。
+ * 冒險分頁上面那一格，有三種狀態：
+ *   閒逛：沒在打的時候，吉祥物在場景裡自由活動，動作跟桌面上一樣（用同一套畫法和參數：
+ *         走路的步伐、拍翅膀、飛的時候往前傾收腳、降落後走路啄地、游泳擺尾），挖到東西時跳一下冒圖示
+ *   遇敵：敵人從畫面外走進來 → 吉祥物頭上冒「！」→ 兩邊衝過去撞在一起 → 閃白光、黑條收起來（很早期寶可夢那種）
+ *   戰鬥：吉祥物在左、敵人在右，攻擊時往前衝一下再退回來，被打到閃一下、跳出傷害數字，上面兩條血條
+ * 打完淡回閒逛。戰鬥本身是主程序一次算完的，這裡只是照紀錄播。
  */
 const stage = $('#stage')
 const sc = stage.getContext('2d')
 const W = 720
 const H = 210
-let play = null // 正在播的戰鬥：{ b, i, t, hpA, hpB, fx: [], done }
-const imgCache = new Map()
-
-function image(url) {
-  if (!url) return null
-  let im = imgCache.get(url)
-  if (!im) {
-    im = new Image()
-    im.src = url
-    imgCache.set(url, im)
-  }
-  return im.complete ? im : null
-}
+const GROUND = 176 // 腳踩在這條線上
+let play = null    // 正在播的戰鬥：{ b, i, t, hpA, hpB, fx: [], end, lunge, wait, intro }
+let enc = null     // 正在播的遇敵：{ b, t, side, x0, y, stopX, boss }
+let fadeIn = 0     // 打完回到閒逛時的白光淡出
 
 const BG = {
   sky: ['#bfe6ff', '#eaf6ff', '#a8d890'],
   land: ['#f6e2b8', '#fff3dc', '#b89a6a'],
   water: ['#8fd0ec', '#d8f2fb', '#5aa0c8'],
 }
+const RARITY_COLOR = ['#b9bdc6', '#4d9cf5', '#a96cf5', '#f0b21f']
 
-function startBattle(b) {
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
+const lerp = (a, b, k) => a + (b - a) * k
+const rand = (a, b) => a + Math.random() * (b - a)
+const easeOut = (k) => 1 - (1 - k) * (1 - k)
+const easeIn = (k) => k * k
+const TAU = Math.PI * 2
+
+/** 往 target 靠近，每次最多 rate（跟 app.js 的 approach 一樣）。 */
+function approach(v, target, rate) {
+  return v < target ? Math.min(target, v + rate) : Math.max(target, v - rate)
+}
+
+// ---------------------------------------------------------------- 吉祥物（跟桌面上同一套畫法）
+
+/**
+ * 每隻動物在冒險畫面裡怎麼動，對應 app.js 的 engine：
+ *   crawl 走路（螃蟹、黑熊、穿山甲）：stride 是走幾 px 算一步，跟 app.js 一樣
+ *   fly   飛（小鳥、黑面琵鷺）：在空中飛來飛去，偶爾降落在地上走走、啄地，再飛起來
+ *   swim  游（綠蠵龜、櫻花鉤吻鮭、台灣白海豚）：在水裡游來游去，身後一串泡泡
+ * top 是頭頂離腳底多高（scale = 1 時，同 app.js），scale 是在這個畫面裡放多大。
+ */
+const PUPPET = {
+  crab: { kind: 'crawl', speed: 42, stride: 26, top: 68, scale: 1.1 },
+  bear: { kind: 'crawl', speed: 32, stride: 70, top: 84, scale: 1, sleep: 'sit' },
+  pangolin: { kind: 'crawl', speed: 28, stride: 30, top: 40, scale: 1.25, sleep: 'curl' },
+  bird: { kind: 'fly', top: 74, scale: 1.1 },
+  spoonbill: { kind: 'fly', top: 86, scale: 1 },
+  turtle: { kind: 'swim', speed: 50, top: 32, scale: 1.4 },
+  salmon: { kind: 'swim', speed: 62, top: 32, scale: 1.4 },
+  dolphin: { kind: 'swim', speed: 68, top: 44, scale: 1.15 },
+}
+
+const puppetDef = () => PUPPET[S.active] || PUPPET.crab
+
+// 閒逛（和接在後面的遇敵）時再縮小一點，場景看起來比較寬；戰鬥畫面另外放大（drawBattle 的 1.2）
+const ROAM_K = 0.7
+
+function drawFn(id) {
+  if (id === 'crab') return (c, o) => window.CrabArt.drawCrab(c, { ...o, hue: 186 }) // 不忙的時候的青色
+  if (id === 'bird') return window.BirdArt.drawBird
+  return window.MascotArt && window.MascotArt[id] && window.MascotArt[id].draw
+}
+
+/** 吉祥物現在的樣子（位置和動作參數），閒逛、遇敵、戰鬥共用。 */
+const roam = {
+  x: 160,
+  y: GROUND,
+  dir: 1,
+  vx: 0,
+  vy: 0,
+  speed: 0,
+  phase: 0,
+  look: 0,
+  // 飛的
+  mode: 'ground',  // 'air' 在空中 | 'ground' 在地上
+  flap: 0,
+  spread: 0,
+  tilt: 0,
+  peck: 0,
+  squash: 0,
+  legs: 'stand',
+  act: 'stand',    // 在地上做什麼：'stand' | 'walk' | 'peck'
+  actT: 0,
+  // 共用
+  target: null,    // 要去哪：走路的是 x，飛、游的是 { x, y }
+  wait: 1.2,       // 停下來發呆還要幾秒
+  blink: 0,
+  blinkT: 3,
+  hop: 0,          // 挖到東西時跳一下
+  pops: [],        // 頭上冒出來的圖示：{ icon, rarity, t }
+  bubbles: [],     // 游泳時身後的泡泡：{ x, y, r, life }
+  bubbleT: 0,
+}
+
+function pickX() {
+  let to = rand(70, W - 70)
+  if (Math.abs(to - roam.x) < 120) to = roam.x < W / 2 ? to + 200 : to - 200
+  return clamp(to, 60, W - 60)
+}
+
+function stepBlink(dt, resting) {
+  roam.blinkT -= dt
+  if (roam.blinkT < 0) roam.blinkT = rand(2.5, 5)
+  roam.blink = resting ? 1 : roam.blinkT < 0.13 ? 1 : 0
+}
+
+function stepRoam(dt, resting) {
+  const def = puppetDef()
+  roam.hop = Math.max(0, roam.hop - dt)
+  for (const p of roam.pops) p.t += dt
+  roam.pops = roam.pops.filter((p) => p.t < 1.6)
+  stepBlink(dt, resting)
+  stepBubbles(dt)
+  if (def.kind === 'crawl') roamCrawl(dt, def, resting)
+  else if (def.kind === 'fly') roamFly(dt, def, resting)
+  else roamSwim(dt, def, resting)
+}
+
+/** 走路：走到一個點、停下來發呆、再走。 */
+function roamCrawl(dt, def, resting) {
+  const r = roam
+  r.y = GROUND
+  let want = 0
+  if (resting) {
+    r.target = null
+  } else if (r.wait > 0) {
+    r.wait -= dt
+  } else if (r.target === null) {
+    r.target = pickX()
+  } else {
+    const d = r.target - r.x
+    r.dir = d >= 0 ? 1 : -1
+    want = def.speed
+    if (Math.abs(d) < 3) {
+      r.target = null
+      r.wait = rand(0.8, 3.4)
+      want = 0
+      r.speed = 0
+    }
+  }
+  r.speed = approach(r.speed, want, dt * 160)
+  const step = r.speed * dt
+  r.x = clamp(r.x + r.dir * step, 50, W - 50)
+  r.phase += (step / def.stride) * TAU + dt * 1.1
+  r.look = approach(r.look, r.speed > 3 ? r.dir : 0, dt * 5)
+}
+
+const airTarget = () => ({ x: rand(70, W - 70), y: rand(86, 150) })
+
+/** 飛：在空中飛到一個點，有時候降落到地上走走、啄地，過一下再飛起來。 */
+function roamFly(dt, def, resting) {
+  const r = roam
+  if (r.mode === 'air') {
+    if (resting && (!r.target || r.target.y < GROUND)) r.target = { x: r.x, y: GROUND } // 要睡覺了：先降落
+    if (!r.target) r.target = airTarget()
+    const dx = r.target.x - r.x
+    const dy = r.target.y - r.y
+    const dist = Math.hypot(dx, dy)
+    const maxV = 130
+    const sp = Math.min(maxV, dist * 2.2 + 20)
+    const dvx = dist > 1 ? (dx / dist) * sp : 0
+    const dvy = dist > 1 ? (dy / dist) * sp : 0
+    r.vx += (dvx - r.vx) * Math.min(1, dt * 2.5)
+    r.vy += (dvy - r.vy) * Math.min(1, dt * 2.5)
+    r.x = clamp(r.x + r.vx * dt, 50, W - 50)
+    r.y = Math.min(GROUND, r.y + r.vy * dt)
+    r.speed = Math.hypot(r.vx, r.vy)
+    if (Math.abs(r.vx) > 15) r.dir = r.vx > 0 ? 1 : -1
+    // 往下滑翔時拍得慢，爬升時拍得快（同 app.js）
+    const gliding = r.vy > 40 && dist > 60
+    r.flap += dt * TAU * (3.2 + (r.vy < -30 ? 1.5 : 0)) * (gliding ? 0.35 : 1)
+    r.spread = approach(r.spread, 1, dt * 8)
+    r.tilt = approach(r.tilt, clamp(r.vx / maxV, -1, 1) * 0.5, dt * 6)
+    r.look = approach(r.look, r.dir * 0.8, dt * 6)
+    r.peck = approach(r.peck, 0, dt * 8)
+    r.legs = 'tuck'
+    if (dist < 6) {
+      if (r.target.y >= GROUND) {
+        // 降落：壓扁一下，在地上待一陣子
+        r.mode = 'ground'
+        r.y = GROUND
+        r.vx = 0
+        r.vy = 0
+        r.squash = 1
+        r.wait = rand(3, 7)
+        r.act = 'stand'
+        r.actT = rand(0.6, 1.4)
+        r.target = null
+      } else {
+        r.target = Math.random() < 0.4 ? { x: clamp(r.x + rand(-220, 220), 60, W - 60), y: GROUND } : airTarget()
+      }
+    }
+    return
+  }
+  // 在地上：站著、走幾步、低頭啄一啄
+  r.y = GROUND
+  r.speed = 0
+  r.spread = approach(r.spread, 0, dt * 4)
+  r.tilt = approach(r.tilt, 0, dt * 6)
+  r.squash = approach(r.squash, 0, dt * 4)
+  if (resting) {
+    r.legs = 'stand'
+    r.peck = approach(r.peck, 0, dt * 8)
+    r.look = approach(r.look, 0, dt * 4)
+    return
+  }
+  r.wait -= dt
+  r.actT -= dt
+  if (r.actT <= 0) {
+    const k = Math.random()
+    r.act = k < 0.4 ? 'walk' : k < 0.7 ? 'peck' : 'stand'
+    r.actT = rand(0.8, 2.2)
+    if (r.act === 'walk') r.dir = r.x < 120 ? 1 : r.x > W - 120 ? -1 : Math.random() < 0.5 ? 1 : -1
+  }
+  if (r.act === 'walk') {
+    const sp = 30
+    r.x = clamp(r.x + r.dir * sp * dt, 50, W - 50)
+    r.phase += ((sp * dt) / 26) * TAU
+    r.speed = sp
+    r.legs = 'walk'
+    r.look = approach(r.look, r.dir, dt * 5)
+  } else {
+    r.legs = 'stand'
+    r.look = approach(r.look, 0, dt * 3)
+  }
+  r.peck = approach(r.peck, r.act === 'peck' && Math.sin(r.actT * 11) > 0 ? 1 : 0, dt * 8)
+  if (r.wait <= 0) {
+    // 飛起來
+    r.mode = 'air'
+    r.target = airTarget()
+    r.vy = -90
+  }
+}
+
+/** 游：在水裡游到一個點再換下一個，休息的時候沉到底下慢慢擺。 */
+function roamSwim(dt, def, resting) {
+  const r = roam
+  if (resting) r.target = { x: r.x, y: 182 }
+  else if (!r.target || r.target.y >= 182) r.target = { x: pickX(), y: rand(100, 172) }
+  const maxV = resting ? 15 : def.speed
+  const dx = r.target.x - r.x
+  const dy = r.target.y - r.y
+  const dist = Math.hypot(dx, dy)
+  const sp = Math.min(maxV, dist * 1.5 + 8)
+  const dvx = dist > 1 ? (dx / dist) * sp : 0
+  const dvy = dist > 1 ? (dy / dist) * sp : 0
+  r.vx += (dvx - r.vx) * Math.min(1, dt * 1.6)
+  r.vy += (dvy - r.vy) * Math.min(1, dt * 1.6)
+  r.x = clamp(r.x + r.vx * dt, 60, W - 60)
+  r.y = clamp(r.y + r.vy * dt, 70, 184)
+  r.speed = Math.hypot(r.vx, r.vy)
+  if (Math.abs(r.vx) > 8) r.dir = r.vx > 0 ? 1 : -1
+  // 畫法是先左右翻再轉，正的角度不管朝哪邊都是頭朝下（同 app.js）
+  r.tilt = approach(r.tilt, clamp(r.vy / Math.max(1, maxV), -1, 1) * 0.5, dt * 3)
+  r.phase += dt * (resting ? 1 : 2.2 + 2 * (r.speed / maxV))
+  if (dist < 8 && !resting) r.target = null
+  if (!resting && r.speed > 10) {
+    r.bubbleT -= dt
+    if (r.bubbleT <= 0) {
+      r.bubbleT = rand(0.15, 0.35)
+      r.bubbles.push({ x: r.x - r.dir * 26 * def.scale * ROAM_K, y: r.y - rand(4, 14), r: rand(1.6, 3.4), life: 1 })
+    }
+  }
+}
+
+function stepBubbles(dt) {
+  for (const b of roam.bubbles) {
+    b.y -= 28 * dt
+    b.x += Math.sin(b.y * 0.08) * 0.3
+    b.life -= dt * 0.6
+  }
+  roam.bubbles = roam.bubbles.filter((b) => b.life > 0)
+}
+
+/** 遇敵、戰鬥的時候在原地動：拍翅膀、擺尾、走路（moving 是往前衝的速度）。 */
+function animInPlace(dt, moving) {
+  const def = puppetDef()
+  const r = roam
+  stepBlink(dt, false)
+  stepBubbles(dt)
+  if (def.kind === 'crawl') {
+    r.speed = moving
+    r.phase += ((moving * dt) / def.stride) * TAU + dt * 1.1
+  } else if (def.kind === 'fly') {
+    if (r.mode === 'air') {
+      r.flap += dt * TAU * 3.6
+      r.spread = approach(r.spread, 1, dt * 8)
+      r.legs = 'tuck'
+    } else {
+      // 站在地上：往前衝的時候張開翅膀跳過去
+      r.legs = moving ? 'walk' : 'stand'
+      r.phase += ((moving * dt) / 26) * TAU
+      r.flap += dt * TAU * 7
+      r.spread = approach(r.spread, moving ? 0.7 : 0, dt * 8)
+      r.peck = approach(r.peck, 0, dt * 8)
+    }
+    r.speed = moving
+    r.tilt = approach(r.tilt, 0, dt * 6)
+  } else {
+    r.speed = moving
+    r.phase += dt * (2.6 + moving / 40)
+    r.tilt = approach(r.tilt, 0, dt * 3)
+  }
+}
+
+/** 照現在的動作參數畫吉祥物。x 是中心、y 是腳底（游泳的是肚子底），k 是再放大幾倍。 */
+function drawPuppet(x, y, k = 1, o = {}) {
+  const fn = drawFn(S.active)
+  if (!fn) return
+  const def = puppetDef()
+  const r = roam
+  const resting = !!o.resting
+  const opts = {
+    scale: def.scale * k,
+    phase: r.phase,
+    speed: r.speed,
+    dir: o.dir !== undefined ? o.dir : r.dir,
+    look: o.look !== undefined ? o.look : r.look,
+    blink: r.blink,
+    heat: 0,
+    time: performance.now(),
+    detail: 'high',
+    shadow: o.shadow !== undefined ? o.shadow : true,
+  }
+  if (def.kind === 'crawl') {
+    opts.pose = resting && def.sleep ? def.sleep : 'walk'
+    if (S.active === 'crab' && resting) opts.bash = [0.95, 0.95] // 睡覺時兩隻螯垂在地上（同 app.js）
+  } else if (def.kind === 'fly') {
+    Object.assign(opts, {
+      flap: r.flap, spread: r.spread, tilt: r.tilt, legs: r.legs, peck: r.peck,
+      squash: r.squash, fluff: resting ? 1 : 0, bob: 0, bobAmp: 0,
+    })
+  } else {
+    Object.assign(opts, { pose: 'swim', tilt: r.tilt })
+  }
+  sc.save()
+  sc.translate(x, y)
+  fn(sc, opts)
+  sc.restore()
+}
+
+/** 挖到、拿到東西：停下來跳一下，頭上冒個圖示。 */
+function stagePop(g) {
+  if (tab !== 'map' || play || enc) return
+  if (puppetDef().kind === 'crawl') {
+    roam.target = null
+    roam.wait = Math.max(roam.wait, 1.4)
+    roam.speed = 0
+  }
+  roam.hop = 0.5
+  roam.pops.push({ icon: GOT_ICON[g.what] || '✨', rarity: g.what === 'material' ? 0 : g.rarity, t: 0 })
+}
+
+// ---------------------------------------------------------------- 遇敵
+
+/** 新的一場：先播遇敵，再進戰鬥畫面。 */
+function startEncounter(b) {
   if (!b || !D.ENEMIES[b.enemy.id]) return
-  play = { b, i: -1, t: 0, hpA: b.me.hp, hpB: b.enemy.maxHp, fx: [], end: 0, lunge: null }
+  // 敵人從離吉祥物比較遠的那一邊走進來
+  const side = roam.x < W / 2 ? 1 : -1
+  const def = puppetDef()
+  if (def.kind === 'crawl') roam.y = GROUND
+  enc = {
+    b,
+    t: 0,
+    side,
+    x0: roam.x,
+    y: roam.y,
+    stopX: roam.x + side * 170,
+    boss: b.enemy.boss,
+  }
+  play = null
+  roam.target = null
+  roam.vx = 0
+  roam.vy = 0
+  roam.dir = side
+  roam.look = side
+}
+
+const ENC = { walk: 1.0, notice: 0.25, rush: 1.0, bump: 1.35, flash: 1.65, close: 2.15 }
+
+function stepEncounter(dt) {
+  if (!enc) return
+  enc.t += dt
+  const rushing = enc.t >= ENC.rush && enc.t < ENC.bump
+  animInPlace(dt, rushing ? 180 : 0)
+  if (enc.t >= ENC.close) {
+    const b = enc.b
+    enc = null
+    startBattle(b, true)
+  }
+}
+
+/** 黑條：很早期寶可夢進戰鬥時那種，一條一條從左右兩邊交錯蓋過來。k = 0 沒有、1 全黑。 */
+function drawStripes(k) {
+  if (k <= 0) return
+  const n = 10
+  const h = H / n
+  sc.save()
+  sc.fillStyle = '#1b1726'
+  for (let i = 0; i < n; i++) {
+    const w = W * clamp(k * 1.25 - (i % 2) * 0.12, 0, 1)
+    if (i % 2) sc.fillRect(W - w, i * h, w, h + 1)
+    else sc.fillRect(0, i * h, w, h + 1)
+  }
+  sc.restore()
+}
+
+function drawEncounter() {
+  const e = enc
+  const def = D.ENEMIES[e.b.enemy.id]
+  const size = e.boss ? 96 : 80 // 跟縮小後的吉祥物差不多大；戰鬥畫面的敵人還是 120
+  const start = e.side > 0 ? W + size : -size
+  const pd = puppetDef()
+  let ex
+  let mx = e.x0
+  if (e.t < ENC.walk) {
+    ex = lerp(start, e.stopX, easeOut(e.t / ENC.walk))
+  } else {
+    // 兩邊互相衝過去，撞在中間
+    const k = easeIn(clamp((e.t - ENC.rush) / (ENC.bump - ENC.rush), 0, 1))
+    ex = e.stopX - e.side * 62 * k
+    mx = e.x0 + e.side * 62 * k
+  }
+  const afterBump = e.t - ENC.bump
+  const shake = afterBump > 0 && afterBump < 0.3 ? Math.sin(afterBump * 90) * 5 : 0
+  // 敵人走路的時候上下晃
+  const walkBob = e.t < ENC.walk ? -Math.abs(Math.sin(e.t * 14)) * 5 : 0
+  const enemyY = pd.kind === 'swim' ? e.y + 10 : e.y
+
+  drawPuppet(mx + shake, e.y, ROAM_K, { dir: e.side, look: e.side, shadow: pd.kind === 'crawl' || (pd.kind === 'fly' && roam.mode === 'ground') })
+  sc.save()
+  sc.translate(ex - shake, enemyY + walkBob)
+  if (e.side > 0) sc.scale(-1, 1) // 敵人的圖都朝右；從右邊進來就翻過來，面向吉祥物
+  sc.translate(-size / 2, -size)
+  Art.draw(sc, 'enemy', def.art, size)
+  sc.restore()
+
+  // 「！」
+  const headY = e.y - pd.top * pd.scale * ROAM_K
+  if (e.t > ENC.notice && e.t < ENC.bump) {
+    const k = clamp((e.t - ENC.notice) / 0.15, 0, 1)
+    sc.save()
+    sc.translate(e.x0 + e.side * 18, Math.max(30, headY - 22 - 6 * Math.sin(k * Math.PI)))
+    sc.scale(k, k)
+    bubble(e.boss ? '!!' : '!', e.boss ? '#ff5a6a' : '#3b2f2a')
+    sc.restore()
+  }
+  if (e.boss && e.t > 0.3 && e.t < ENC.bump) banner('頭目出現！', clamp((e.t - 0.3) / 0.2, 0, 1))
+  // 撞到：星星
+  if (afterBump > 0 && afterBump < 0.35) burst((mx + ex) / 2, e.y - 40, afterBump / 0.35)
+  // 白光，接著黑條收起來
+  if (e.t > ENC.bump) {
+    const k = e.t < ENC.flash ? (e.t - ENC.bump) / (ENC.flash - ENC.bump) : 1
+    sc.fillStyle = `rgba(255,255,255,${(0.9 * Math.sin((k * Math.PI) / 2)).toFixed(3)})`
+    sc.fillRect(0, 0, W, H)
+  }
+  if (e.t > ENC.flash) drawStripes((e.t - ENC.flash) / (ENC.close - ENC.flash))
+}
+
+function bubble(text, color) {
+  sc.fillStyle = '#ffffff'
+  sc.strokeStyle = '#3b2f2a'
+  sc.lineWidth = 2.5
+  sc.beginPath()
+  sc.roundRect(-17, -20, 34, 32, 10)
+  sc.moveTo(-5, 12)
+  sc.lineTo(0, 20)
+  sc.lineTo(5, 12)
+  sc.fill()
+  sc.stroke()
+  sc.fillStyle = '#ffffff'
+  sc.fillRect(-4, 9, 8, 4) // 蓋掉尾巴跟框的接縫
+  sc.fillStyle = color
+  sc.font = 'bold 22px "Segoe UI", sans-serif'
+  sc.textAlign = 'center'
+  sc.textBaseline = 'middle'
+  sc.fillText(text, 0, -3)
+}
+
+function banner(text, k) {
+  sc.save()
+  sc.globalAlpha = k
+  sc.fillStyle = 'rgba(40,20,30,0.75)'
+  sc.fillRect(0, 14, W, 34)
+  sc.fillStyle = '#ffd23d'
+  sc.font = 'bold 20px "Segoe UI", "Microsoft JhengHei", sans-serif'
+  sc.textAlign = 'center'
+  sc.textBaseline = 'middle'
+  sc.fillText(text, W / 2 + (1 - k) * 40, 31)
+  sc.restore()
+}
+
+/** 撞到時冒出來的星星。k 0 → 1。 */
+function burst(x, y, k) {
+  sc.save()
+  sc.translate(x, y)
+  sc.globalAlpha = 1 - k
+  const r = 14 + k * 26
+  sc.fillStyle = '#ffd23d'
+  sc.strokeStyle = '#3b2f2a'
+  sc.lineWidth = 2
+  sc.beginPath()
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * TAU
+    const rr = i % 2 ? r * 0.45 : r
+    sc.lineTo(Math.cos(a) * rr, Math.sin(a) * rr)
+  }
+  sc.closePath()
+  sc.fill()
+  sc.stroke()
+  sc.restore()
+}
+
+// ---------------------------------------------------------------- 戰鬥
+
+/** intro：從遇敵接過來的，黑條先打開再開始打。 */
+function startBattle(b, intro) {
+  if (!b || !D.ENEMIES[b.enemy.id]) return
+  // 戰鬥時站在左邊的台子上：飛的先降落，游的浮在台子上方
+  if (puppetDef().kind === 'fly') {
+    roam.mode = 'ground'
+    roam.legs = 'stand'
+    roam.spread = 0
+  }
+  roam.dir = 1
+  roam.look = 1
+  play = { b, i: -1, t: 0, hpA: b.me.hp, hpB: b.enemy.maxHp, fx: [], end: 0, lunge: null, wait: intro ? 0.9 : 0.3, intro: intro ? 0.45 : 0 }
 }
 
 const TURN = 0.75 // 一下多久（秒）
 
 function stepBattle(dt) {
   if (!play) return
+  const lunging = play.lunge === 'a' && play.t < TURN * 0.6
+  animInPlace(dt, lunging ? 160 : 0)
+  if (play.wait > 0) {
+    play.wait -= dt
+    play.intro = Math.max(0, play.intro - dt)
+    return
+  }
   play.t += dt
   for (const f of play.fx) f.t += dt
   play.fx = play.fx.filter((f) => f.t < 1.1)
@@ -489,107 +998,294 @@ function stepBattle(dt) {
     }
   } else {
     play.end += dt
-    if (play.end > 3.2) play = null
+    if (play.end > 3.2) {
+      // 打完：回到閒逛，吉祥物從剛剛站的地方繼續
+      play = null
+      roam.x = 160
+      roam.y = puppetDef().kind === 'swim' ? battleY() : GROUND
+      roam.target = null
+      roam.wait = 1.2
+      fadeIn = 0.5
+    }
   }
 }
 
-function drawStage(now) {
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light' || document.documentElement.dataset.theme === 'dark'
-  const region = S ? S.region : 'sky'
+/** 戰鬥時吉祥物腳底的高度：站在台子上；游的浮在台子上方。 */
+function battleY() {
+  return puppetDef().kind === 'swim' ? GROUND - 34 : GROUND - 4
+}
+
+function drawBattle() {
+  const b = play.b
+  const lungeK = play.lunge ? Math.sin(Math.min(1, play.t / (TURN * 0.6)) * Math.PI) : 0
+  const hitBy = play.i >= 0 ? b.turns[play.i] : null
+  const shake = (who) => (hitBy && !hitBy.miss && hitBy.who !== who && play.t < 0.3 ? Math.sin(play.t * 80) * 4 : 0)
+
+  // 站的台子
+  sc.fillStyle = BG[S.region][2]
+  for (const x of [160, 560]) {
+    sc.beginPath()
+    sc.ellipse(x, GROUND, 110, 20, 0, 0, TAU)
+    sc.fill()
+  }
+  // 吉祥物
+  const mx = 160 + (play.lunge === 'a' ? lungeK * 60 : 0) + shake('a')
+  sc.save()
+  if (b.result === 'lose' && play.end > 0) sc.globalAlpha = 0.6
+  drawPuppet(mx, battleY(), 1.2, { dir: 1, look: 1, shadow: puppetDef().kind !== 'swim' })
+  sc.restore()
+  // 敵人
+  const ex = 560 - (play.lunge === 'b' ? lungeK * 60 : 0) + shake('b')
+  const flash = hitBy && hitBy.who === 'a' && !hitBy.miss && play.t < 0.25
+  sc.save()
+  if (play.i === b.turns.length - 1 && b.result === 'win' && play.end > 0) sc.globalAlpha = Math.max(0, 1 - play.end * 1.5)
+  if (flash) sc.globalAlpha *= 0.45
+  sc.translate(ex + 60, 52)
+  sc.scale(-1, 1) // 敵人的圖都朝右，翻過來面向吉祥物
+  Art.draw(sc, 'enemy', D.ENEMIES[b.enemy.id].art, 120)
+  sc.restore()
+  // 血條
+  hpBar(24, 16, mname(S.active), play.hpA, b.me.maxHp, false)
+  hpBar(W - 284, 16, `${b.enemy.boss ? '👑 ' : ''}${b.enemy.name} Lv.${b.enemy.level}`, play.hpB, b.enemy.maxHp, true)
+  // 傷害數字
+  for (const f of play.fx) {
+    sc.save()
+    sc.globalAlpha = Math.max(0, 1 - f.t / 1.1)
+    sc.font = `bold ${f.crit ? 24 : 20}px "Segoe UI", "Microsoft JhengHei", sans-serif`
+    sc.textAlign = 'center'
+    sc.lineWidth = 4
+    sc.strokeStyle = 'rgba(30,24,40,0.85)'
+    sc.fillStyle = f.miss ? '#ffffff' : f.crit ? '#ffd23d' : '#ff8a9a'
+    const y = f.y - f.t * 30
+    sc.strokeText(f.text, f.x, y)
+    sc.fillText(f.text, f.x, y)
+    sc.restore()
+  }
+  // 結果
+  if (play.end > 0) {
+    const text = { win: '勝利！', lose: b.enemy.boss ? '輸了…去睡覺' : '撤退…', draw: '平手' }[b.result]
+    sc.save()
+    sc.textAlign = 'center'
+    sc.font = 'bold 34px "Segoe UI", "Microsoft JhengHei", sans-serif'
+    sc.lineWidth = 6
+    sc.strokeStyle = 'rgba(30,24,40,0.85)'
+    sc.fillStyle = b.result === 'win' ? '#ffd23d' : '#ffffff'
+    sc.strokeText(text, W / 2, 104)
+    sc.fillText(text, W / 2, 104)
+    if (b.rewards.length) {
+      sc.font = 'bold 14px "Segoe UI", "Microsoft JhengHei", sans-serif'
+      sc.lineWidth = 4
+      sc.fillStyle = '#ffffff'
+      const r = b.rewards.join('　')
+      sc.strokeText(r, W / 2, 132)
+      sc.fillText(r, W / 2, 132)
+    }
+    sc.restore()
+  }
+  // 黑條打開
+  if (play.intro > 0) drawStripes(play.intro / 0.45)
+}
+
+// ---------------------------------------------------------------- 背景
+
+/** 背景：天空有雲飄過、遠方的山丘；大地有遠山和地面的草；水域有光線、泡泡、沙地、水草。 */
+function drawBg(region, t, dark) {
   const [top, mid, ground] = BG[region]
   const g = sc.createLinearGradient(0, 0, 0, H)
   g.addColorStop(0, top)
   g.addColorStop(1, mid)
   sc.fillStyle = g
   sc.fillRect(0, 0, W, H)
+  sc.save()
+  if (region === 'sky') {
+    for (let i = 0; i < 4; i++) {
+      const x = ((i * 230 + t * (10 + i * 4)) % (W + 200)) - 100
+      cloud(x, 34 + (i % 3) * 26, 0.7 + (i % 2) * 0.35)
+    }
+    sc.fillStyle = ground
+    sc.globalAlpha = 0.55
+    hills(186, 14, 0.012, 0)
+    sc.globalAlpha = 1
+    hills(196, 8, 0.02, 2)
+  } else if (region === 'land') {
+    sc.fillStyle = '#e8cfa0'
+    sc.beginPath()
+    sc.moveTo(0, 150)
+    for (const [x, y] of [[90, 96], [170, 132], [260, 84], [380, 140], [470, 100], [580, 138], [660, 92], [W, 128]]) sc.lineTo(x, y)
+    sc.lineTo(W, H)
+    sc.lineTo(0, H)
+    sc.fill()
+    sc.fillStyle = ground
+    sc.fillRect(0, GROUND - 6, W, H)
+    sc.strokeStyle = '#8fae5a'
+    sc.lineWidth = 2
+    for (let x = 18; x < W; x += 47) {
+      const y = GROUND + 4 + ((x * 7) % 18)
+      sc.beginPath()
+      sc.moveTo(x - 4, y)
+      sc.lineTo(x - 6, y - 7)
+      sc.moveTo(x, y)
+      sc.lineTo(x, y - 9)
+      sc.moveTo(x + 4, y)
+      sc.lineTo(x + 6, y - 7)
+      sc.stroke()
+    }
+  } else {
+    // 水面的光線
+    sc.fillStyle = 'rgba(255,255,255,0.18)'
+    for (let i = 0; i < 4; i++) {
+      const x = 80 + i * 190 + Math.sin(t * 0.4 + i) * 20
+      sc.beginPath()
+      sc.moveTo(x, 0)
+      sc.lineTo(x + 40, 0)
+      sc.lineTo(x - 30, H)
+      sc.lineTo(x - 90, H)
+      sc.fill()
+    }
+    // 泡泡
+    sc.strokeStyle = 'rgba(255,255,255,0.7)'
+    sc.lineWidth = 1.5
+    for (let i = 0; i < 9; i++) {
+      const y = H - ((t * (16 + (i % 3) * 6) + i * 53) % (H + 20))
+      const x = 40 + i * 79 + Math.sin(t * 1.5 + i) * 6
+      sc.beginPath()
+      sc.arc(x, y, 2.5 + (i % 3), 0, TAU)
+      sc.stroke()
+    }
+    // 沙地
+    sc.fillStyle = '#e8d6a8'
+    sc.beginPath()
+    sc.moveTo(0, H)
+    for (let x = 0; x <= W; x += 30) sc.lineTo(x, 188 + Math.sin(x / 70) * 5)
+    sc.lineTo(W, H)
+    sc.fill()
+    // 水草
+    sc.strokeStyle = '#4c9a6a'
+    sc.lineWidth = 4
+    sc.lineCap = 'round'
+    for (const x of [30, 250, 470, 690]) {
+      sc.beginPath()
+      sc.moveTo(x, 194)
+      sc.quadraticCurveTo(x + Math.sin(t * 1.2 + x) * 10, 170, x + Math.sin(t * 1.2 + x + 1) * 6, 150)
+      sc.stroke()
+    }
+  }
+  sc.restore()
   if (dark) {
     sc.fillStyle = 'rgba(20,16,40,0.35)'
     sc.fillRect(0, 0, W, H)
   }
-  // 地面：兩邊各一塊站的台子
-  sc.fillStyle = ground
-  for (const x of [160, 560]) {
+}
+
+function cloud(x, y, s) {
+  sc.fillStyle = 'rgba(255,255,255,0.9)'
+  sc.beginPath()
+  sc.ellipse(x, y, 34 * s, 12 * s, 0, 0, TAU)
+  sc.ellipse(x - 16 * s, y - 6 * s, 16 * s, 12 * s, 0, 0, TAU)
+  sc.ellipse(x + 10 * s, y - 10 * s, 20 * s, 15 * s, 0, 0, TAU)
+  sc.fill()
+}
+
+function hills(base, amp, freq, phase) {
+  sc.beginPath()
+  sc.moveTo(0, H)
+  for (let x = 0; x <= W; x += 20) sc.lineTo(x, base - Math.abs(Math.sin(x * freq + phase)) * amp)
+  sc.lineTo(W, H)
+  sc.fill()
+}
+
+// ---------------------------------------------------------------- 閒逛的畫面
+
+function drawRoam(t) {
+  const m = me()
+  const resting = m.restT > 0
+  const def = puppetDef()
+  const flying = def.kind === 'fly' && roam.mode === 'air'
+  // 飛在空中：地上一個淡淡的影子，飛越高越小
+  if (flying) {
+    const lift = GROUND - roam.y
+    sc.fillStyle = 'rgba(40,30,20,0.14)'
     sc.beginPath()
-    sc.ellipse(x, 176, 110, 20, 0, 0, Math.PI * 2)
+    sc.ellipse(roam.x, GROUND + 4, Math.max(10, 30 - lift / 5), 5, 0, 0, TAU)
     sc.fill()
   }
-  if (!S) return
-
-  const m = me()
-  const t = now / 1000
-  const lungeK = play && play.lunge ? Math.sin(Math.min(1, play.t / (TURN * 0.6)) * Math.PI) : 0
-  const hitBy = play && play.i >= 0 ? play.b.turns[play.i] : null
-  const shake = (who) => (hitBy && !hitBy.miss && hitBy.who !== who && play.t < 0.3 ? Math.sin(play.t * 80) * 4 : 0)
-
-  // 吉祥物
-  const mx = 160 + (play && play.lunge === 'a' ? lungeK * 60 : 0) + shake('a')
-  const bob = play ? 0 : Math.sin(t * 2.2) * 3
-  const resting = m.restT > 0 && !play
-  const mim = image(mascotThumb(S.active, 120))
-  if (mim) {
-    sc.save()
-    if (play && play.done === 'lose') sc.globalAlpha = 0.6
-    sc.drawImage(mim, mx - 60, 172 - 120 + bob + (resting ? 10 : 0), 120, 120)
-    sc.restore()
+  // 游泳時身後的泡泡
+  if (def.kind === 'swim') {
+    sc.strokeStyle = 'rgba(255,255,255,0.8)'
+    sc.lineWidth = 1.5
+    for (const b of roam.bubbles) {
+      sc.globalAlpha = Math.max(0, b.life)
+      sc.beginPath()
+      sc.arc(b.x, b.y, b.r, 0, TAU)
+      sc.stroke()
+    }
+    sc.globalAlpha = 1
   }
+  const hopY = roam.hop > 0 ? -Math.sin((roam.hop / 0.5) * Math.PI) * 14 : 0
+  drawPuppet(roam.x, roam.y + hopY, ROAM_K, { resting, shadow: def.kind === 'crawl' || (def.kind === 'fly' && !flying && hopY === 0) })
+  miniHp(m.hp, m.stats.maxHp)
+  const headY = roam.y - def.top * def.scale * ROAM_K
   if (resting) {
     sc.fillStyle = '#5a5480'
     sc.font = 'bold 20px "Segoe UI", sans-serif'
-    sc.fillText('Z', 214, 92 + Math.sin(t * 2) * 4)
+    sc.fillText('Z', roam.x + 30, headY - 4 + Math.sin(t * 2) * 4)
     sc.font = 'bold 14px "Segoe UI", sans-serif'
-    sc.fillText('z', 232, 76 + Math.sin(t * 2 + 1) * 4)
+    sc.fillText('z', roam.x + 46, headY - 20 + Math.sin(t * 2 + 1) * 4)
   }
-
-  if (play) {
-    const b = play.b
-    const ex = 560 - (play.lunge === 'b' ? lungeK * 60 : 0) + shake('b')
-    const flash = hitBy && hitBy.who === 'a' && !hitBy.miss && play.t < 0.25
+  // 挖到東西冒出來的圖示
+  for (const p of roam.pops) {
+    const k = p.t / 1.6
     sc.save()
-    if (play.i === b.turns.length - 1 && b.result === 'win' && play.end > 0) sc.globalAlpha = Math.max(0, 1 - play.end * 1.5)
-    if (flash) sc.globalAlpha *= 0.45
-    sc.translate(ex - 60, 52)
-    Art.draw(sc, 'enemy', D.ENEMIES[b.enemy.id].art, 120)
+    sc.globalAlpha = k < 0.75 ? 1 : 1 - (k - 0.75) / 0.25
+    const y = Math.max(22, headY - 22 - easeOut(Math.min(1, k * 2)) * 18)
+    sc.fillStyle = RARITY_COLOR[p.rarity] || RARITY_COLOR[0]
+    sc.beginPath()
+    sc.arc(roam.x, y, 16 + Math.sin(k * Math.PI) * 3, 0, TAU)
+    sc.globalAlpha *= 0.45
+    sc.fill()
+    sc.globalAlpha /= 0.45
+    sc.font = '20px "Segoe UI Emoji", sans-serif'
+    sc.textAlign = 'center'
+    sc.textBaseline = 'middle'
+    sc.fillText(p.icon, roam.x, y + 1)
     sc.restore()
-    // 血條
-    hpBar(24, 16, mname(S.active), play.hpA, b.me.maxHp, false)
-    hpBar(W - 284, 16, `${b.enemy.boss ? '👑 ' : ''}${b.enemy.name} Lv.${b.enemy.level}`, play.hpB, b.enemy.maxHp, true)
-    // 傷害數字
-    for (const f of play.fx) {
-      sc.save()
-      sc.globalAlpha = Math.max(0, 1 - f.t / 1.1)
-      sc.font = `bold ${f.crit ? 24 : 20}px "Segoe UI", "Microsoft JhengHei", sans-serif`
-      sc.textAlign = 'center'
-      sc.lineWidth = 4
-      sc.strokeStyle = 'rgba(30,24,40,0.85)'
-      sc.fillStyle = f.miss ? '#ffffff' : f.crit ? '#ffd23d' : '#ff8a9a'
-      const y = f.y - f.t * 30
-      sc.strokeText(f.text, f.x, y)
-      sc.fillText(f.text, f.x, y)
-      sc.restore()
-    }
-    // 結果
-    if (play.end > 0) {
-      const text = { win: '勝利！', lose: b.enemy.boss ? '輸了…去睡覺' : '撤退…', draw: '平手' }[b.result]
-      sc.save()
-      sc.textAlign = 'center'
-      sc.font = 'bold 34px "Segoe UI", "Microsoft JhengHei", sans-serif'
-      sc.lineWidth = 6
-      sc.strokeStyle = 'rgba(30,24,40,0.85)'
-      sc.fillStyle = b.result === 'win' ? '#ffd23d' : '#ffffff'
-      sc.strokeText(text, W / 2, 104)
-      sc.fillText(text, W / 2, 104)
-      if (b.rewards.length) {
-        sc.font = 'bold 14px "Segoe UI", "Microsoft JhengHei", sans-serif'
-        sc.lineWidth = 4
-        sc.fillStyle = '#ffffff'
-        const r = b.rewards.join('　')
-        sc.strokeText(r, W / 2, 132)
-        sc.fillText(r, W / 2, 132)
-      }
-      sc.restore()
-    }
-  } else {
-    hpBar(24, 16, mname(S.active), m.hp, m.stats.maxHp, false)
+  }
+}
+
+/** 閒逛時左上角小小的體力條（大的血條是戰鬥時才用，不然會擋到飛高的吉祥物）。 */
+function miniHp(hp, max) {
+  const k = clamp(hp / max, 0, 1)
+  sc.save()
+  sc.fillStyle = 'rgba(255,255,255,0.8)'
+  sc.beginPath()
+  sc.roundRect(12, 10, 150, 22, 11)
+  sc.fill()
+  sc.fillStyle = '#3b2f2a'
+  sc.font = 'bold 11px "Segoe UI", "Microsoft JhengHei", sans-serif'
+  sc.textBaseline = 'middle'
+  sc.fillText('體力', 22, 21)
+  sc.fillStyle = '#e8e2dc'
+  sc.beginPath()
+  sc.roundRect(52, 17, 100, 8, 4)
+  sc.fill()
+  sc.fillStyle = k > 0.5 ? '#6cc04a' : k > 0.2 ? '#f2c641' : '#ff6a6a'
+  sc.beginPath()
+  sc.roundRect(52, 17, Math.max(4, 100 * k), 8, 4)
+  sc.fill()
+  sc.restore()
+}
+
+function drawStage(now) {
+  if (!S) return
+  const dark = document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
+  const t = now / 1000
+  drawBg(S.region, t, dark)
+  if (play) drawBattle()
+  else if (enc) drawEncounter()
+  else drawRoam(t)
+  if (fadeIn > 0) {
+    sc.fillStyle = `rgba(255,255,255,${((fadeIn / 0.5) * 0.8).toFixed(3)})`
+    sc.fillRect(0, 0, W, H)
   }
 }
 
@@ -623,16 +1319,27 @@ function hpBar(x, y, name, hp, max, right) {
 }
 
 let lastFrame = performance.now()
+let lastActive = null
 function frame(now) {
   requestAnimationFrame(frame)
-  const dt = Math.min(0.1, (now - lastFrame) / 1000)
-  if (tab !== 'map' || document.hidden) {
+  if (tab !== 'map' || document.hidden || !S) {
     lastFrame = now
     return
   }
-  // 沒在打的時候一秒畫 15 格就夠
-  if (!play && now - lastFrame < 66) return
+  // 換了角色：從頭開始（位置、動作參數是上一隻的）
+  if (lastActive !== S.active) {
+    lastActive = S.active
+    Object.assign(roam, { x: 160, y: puppetDef().kind === 'swim' ? 140 : GROUND, mode: 'ground', target: null, vx: 0, vy: 0, speed: 0, wait: 1, spread: 0, tilt: 0, bubbles: [] })
+    play = null
+    enc = null
+  }
+  // 動作跟桌面一樣是連續的，照螢幕的更新率畫（最多 60 格）
+  if (now - lastFrame < 15) return
+  const dt = Math.min(0.1, (now - lastFrame) / 1000)
   lastFrame = now
+  fadeIn = Math.max(0, fadeIn - dt)
+  if (!play && !enc) stepRoam(dt, me().restT > 0)
+  stepEncounter(dt)
   stepBattle(dt)
   drawStage(now)
 }
@@ -1025,10 +1732,10 @@ document.addEventListener('click', async (e) => {
     case 'layer': await act('selectLayer', me().prog.cycle, Number(el.dataset.layer)); break
     case 'boss': {
       const res = await act('challengeBoss')
-      if (res && res.ok && S.lastBattle) startBattle(S.lastBattle)
+      if (res && res.ok && S.lastBattle) startEncounter(S.lastBattle)
       break
     }
-    case 'replay': if (S.lastBattle) startBattle(S.lastBattle); break
+    case 'replay': if (S.lastBattle && !enc) startEncounter(S.lastBattle); break
     case 'fxMin': await act('setSetting', 'fxMin', el.dataset.value); break
     case 'foe': openModal({ kind: 'foe', id: el.dataset.id }); break
     case 'entry': openModal({ kind: 'entry', id: el.dataset.id }); break
@@ -1152,7 +1859,7 @@ setInterval(() => {
 }, 1000)
 api.onBattle((b) => {
   // 新的一場：冒險分頁開著的話馬上播
-  if (tab === 'map' && !document.hidden && (!play || play.end > 0)) startBattle(b)
+  if (tab === 'map' && !document.hidden && !enc && (!play || play.end > 0)) startEncounter(b)
 })
 api.get().then((s) => {
   apply(s)
