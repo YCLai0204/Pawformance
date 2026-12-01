@@ -972,6 +972,117 @@ select.small {
   font-size: 12px;
 }
 
+/* ---------------------------------------------------------------- 探險 */
+
+/* 標頭的探險小標籤可以點（跳到探險分頁） */
+button.chip {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.chip:hover {
+  background: var(--control-hover);
+}
+
+button.chip.warn {
+  color: var(--pink);
+}
+
+.ex-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 700px) {
+  .ex-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ex-slot {
+  display: flex;
+  min-width: 0;
+}
+
+.ex-slot > .ex-card {
+  flex: 1;
+}
+
+.ex-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ex-card.front {
+  border-color: var(--accent);
+}
+
+.ex-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ex-head img {
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+
+.ex-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.ex-name .lvl {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.ex-name small {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ex-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.ex-form select {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.ex-where {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ex-card .buttons {
+  align-items: center;
+}
+
+/* 上一趟帶回什麼：太長就截斷，滑鼠停上去看全部 */
+.ex-last {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hero-pic.hop .hero-img,
   .hero-badge { animation: none; }

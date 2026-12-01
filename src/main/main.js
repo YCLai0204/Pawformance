@@ -72,7 +72,7 @@ const DEFAULTS = {
   renderMode: 'auto',     // 繪圖方式：'auto' 依核心數自動選 | 'cpu' 省 GPU（關掉硬體加速）| 'gpu' 用顯示卡；重新啟動才生效
   promotedTrayPaths: [],  // 已經自動設成「直接顯示在右下角」過的 exe 路徑
   salmonEgg: null,        // 彩蛋：黑熊吃掉鮭魚後留下的魚卵 { hatchAt: 孵化時間(ms), x: 螢幕座標 | null }，孵化前不能選鮭魚
-  rpgEnabled: true,       // 冒險模式：桌面上那隻在背景升級、挖寶、打怪（見 adventure.js）；關掉就完全不跑
+  rpgEnabled: true,       // 冒險模式：桌面上那隻在背景升級、打怪，閒著的去探險挖寶（見 adventure.js）；關掉就完全不跑
 }
 
 // 有哪些吉祥物。新增動物時加在這裡，畫法與動作寫在 renderer，設定視窗的說明寫在 settings.js 的 MASCOTS

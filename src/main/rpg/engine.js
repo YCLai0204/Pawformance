@@ -4,8 +4,8 @@
  * 冒險模式的遊戲邏輯（企劃見 docs/rpg.md）。不碰 Electron：主程序每隔幾秒呼叫 tick() 推進時間，
  * 冒險視窗的按鈕呼叫這裡的動作，存檔用 toJSON() / load()。這樣也能直接用 node 跑模擬調數字。
  *
- * 只有「現在桌面上那一隻」（active）在冒險；每隻吉祥物的等級、裝備、打到哪一層各自保存，
- * 背包、材料、圖鑑大家共用。
+ * 只有「現在桌面上那一隻」（active）在前線打怪；其他閒著的可以派去探險，時間到帶回材料和收藏品
+ * （挖寶只在探險裡，前線不挖）。每隻吉祥物的等級、裝備、打到哪一層各自保存，背包、材料、圖鑑大家共用。
  */
 
 const D = require('../../renderer/rpg-data')
@@ -16,7 +16,10 @@ const SAVE_VERSION = 1
 const EXP_PER_MIN = 10
 const ACTIVITY_MULT = { idle: 1, active: 1.25, typing: 1.5, game: 1.5 }
 const ACTIVITY_NAME = { idle: '掛著', active: '在用電腦', typing: '打字、工作', game: '玩遊戲' }
-const DIG_EVERY_MIN = 8                  // 大約每 8 分鐘挖到一次
+const EXPED_HOURS = [1, 4, 8]            // 探險可以選多久
+const EXPED_BONUS = { 1: 1, 4: 1.1, 8: 1.2 } // 去得越久帶回越多（提早叫回來沒有這個加成）
+const EXPED_DIG_MIN = 10                 // 探險時大約每 10 分鐘挖到一次（挖掘速度越高越快）
+const EXPED_EXP = 0.25                   // 探險的經驗是前線的幾倍（不乘狀態倍率）
 const ENCOUNTER_SEC = [180, 300]         // 每 3～5 分鐘遇到一隻敵人
 const WINS_FOR_BOSS = 30                 // 同一層打贏幾場頭目才出現
 const REST_SEC = 600                     // 打輸頭目要休息多久
@@ -55,7 +58,8 @@ function freshMascot() {
     kills: 0,
     bossKills: 0,
     digs: 0,
-    digP: 0,
+    exped: null,     // 探險中：{ cycle, layer, follow, hours, total, left }（秒，只算 app 開著的時間）
+    expedLast: null, // 上一趟：{ t, cycle, layer, follow, hours, early, text }
     encT: null,
     bossRetryLevel: 0, // 輸給頭目之後，到這個等級才再自動挑戰
   }
@@ -77,7 +81,7 @@ function freshState() {
     materials,
     collection: {},
     log: [],
-    settings: { autoBoss: false, autoSalvage: 'off', sortKey: 'rarity', keepSorted: false, fxMin: 'all' },
+    settings: { autoBoss: false, autoSalvage: 'off', sortKey: 'rarity', keepSorted: false, fxMin: 'all', autoExped: true },
     nextId: 1,
     minutes: 0,
     bagAlert: false,
@@ -93,7 +97,6 @@ class Rpg {
     this.active = 'crab'
     this.events = []
     this.lastBattle = null
-    this.lastMult = 1 // 最近一次 tick 的速度倍率（算「下一次挖到還要多久」用）
   }
 
   // ---------------------------------------------------------------- 存檔
@@ -118,7 +121,9 @@ class Rpg {
         talents: { ...(m.talents || {}) },
         equip: { ...base.equip, ...(m.equip || {}) },
         prog: { ...base.prog, ...(m.prog || {}) },
+        exped: validExped(m.exped, D.MAPS[D.MASCOTS[id].region].length),
       }
+      delete s.mascots[id].digP // 舊版前線挖寶的進度，改成探險之後用不到了
     }
     s.bag = Array.isArray(raw.bag) ? raw.bag.filter(validItem) : []
     s.pending = Array.isArray(raw.pending) ? raw.pending.filter(validItem) : []
@@ -137,14 +142,18 @@ class Rpg {
 
   /** 換角色：正在打的戰鬥直接結束（戰鬥是一次算完的，這裡只是不再播），休息的倒數各自保存。 */
   setActive(id) {
+    this.events = []
     if (!D.MASCOTS[id] || id === this.active) {
       this.active = D.MASCOTS[id] ? id : this.active
-      return
+      return this.events
     }
     this.active = id
     this.lastBattle = null
     const m = this.mascot()
     if (m.encT === null) m.encT = this.encounterDelay()
+    // 正在探險的被換到桌面上：提早回來，照已經走的時間帶回東西
+    if (m.exped) this.finishExpedition(id, true)
+    return this.events
   }
 
   mascot(id = this.active) {
@@ -236,12 +245,21 @@ class Rpg {
     const st = this.stats()
     if (m.hp === null || m.hp > st.maxHp) m.hp = st.maxHp
     const mult = ACTIVITY_MULT[activity] || 1
-    this.lastMult = mult
     const minutes = dt / 60
     this.state.minutes += minutes
 
     // 經驗
     this.gainExp(EXP_PER_MIN * minutes * mult * this.expBonus())
+
+    // 探險：只算 app 開著的時間，不乘狀態倍率（吉祥物不在桌面上）。
+    // 桌面上這隻還掛著探險（例如讀進來的存檔）就算提早回來。
+    if (m.exped) this.finishExpedition(id, true)
+    for (const oid of D.MASCOT_ORDER) {
+      const om = this.state.mascots[oid]
+      if (oid === id || !om.exped) continue
+      om.exped.left = Math.max(0, om.exped.left - dt)
+      if (om.exped.left === 0) this.finishExpedition(oid, false)
+    }
 
     // 體力：休息中照休息的進度回，平常每分鐘回 1%（體力回復越高回越快）
     if (m.restT > 0) {
@@ -254,13 +272,6 @@ class Rpg {
       }
     } else {
       m.hp = Math.min(st.maxHp, m.hp + st.maxHp * REGEN_PER_MIN * (1 + st.regen / 100) * minutes)
-    }
-
-    // 挖寶（休息中也照挖）
-    m.digP += minutes * mult * (1 + st.dig / 100) / DIG_EVERY_MIN
-    while (m.digP >= 1) {
-      m.digP -= 1
-      this.dig()
     }
 
     // 遇敵（休息中不打）
@@ -287,8 +298,9 @@ class Rpg {
     if (this.state.log.length > LOG_MAX) this.state.log.splice(0, this.state.log.length - LOG_MAX)
   }
 
-  gainExp(amount) {
-    const m = this.mascot()
+  /** 加經驗。id 不是桌面上這隻（探險回來）的話只記紀錄，桌面上不冒升級的星星。 */
+  gainExp(amount, id = this.active) {
+    const m = this.mascot(id)
     if (m.level >= D.LEVEL_CAP) {
       m.exp = 0
       return
@@ -297,13 +309,13 @@ class Rpg {
     while (m.level < D.LEVEL_CAP && m.exp >= F.expNeed(m.level)) {
       m.exp -= F.expNeed(m.level)
       m.level++
-      const st = this.stats()
+      const st = this.stats(id)
       m.hp = st.maxHp // 升級時體力回滿
-      this.log('level', `${D.MASCOTS[this.active].name}升到 Lv.${m.level} 了！`)
-      this.emit({ type: 'level', level: m.level })
+      this.log('level', `${D.MASCOTS[id].name}升到 Lv.${m.level} 了！`)
+      if (id === this.active) this.emit({ type: 'level', level: m.level })
       if (m.level >= D.LEVEL_CAP) {
         m.exp = 0
-        this.log('level', `${D.MASCOTS[this.active].name}到等級上限了，可以轉生！`)
+        this.log('level', `${D.MASCOTS[id].name}到等級上限了，可以轉生！`)
       }
     }
   }
@@ -321,23 +333,32 @@ class Rpg {
     return w.length - 1
   }
 
-  /** 挖一次。測試用：force.treasure 一定挖到這個稀有度的收藏品，force.hard 一定挖到這一層的困難限定收藏品。 */
-  dig(force = {}) {
-    const m = this.mascot()
-    const st = this.stats()
-    const region = this.region()
+  /**
+   * 挖一次（探險時一趟會挖很多次）。
+   *   id：誰在挖（用牠的地圖、幸運），where：在哪一層 { cycle, layer }，沒給就用牠現在待的那一層
+   *   acc：探險用，把挖到的東西加總進去，不一次一次記紀錄（收藏品只單獨記圖鑑新的、傳說的）
+   *   force：測試用，force.treasure 一定挖到這個稀有度的收藏品，force.hard 一定挖到這一層的困難限定收藏品
+   */
+  dig(force = {}, id = this.active, where = null, acc = null) {
+    const m = this.mascot(id)
+    const st = this.stats(id)
+    const region = this.region(id)
     const reg = D.REGIONS[region]
-    const { cycle, layer } = m.prog
+    const { cycle, layer } = where || m.prog
     m.digs++
+    const mats = acc ? acc.mats : {}
     const qty = 1 + Math.floor(this.random() * 2) + Math.floor(cycle / 2)
     this.state.materials[reg.materials.common.id] += qty
-    const got = [`${reg.materials.common.name} ×${qty}`]
+    mats[reg.materials.common.id] = (mats[reg.materials.common.id] || 0) + qty
     if (this.random() < Math.min(0.9, RARE_MAT_CHANCE[layer] + 0.1 * cycle)) {
       this.state.materials[reg.materials.rare.id] += 1
-      got.push(`${reg.materials.rare.name} ×1`)
+      mats[reg.materials.rare.id] = (mats[reg.materials.rare.id] || 0) + 1
     }
-    this.log('dig', `${reg.verb} ${got.join('、')}`)
-    this.emit({ type: 'dig', text: got.join('、') })
+    if (!acc) {
+      const text = matsText(mats)
+      this.log('dig', `${reg.verb} ${text}`)
+      this.emit({ type: 'dig', text })
+    }
     const forced = Number.isInteger(force.treasure) || !!force.hard
     if (forced || this.random() < TREASURE_CHANCE * (1 + st.luck / 100)) {
       const L = D.MAPS[region][layer]
@@ -349,11 +370,113 @@ class Rpg {
       const first = !this.state.collection[tr.id]
       this.state.collection[tr.id] = (this.state.collection[tr.id] || 0) + 1
       if (!this.state.newTreasures.includes(tr.id)) this.state.newTreasures.push(tr.id)
-      this.log('treasure', `${reg.verb}${hard ? '困難限定的' : ''}收藏品「${tr.name}」${first ? '，圖鑑新增一種！' : ''}`, { rarity, ref: tr.id })
-      this.emit({ type: 'loot', what: 'treasure', rarity, first, id: tr.id, text: `收藏品「${tr.name}」` })
+      if (!acc || first || rarity >= 3) {
+        this.log('treasure', `${acc ? D.MASCOTS[id].name : ''}${reg.verb}${hard ? '困難限定的' : ''}收藏品「${tr.name}」${first ? '，圖鑑新增一種！' : ''}`, { rarity, ref: tr.id })
+      }
+      if (acc) acc.treasures.push({ id: tr.id, rarity, first })
+      else this.emit({ type: 'loot', what: 'treasure', rarity, first, id: tr.id, text: `收藏品「${tr.name}」` })
       if (first && this.completedLayers(region) === D.MAPS[region].length) {
         this.log('treasure', `集滿${reg.name}的圖鑑，得到稱號「${reg.title}」！`, { rarity: 3 })
       }
+    }
+  }
+
+  // ---------------------------------------------------------------- 探險
+
+  /** 這張地圖最遠到過哪一層：同地圖的吉祥物裡打得最遠的那一隻。探險可以去這裡以內的任何一層。 */
+  regionFrontier(region) {
+    let best = { cycle: 0, layer: 0 }
+    for (const id of D.REGIONS[region].mascots) {
+      const p = this.state.mascots[id].prog
+      if (p.maxCycle > best.cycle || (p.maxCycle === best.cycle && p.maxLayer > best.layer)) best = { cycle: p.maxCycle, layer: p.maxLayer }
+    }
+    return best
+  }
+
+  canGo(region, cycle, layer) {
+    const f = this.regionFrontier(region)
+    if (!Number.isInteger(cycle) || !Number.isInteger(layer) || cycle < 0 || layer < 0 || layer >= D.MAPS[region].length) return false
+    return cycle < f.cycle || (cycle === f.cycle && layer <= f.layer)
+  }
+
+  /** 照現在的數值，去 hours 小時大約挖幾次、拿多少經驗（冒險視窗顯示用）。 */
+  expedEstimate(id, hours) {
+    const min = hours * 60
+    return {
+      digs: (min / EXPED_DIG_MIN) * (1 + this.stats(id).dig / 100) * (EXPED_BONUS[hours] || 1),
+      exp: EXPED_EXP * EXP_PER_MIN * min * this.expBonus(id),
+    }
+  }
+
+  /**
+   * 派一隻閒著的吉祥物去探險。cycle / layer 沒給（null）就去這張地圖最遠的那一層，
+   * 而且之後自動再出發時跟著前線走（follow）；指定了哪一層就一直去那一層。
+   */
+  startExpedition(id, hours, cycle = null, layer = null) {
+    if (!D.MASCOT_ORDER.includes(id)) return { ok: false }
+    const m = this.state.mascots[id]
+    if (id === this.active) return { ok: false, reason: `${D.MASCOTS[id].name}正在桌面上冒險，換別隻再派牠去` }
+    if (m.exped) return { ok: false, reason: `${D.MASCOTS[id].name}已經在探險了` }
+    if (!EXPED_HOURS.includes(hours)) return { ok: false }
+    const region = this.region(id)
+    const follow = cycle === null || cycle === undefined
+    if (follow) ({ cycle, layer } = this.regionFrontier(region))
+    if (!this.canGo(region, cycle, layer)) return { ok: false, reason: '這一層還沒有夥伴去過' }
+    m.exped = { cycle, layer, follow, hours, total: hours * 3600, left: hours * 3600 }
+    return { ok: true }
+  }
+
+  /** 閒著的全部派出去：去上一趟的地方（沒去過、或上一趟是跟著前線的，就去最遠的那一層），hours 沒給就跟上一趟一樣（沒有就 8 小時）。 */
+  dispatchAll(hours) {
+    let n = 0
+    for (const id of D.MASCOT_ORDER) {
+      const m = this.state.mascots[id]
+      if (id === this.active || m.exped) continue
+      const last = m.expedLast
+      const h = EXPED_HOURS.includes(hours) ? hours : last && EXPED_HOURS.includes(last.hours) ? last.hours : 8
+      const fixed = last && !last.follow && this.canGo(this.region(id), last.cycle, last.layer)
+      if (this.startExpedition(id, h, fixed ? last.cycle : null, fixed ? last.layer : null).ok) n++
+    }
+    return { ok: n > 0, count: n, reason: n ? undefined : '沒有閒著的夥伴可以派' }
+  }
+
+  /** 提早叫回來：照已經走的時間帶回東西，沒有長時間的加成。 */
+  recallExpedition(id) {
+    this.events = []
+    if (!D.MASCOT_ORDER.includes(id) || !this.state.mascots[id].exped) return { ok: false }
+    this.finishExpedition(id, true)
+    return { ok: true, events: this.events }
+  }
+
+  /** 探險結束（時間到、提早叫回來、被換到桌面上）：算這一趟挖了幾次、拿多少經驗，記一筆紀錄。 */
+  finishExpedition(id, early) {
+    const m = this.state.mascots[id]
+    const e = m.exped
+    if (!e) return
+    m.exped = null
+    const L = D.MAPS[this.region(id)][e.layer]
+    const name = D.MASCOTS[id].name
+    const elapsedMin = (e.total - e.left) / 60
+    const x = (elapsedMin / EXPED_DIG_MIN) * (1 + this.stats(id).dig / 100) * (early ? 1 : EXPED_BONUS[e.hours] || 1)
+    const n = Math.floor(x) + (this.random() < x % 1 ? 1 : 0)
+    const acc = { mats: {}, treasures: [] }
+    for (let i = 0; i < n; i++) this.dig({}, id, { cycle: e.cycle, layer: e.layer }, acc)
+    const exp = EXPED_EXP * EXP_PER_MIN * elapsedMin * this.expBonus(id)
+    this.gainExp(exp, id)
+
+    const fresh = acc.treasures.filter((t) => t.first).length
+    const treasures = acc.treasures.length ? `收藏品 ${acc.treasures.length} 個${fresh ? `（圖鑑新的 ${fresh} 種）` : ''}` : ''
+    const parts = [matsText(acc.mats), treasures, exp >= 1 ? `經驗 +${Math.round(exp)}` : ''].filter(Boolean)
+    const where = `${D.cycleName(e.cycle)}・第 ${e.layer + 1} 層「${L.name}」`
+    const how = early ? `提早回來（走了 ${fmtDuration(elapsedMin)}）` : `回來了（${e.hours} 小時）`
+    const text = `${name}從${where}探險${how}：${parts.join('、') || '這次什麼都沒帶回來'}`
+    const best = acc.treasures.reduce((r, t) => Math.max(r, t.rarity), -1)
+    m.expedLast = { t: this.now(), cycle: e.cycle, layer: e.layer, follow: !!e.follow, hours: e.hours, early: !!early, text }
+    this.log('exped', text, best >= 0 ? { rarity: best } : undefined)
+    this.emit({ type: 'exped', mascot: id, rarity: Math.max(0, best), treasure: best >= 0, text: `${name}探險回來了${acc.treasures.length ? `，帶回 ${acc.treasures.length} 個收藏品` : ''}` })
+    // 時間到自然回來的，照設定自動再出發（同樣的時間；跟著前線的去現在最遠的那一層，指定的去同一層）
+    if (!early && id !== this.active && this.state.settings.autoExped) {
+      this.startExpedition(id, e.hours, e.follow ? null : e.cycle, e.follow ? null : e.layer)
     }
   }
 
@@ -765,6 +888,7 @@ class Rpg {
       autoSalvage: (v) => ['off', 'common', 'rare'].includes(v),
       keepSorted: (v) => typeof v === 'boolean',
       fxMin: (v) => ['all', 'rare'].includes(v),
+      autoExped: (v) => typeof v === 'boolean',
     }
     if (!rules[key] || !rules[key](value)) return { ok: false }
     this.state.settings[key] = value
@@ -799,10 +923,12 @@ class Rpg {
         bossKills: m.bossKills,
         digs: m.digs,
         stats: st,
+        exped: m.exped,
+        expedLast: m.expedLast,
+        expedEst: Object.fromEntries(EXPED_HOURS.map((h) => [h, this.expedEstimate(id, h)])),
       }
     }
     const m = this.mascot()
-    const digSpeed = this.lastMult * (1 + this.stats().dig / 100) / DIG_EVERY_MIN // 每分鐘挖幾次
     return {
       active: this.active,
       region: this.region(),
@@ -816,8 +942,8 @@ class Rpg {
       bagAlert: s.bagAlert,
       minutes: s.minutes,
       nextEncounter: m.restT > 0 ? null : Math.max(0, Math.round(m.encT || 0)),
-      digProgress: m.digP,
-      digEta: Math.max(0, Math.round(((1 - m.digP) / digSpeed) * 60)), // 照現在的速度，下一次挖到還要幾秒
+      expedHours: EXPED_HOURS,
+      frontier: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.regionFrontier(r)])),
       newTreasures: s.newTreasures,
       resonance: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.resonance(r)])),
       completed: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.completedLayers(r)])),
@@ -837,8 +963,28 @@ function materialName(id) {
   return id
 }
 
+/** 材料加總寫成「礦砂 ×12、地心石 ×1」。 */
+function matsText(mats) {
+  return Object.keys(mats).filter((k) => mats[k] > 0).map((k) => `${materialName(k)} ×${mats[k]}`).join('、')
+}
+
+/** 分鐘寫成「2 小時 5 分」「12 分」。 */
+function fmtDuration(min) {
+  const h = Math.floor(min / 60)
+  const mm = Math.floor(min % 60)
+  return h ? `${h} 小時${mm ? ` ${mm} 分` : ''}` : `${mm} 分`
+}
+
+/** 存檔裡的探險：格式不對就當作沒在探險。 */
+function validExped(e, layers) {
+  if (!e || typeof e !== 'object' || !EXPED_HOURS.includes(e.hours)) return null
+  if (![e.cycle, e.layer].every(Number.isInteger) || e.cycle < 0 || e.layer < 0 || e.layer >= layers) return null
+  if (!(e.total > 0) || !(e.left >= 0)) return null
+  return { cycle: e.cycle, layer: e.layer, follow: !!e.follow, hours: e.hours, total: e.total, left: Math.min(e.left, e.total) }
+}
+
 function validItem(it) {
   return it && typeof it === 'object' && Number.isInteger(it.id) && ['weapon', 'armor', 'acc'].includes(it.kind) && it.main && D.REGIONS[it.region]
 }
 
-module.exports = { Rpg, ACTIVITY_MULT, ACTIVITY_NAME, SLOTS, WINS_FOR_BOSS, REST_SEC, HARD_CYCLE, materialName }
+module.exports = { Rpg, ACTIVITY_MULT, ACTIVITY_NAME, SLOTS, WINS_FOR_BOSS, REST_SEC, HARD_CYCLE, EXPED_HOURS, materialName }

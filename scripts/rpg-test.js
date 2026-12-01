@@ -1,5 +1,5 @@
 'use strict'
-// 冒險模式引擎的動作檢查（穿裝備、強化、分解、背包滿、轉生、天賦、存檔讀檔）：node scripts/rpg-test.js
+// 冒險模式引擎的動作檢查（穿裝備、強化、分解、背包滿、轉生、天賦、存檔讀檔、探險）：node scripts/rpg-test.js
 const path = require('path')
 const assert = require('assert')
 const { Rpg } = require(path.join(__dirname, '..', 'src', 'main', 'rpg', 'engine'))
@@ -112,4 +112,69 @@ assert.strictEqual(D.TREASURES[hardOf('water', 0)].rarity, 3)
 const before2 = c.completedLayers('water')
 c.dig({ hard: true })
 assert.strictEqual(c.completedLayers('water'), before2, '困難限定的不算在「集滿一層」裡')
+
+// 探險：前線不挖寶，閒著的派出去，時間到帶回材料、收藏品、一點經驗
+const x = new Rpg({ random, now: () => 1 })
+x.setActive('crab')
+const matSum = () => Object.values(x.state.materials).reduce((a, b) => a + b, 0)
+for (let t = 0; t < 3600; t += 5) x.tick(5, 'active')
+assert.strictEqual(matSum(), 0, '前線一小時不該挖到東西')
+assert.strictEqual(x.startExpedition('crab', 8).ok, false, '桌面上那隻不能派')
+assert.strictEqual(x.startExpedition('bear', 3).ok, false, '只能選 1、4、8 小時')
+assert.strictEqual(x.startExpedition('bear', 8, 0, 2).ok, false, '還沒有夥伴到過的層不能去')
+assert.strictEqual(x.dispatchAll(8).count, 7, '其他七隻都派出去')
+assert.strictEqual(x.dispatchAll(8).ok, false, '都出去了就沒得派')
+assert(x.state.mascots.bear.exped.follow, '沒指定哪一層就跟著前線')
+// 前線打到第 3 層：還在路上的不變，下一趟去第 3 層
+x.mascot().prog.maxLayer = 2
+assert.strictEqual(x.state.mascots.bear.exped.layer, 0)
+let back = 0
+for (let t = 0; t < 8 * 3600 + 10; t += 5) back += x.tick(5, 'idle').filter((e) => e.type === 'exped').length
+assert.strictEqual(back, 7, '八小時後七隻都回來了')
+assert(matSum() > 0, '探險帶回材料')
+assert(x.state.mascots.bear.level > 1, '探險的拿到經驗')
+assert(x.state.mascots.bear.exped && x.state.mascots.bear.exped.layer === 2, '自動再出發，去現在最遠的那一層')
+assert.strictEqual(x.state.mascots.bird.exped.layer, 0, '別張地圖的不受影響')
+console.log('探險 8 小時：材料', x.state.materials, '收藏', Object.keys(x.state.collection).length, '黑熊 Lv', x.state.mascots.bear.level)
+// 提早叫回來：照走的時間算、沒有長時間加成
+const d0 = x.state.mascots.bear.digs
+for (let t = 0; t < 3600; t += 5) x.tick(5, 'idle')
+assert.strictEqual(x.recallExpedition('bear').ok, true)
+const dug = x.state.mascots.bear.digs - d0
+assert(dug >= 4 && dug <= 9, `走一小時大約挖 6 次（實際 ${dug}）`)
+assert.strictEqual(x.state.mascots.bear.exped, null, '叫回來的不會自動再出發')
+assert(x.state.mascots.bear.expedLast.early)
+// 指定哪一層：一直去那一層
+assert.strictEqual(x.startExpedition('bear', 1, 0, 1).ok, true)
+assert.strictEqual(x.state.mascots.bear.exped.follow, false)
+for (let t = 0; t < 3600 + 10; t += 5) x.tick(5, 'idle')
+assert.strictEqual(x.state.mascots.bear.exped.layer, 1, '指定的那一層再出發還是去那一層')
+// 正在探險的換到桌面上：提早回來
+const ev = x.setActive('bear')
+assert(ev.some((e) => e.type === 'exped'), '換上桌面時提早回來')
+assert.strictEqual(x.state.mascots.bear.exped, null)
+assert(x.state.mascots.crab.exped === null, '換下來的不會自己出發')
+// 關掉自動再出發
+x.setSetting('autoExped', false)
+x.startExpedition('crab', 1)
+for (let t = 0; t < 3600 + 10; t += 5) x.tick(5, 'idle')
+assert.strictEqual(x.state.mascots.crab.exped, null, '關掉自動再出發就在家等')
+// 存檔：探險中的保留，壞掉的丟掉
+x.startExpedition('crab', 4)
+const y = new Rpg({ random, now: () => 1 })
+y.load(JSON.parse(JSON.stringify(x.toJSON())))
+assert.strictEqual(y.state.mascots.crab.exped.hours, 4, '探險中讀檔後還在探險')
+assert.strictEqual(y.state.mascots.dolphin.exped.follow, true)
+y.load({ mascots: { crab: { exped: { hours: 5, cycle: 0, layer: 0, total: 1, left: 1 } }, bear: { digP: 0.5 } } })
+assert.strictEqual(y.state.mascots.crab.exped, null, '格式不對的探險丟掉')
+y.load({ mascots: { crab: { exped: { hours: 1, cycle: 0, layer: 99, total: 3600, left: 60 } } } })
+assert.strictEqual(y.state.mascots.crab.exped, null, '沒有這一層的探險丟掉')
+assert.strictEqual(y.startExpedition('__proto__', 1).ok, false, '不認識的吉祥物不能派')
+assert.strictEqual(y.recallExpedition('toString').ok, false)
+assert(!('digP' in y.state.mascots.bear), '舊版的挖寶進度拿掉')
+// 讀進來時桌面上那隻還掛著探險：下一次 tick 算提早回來
+y.load({ mascots: { crab: { exped: { hours: 1, cycle: 0, layer: 0, total: 3600, left: 600 } } } })
+y.active = 'crab'
+assert(y.tick(5, 'idle').some((e) => e.type === 'exped'))
+assert.strictEqual(y.state.mascots.crab.exped, null)
 console.log('全部通過')

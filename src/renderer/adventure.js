@@ -18,6 +18,7 @@ const ui = {
   bookRegion: null,          // 圖鑑看哪張地圖（沒選就是現在這隻的地圖）
   modal: null,               // 開著的小視窗：{ kind, id, ... }
   cleanup: { maxRarity: 0, weaker: false, otherRegion: false },
+  exped: {},                 // 探險分頁每隻選的：{ dest: 'follow' | '輪次-層', hours }
 }
 
 const $ = (sel) => document.querySelector(sel)
@@ -53,6 +54,13 @@ function pct(v) {
 function mmss(sec) {
   sec = Math.max(0, Math.round(sec))
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+}
+
+/** 探險的倒數：一小時以上寫成 2:05:09。 */
+function hms(sec) {
+  sec = Math.max(0, Math.round(sec))
+  const h = Math.floor(sec / 3600)
+  return h ? `${h}:${String(Math.floor((sec % 3600) / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}` : mmss(sec)
 }
 
 function stars(n) {
@@ -177,8 +185,8 @@ function renderHero() {
     </div>`)
   setHTML($('#hero-status'), `
     ${state}
-    ${S.enabled ? `<span class="chip" title="照現在的速度估的；你在打字、玩遊戲時會快一點">⛏️ ${esc(reg.verb)}下一個 ${mmss(left(S.digEta))}</span>` : ''}
-    <span class="chip" title="經驗、挖寶的速度跟著你在做什麼">${esc(S.activityName || '')} ×${mult}${m.expBonus > 1 ? `・轉生 ×${m.expBonus.toFixed(2)}` : ''}</span>`)
+    ${S.enabled ? expedChip() : ''}
+    <span class="chip" title="前線拿經驗的速度跟著你在做什麼">${esc(S.activityName || '')} ×${mult}${m.expBonus > 1 ? `・轉生 ×${m.expBonus.toFixed(2)}` : ''}</span>`)
 
   // 有新東西還沒看：吉祥物右下角的數字
   const u = unseen()
@@ -195,7 +203,7 @@ function renderHero() {
 
 // ---------------------------------------------------------------- 拿到東西的泡泡
 
-const GOT_ICON = { material: '⛏️', treasure: '💎', gear: '🎁' }
+const GOT_ICON = { material: '⛏️', treasure: '💎', gear: '🎁', exped: '🧭' }
 const gotQueue = []
 let gotBusy = false
 
@@ -402,13 +410,13 @@ function renderMap() {
       <section class="card">
         <h2><span class="h-icon" aria-hidden="true">✨</span>桌面提示</h2>
         <div class="row">
-          <span class="row-label">挖到寶、掉裝備時</span>
+          <span class="row-label">探險回來、掉裝備時</span>
           <div class="seg">
             <button type="button" data-action="fxMin" data-value="all" class="${S.settings.fxMin === 'all' ? 'on' : ''}">都冒</button>
             <button type="button" data-action="fxMin" data-value="rare" class="${S.settings.fxMin === 'rare' ? 'on' : ''}">稀有以上</button>
           </div>
         </div>
-        <p class="note">升級時頭上冒星星、挖到東西冒寶箱；玩全螢幕遊戲、簡報的時候不會冒。打輸頭目時吉祥物會打個小盹（你在打字、玩遊戲就不睡）。</p>
+        <p class="note">升級時頭上冒星星、夥伴探險回來冒寶箱、掉裝備冒寶石；玩全螢幕遊戲、簡報的時候不會冒。打輸頭目時吉祥物會打個小盹（你在打字、玩遊戲就不睡）。</p>
       </section>
     </div>
     <section class="card">
@@ -422,16 +430,131 @@ function renderMap() {
 function renderStageText() {
   const m = me()
   const p = m.prog
-  const verb = D.REGIONS[S.region].verb
   let wait
   if (!S.enabled) wait = '冒險模式關著'
   else if (m.restT > 0) wait = `💤 休息中，還要 ${mmss(left(m.restT))}`
   else if (S.nextEncounter !== null) wait = `⚔️ 下一隻敵人大約 ${mmss(left(S.nextEncounter))} 後出現`
   else wait = ''
   setHTML($('#stage-head'), `<b>${esc(D.MAPS[S.region][p.layer].name)}</b><span class="note">${wait}</span>`)
+  const out = D.MASCOT_ORDER.filter((id) => S.mascots[id].exped).length
   setHTML($('#stage-foot'), `
-    <span class="note" title="照現在的速度估的；你在打字、玩遊戲時會快一點，挖掘速度越高越快">${S.enabled ? `⛏️ 大約 ${mmss(left(S.digEta))} 後${esc(verb)}下一個東西（${esc(verb)}過 ${m.digs.toLocaleString()} 次）` : ''}</span>
+    <span class="note">⚔️ 打贏 ${m.kills.toLocaleString()} 場・🧭 ${out ? `${out} 隻夥伴在探險` : '沒有夥伴在探險，挖寶要派夥伴去'}</span>
     <button type="button" class="btn small" data-action="replay" ${S.lastBattle ? '' : 'disabled'}>重播上一場</button>`)
+}
+
+// ---------------------------------------------------------------- 探險
+
+/** 標頭的探險小標籤：幾隻在外面、最快的多久回來；沒人出去就提醒。 */
+function expedChip() {
+  const out = D.MASCOT_ORDER.map((id) => S.mascots[id].exped).filter(Boolean)
+  if (!out.length) return '<button type="button" class="chip warn" data-action="tab-exped" title="挖寶要派閒著的夥伴去探險">🧭 沒有夥伴在探險</button>'
+  const soon = Math.min(...out.map((e) => e.left))
+  return `<button type="button" class="chip" data-action="tab-exped" title="點一下看探險">🧭 ${out.length} 隻在探險・最快 ${hms(left(soon))} 回來</button>`
+}
+
+/** 這隻的目的地選項：「最遠的那一層（跟著前線）」，再來是這張地圖有夥伴到過的每一層。 */
+function destOptions(id, cur) {
+  const region = D.MASCOTS[id].region
+  const f = S.frontier[region]
+  const map = D.MAPS[region]
+  let html = `<option value="follow" ${cur === 'follow' ? 'selected' : ''}>最遠的那一層（跟著前線往下走）</option>`
+  for (let c = f.cycle; c >= 0; c--) {
+    html += `<optgroup label="${esc(D.cycleName(c))}">`
+    for (let l = c === f.cycle ? f.layer : map.length - 1; l >= 0; l--) {
+      const v = `${c}-${l}`
+      html += `<option value="${v}" ${cur === v ? 'selected' : ''}>第 ${l + 1} 層「${esc(map[l].name)}」</option>`
+    }
+    html += '</optgroup>'
+  }
+  return html
+}
+
+/** 這隻在探險分頁上選的目的地和時間（沒選過就照上一趟）。 */
+function expedChoice(id) {
+  if (!ui.exped[id]) {
+    const last = S.mascots[id].expedLast
+    ui.exped[id] = { dest: last && !last.follow ? `${last.cycle}-${last.layer}` : 'follow', hours: last ? last.hours : 8 }
+  }
+  const c = ui.exped[id]
+  // 選的那一層不能去了（例如讀到別的存檔）就改回跟著前線
+  if (c.dest !== 'follow') {
+    const [cy, ly] = c.dest.split('-').map(Number)
+    const f = S.frontier[D.MASCOTS[id].region]
+    if (cy > f.cycle || (cy === f.cycle && ly > f.layer)) c.dest = 'follow'
+  }
+  if (!S.expedHours.includes(c.hours)) c.hours = 8
+  return c
+}
+
+function expedCard(id) {
+  const m = S.mascots[id]
+  const reg = D.REGIONS[D.MASCOTS[id].region]
+  const head = `<div class="ex-head">
+    ${img(mascotThumb(id, 40), 40)}
+    <span class="ex-name"><b>${esc(mname(id))}</b> <span class="lvl">Lv.${m.level}${m.rebirths ? ` ★${m.rebirths}` : ''}</span><small>${esc(reg.name)}・挖掘速度 +${pct(m.stats.dig)}・幸運 +${pct(m.stats.luck)}</small></span>
+  </div>`
+  const last = m.expedLast ? `<p class="note ex-last" title="${esc(m.expedLast.text)}">上一趟：${esc(m.expedLast.text)}</p>` : ''
+
+  if (id === S.active) {
+    return `<section class="card ex-card front">${head}
+      <p class="note good">⚔️ 正在桌面上冒險（前線只打怪，不挖寶）</p>
+      <p class="note">換別隻上桌面之後，就可以派${esc(mname(id))}去探險。</p>${last}
+    </section>`
+  }
+  if (m.exped) {
+    const e = m.exped
+    const L = D.MAPS[D.MASCOTS[id].region][e.layer]
+    const rest = left(e.left)
+    const done = ((e.total - rest) / e.total) * 100
+    return `<section class="card ex-card out">${head}
+      <p class="ex-where">🧭 ${esc(D.cycleName(e.cycle))}・第 ${e.layer + 1} 層「${esc(L.name)}」${e.follow ? '<span class="note">（跟著前線）</span>' : ''}</p>
+      <div class="progress"><span>${e.hours} 小時</span><span class="bar"><span data-w="${done.toFixed(1)}"></span></span><span>還要 ${hms(rest)}</span></div>
+      <div class="buttons"><button type="button" class="btn small" data-action="exped-recall" data-mascot="${id}" ${S.enabled ? '' : 'disabled'}>叫回來</button>
+      <span class="note">提早叫回來照走了多久算，沒有長時間的加成</span></div>${last}
+    </section>`
+  }
+  const c = expedChoice(id)
+  const est = m.expedEst[c.hours]
+  const hours = S.expedHours.map((h) => `<button type="button" data-action="exped-hours" data-mascot="${id}" data-hours="${h}" class="${c.hours === h ? 'on' : ''}">${h} 小時</button>`).join('')
+  return `<section class="card ex-card home">${head}
+    <div class="ex-form">
+      <select class="small" data-action="exped-dest" data-mascot="${id}" aria-label="去哪裡">${destOptions(id, c.dest)}</select>
+      <div class="seg">${hours}</div>
+    </div>
+    <p class="note">大約${esc(reg.verb.slice(0, 1))} <b>${Math.round(est.digs)}</b> 次、經驗 +${Math.round(est.exp).toLocaleString()}${c.hours > 1 ? `（${c.hours} 小時多 ${c.hours === 8 ? '20' : '10'}%）` : ''}</p>
+    <div class="buttons"><button type="button" class="btn small primary" data-action="exped-go" data-mascot="${id}" ${S.enabled ? '' : 'disabled'}>出發</button>
+    <span class="note">🏠 在家休息</span></div>${last}
+  </section>`
+}
+
+/**
+ * 探險分頁。倒數每秒都會變，所以上面的說明和每張卡片各自更新，
+ * 不整頁重畫；目的地的下拉選單開著（有焦點）時那張卡片先不動，不然選單會被收起來。
+ */
+function renderExped() {
+  const panel = $('#panel-exped')
+  if (!panel.querySelector('.ex-grid')) {
+    panel._html = null
+    panel.innerHTML = `<div class="ex-top"></div><div class="ex-grid">${D.MASCOT_ORDER.map((id) => `<div class="ex-slot" data-ex="${id}"></div>`).join('')}</div>`
+  }
+  const idle = D.MASCOT_ORDER.filter((id) => id !== S.active && !S.mascots[id].exped).length
+  setHTML(panel.querySelector('.ex-top'), `
+    <section class="card">
+      <div class="card-head">
+        <h2><span class="h-icon" aria-hidden="true">🧭</span>探險 <span class="note">閒著的夥伴去挖材料和收藏品</span></h2>
+        <button type="button" class="btn small ${idle ? 'primary' : ''}" data-action="exped-all" ${idle && S.enabled ? '' : 'disabled'}>閒著的全部出發${idle ? `（${idle} 隻）` : ''}</button>
+      </div>
+      <p class="note">挖寶只在探險裡：桌面上那隻在前線打怪，其他夥伴可以派去這張地圖有夥伴到過的任何一層。時間到帶回強化材料、收藏品和一點經驗（前線的 1/4）；挖掘速度越高挖越多，幸運越高越容易挖到收藏品。只算程式開著的時間。</p>
+      <label class="check">
+        <input type="checkbox" data-action="autoExped" ${S.settings.autoExped ? 'checked' : ''} />
+        <span><strong>回來後自動再出發</strong><small>同樣的時間；選「跟著前線」的會去現在最遠的那一層</small></span>
+      </label>
+    </section>`)
+  for (const id of D.MASCOT_ORDER) {
+    const slot = panel.querySelector(`[data-ex="${id}"]`)
+    if (slot.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') continue
+    setHTML(slot, expedCard(id))
+  }
 }
 
 // ---------------------------------------------------------------- 戰鬥畫面
@@ -439,7 +562,7 @@ function renderStageText() {
 /**
  * 冒險分頁上面那一格，有三種狀態：
  *   閒逛：沒在打的時候，吉祥物在場景裡自由活動，動作跟桌面上一樣（用同一套畫法和參數：
- *         走路的步伐、拍翅膀、飛的時候往前傾收腳、降落後走路啄地、游泳擺尾），挖到東西時跳一下冒圖示
+ *         走路的步伐、拍翅膀、飛的時候往前傾收腳、降落後走路啄地、游泳擺尾），拿到東西時跳一下冒圖示
  *   遇敵：敵人從畫面外走進來 → 吉祥物頭上冒「！」→ 兩邊衝過去撞在一起 → 閃白光、黑條收起來（很早期寶可夢那種）
  *   戰鬥：吉祥物在左、敵人在右，攻擊時往前衝一下再退回來，被打到閃一下、跳出傷害數字，上面兩條血條
  * 打完淡回閒逛。戰鬥本身是主程序一次算完的，這裡只是照紀錄播。
@@ -1411,7 +1534,7 @@ function renderBag() {
       ${list.length ? `<div class="grid">${list.map(tileHTML).join('')}</div>` : '<div class="empty">這裡還沒有裝備。打贏敵人有機會掉，頭目一定會掉。</div>'}
     </section>
     <section class="card">
-      <h2><span class="h-icon" aria-hidden="true">🧱</span>材料 <span class="note">挖寶、分解得到，拿來強化裝備</span></h2>
+      <h2><span class="h-icon" aria-hidden="true">🧱</span>材料 <span class="note">夥伴探險、分解裝備得到，拿來強化裝備</span></h2>
       <div class="mats">${mats}</div>
     </section>`)
 }
@@ -1453,14 +1576,14 @@ function renderBook() {
         <div class="seg">${D.REGION_ORDER.map((r) => `<button type="button" data-action="bookRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
         <span class="note">這張地圖 <b>${got}</b> / 20・困難限定 <b>${gotHard}</b> / ${map.length}・全部 <b>${all}</b> / ${total}</span>
       </div>
-      ${got === 20 ? `<p class="note good">🏅 集滿了！得到稱號「${esc(reg.title)}」</p>` : `<p class="note">${esc(reg.name)}的收藏品只有${esc(reg.mascots.map(mname).join('、'))}挖得到。集滿一層，這張地圖的吉祥物幸運 +2%；集滿整張地圖有稱號。最右邊一排是困難以上的輪次才挖得到的（不算在集滿裡）。</p>`}
+      ${got === 20 ? `<p class="note good">🏅 集滿了！得到稱號「${esc(reg.title)}」</p>` : `<p class="note">${esc(reg.name)}的收藏品要派${esc(reg.mascots.map(mname).join('、'))}去探險才挖得到。集滿一層，這張地圖的吉祥物幸運 +2%；集滿整張地圖有稱號。最右邊一排是困難以上的輪次才挖得到的（不算在集滿裡）。</p>`}
     </section>
     <section class="card">${rows}</section>`)
 }
 
 // ---------------------------------------------------------------- 紀錄
 
-const LOG_ICON = { level: '⬆️', dig: '⛏️', treasure: '💎', battle: '⚔️', boss: '👑', gear: '🎁', salvage: '🧹', rebirth: '🌟', rest: '💤' }
+const LOG_ICON = { level: '⬆️', dig: '⛏️', exped: '🧭', treasure: '💎', battle: '⚔️', boss: '👑', gear: '🎁', salvage: '🧹', rebirth: '🌟', rest: '💤' }
 
 function renderLog() {
   const rows = S.log.slice().reverse().map((e) => {
@@ -1473,7 +1596,7 @@ function renderLog() {
   setHTML($('#panel-log'), `
     <section class="card">
       <h2><span class="h-icon" aria-hidden="true">📜</span>最近發生的事 <span class="note">底線的字點一下可以看小知識</span></h2>
-      ${rows ? `<div class="log">${rows}</div>` : '<div class="empty">還沒有紀錄。冒險開始後，挖到什麼、打了誰都會記在這裡。</div>'}
+      ${rows ? `<div class="log">${rows}</div>` : '<div class="empty">還沒有紀錄。冒險開始後，打了誰、探險帶回什麼都會記在這裡。</div>'}
     </section>`)
 }
 
@@ -1490,8 +1613,9 @@ function renderDev() {
     </section>
     <div class="cols">
       <section class="card">
-        <h2><span class="h-icon" aria-hidden="true">⛏️</span>挖寶</h2>
-        <div class="buttons">${btn('dig', `${esc(D.REGIONS[S.region].verb)}一次`)}${btn('mats', '每種材料 +100')}</div>
+        <h2><span class="h-icon" aria-hidden="true">🧭</span>探險與挖寶</h2>
+        <div class="buttons">${btn('exped', '探險的全部馬上回來')}${btn('dispatch', '閒著的全部去 8 小時')}</div>
+        <div class="buttons">${btn('dig', `在${esc(mname(S.active))}這一層${esc(D.REGIONS[S.region].verb)}一次`)}${btn('mats', '每種材料 +100')}</div>
         <div class="dev-row"><span class="note">一定挖到收藏品</span><div class="buttons">${rar('treasure')}${btn('treasure-hard', '困難限定', 'r3 rbtn')}</div></div>
       </section>
       <section class="card">
@@ -1621,7 +1745,7 @@ function factModal(kind, id) {
   if (!n) {
     return `
       <div class="modal-head r${tr.rarity}">${img(treasureIcon(id, 64, getComputedStyle(document.documentElement).getPropertyValue('--switch-off').trim() || '#999'), 64)}<div><h3>？？？</h3><div><span class="rtext">${tr.hard ? "困難限定（傳說）" : rname(tr.rarity)}</span>・${esc(D.REGIONS[tr.region].name)}第 ${tr.layer + 1} 層「${esc(D.MAPS[tr.region][tr.layer].name)}」</div></div></div>
-      <p class="note">還沒${esc(D.REGIONS[tr.region].verb)}。只有${esc(D.REGIONS[tr.region].mascots.map(mname).join('、'))}在這一層挖寶時有機會遇到${tr.hard ? '，而且要在困難以上的輪次（打穿普通 3 之後）' : ''}。</p>
+      <p class="note">還沒${esc(D.REGIONS[tr.region].verb)}。派${esc(D.REGIONS[tr.region].mascots.map(mname).join('、'))}到這一層探險時有機會遇到${tr.hard ? '，而且要在困難以上的輪次（打穿普通 3 之後）' : ''}。</p>
       <div class="buttons"><button type="button" class="btn" data-action="close-modal">關閉</button></div>`
   }
   return `
@@ -1757,6 +1881,29 @@ document.addEventListener('click', async (e) => {
       break
     }
     case 'close-modal': closeModal(); break
+    case 'tab-exped': showTab('exped'); break
+    case 'exped-hours': expedChoice(el.dataset.mascot).hours = Number(el.dataset.hours); renderExped(); break
+    case 'exped-go': {
+      const mid = el.dataset.mascot
+      const c = expedChoice(mid)
+      const [cy, ly] = c.dest === 'follow' ? [null, null] : c.dest.split('-').map(Number)
+      await act('startExpedition', mid, c.hours, cy, ly)
+      break
+    }
+    case 'exped-recall': await act('recallExpedition', el.dataset.mascot); break
+    case 'exped-all': {
+      // 每隻照自己在畫面上選的出發；沒動過的就照上一趟
+      let n = 0
+      for (const mid of D.MASCOT_ORDER) {
+        if (mid === S.active || S.mascots[mid].exped) continue
+        const c = expedChoice(mid)
+        const [cy, ly] = c.dest === 'follow' ? [null, null] : c.dest.split('-').map(Number)
+        const res = await act('startExpedition', mid, c.hours, cy, ly)
+        if (res && res.ok) n++
+      }
+      if (n) toast(`${n} 隻夥伴出發去探險了`)
+      break
+    }
     case 'dev': {
       const cmd = el.dataset.cmd
       if (cmd === 'reset' && !confirm('開發版的冒險存檔要從頭開始嗎？（正式版的存檔不受影響）')) break
@@ -1773,6 +1920,8 @@ document.addEventListener('change', async (e) => {
   const a = el.dataset.action
   if (a === 'autoBoss') await act('setSetting', 'autoBoss', el.checked)
   else if (a === 'keepSorted') await act('setSetting', 'keepSorted', el.checked)
+  else if (a === 'autoExped') await act('setSetting', 'autoExped', el.checked)
+  else if (a === 'exped-dest') { expedChoice(el.dataset.mascot).dest = el.value; el.blur(); renderExped() }
   else if (a === 'autoSalvage') await act('setSetting', 'autoSalvage', el.value)
   else if (a === 'sort') await act('sortBag', el.value)
   else if (a === 'bagWho') { ui.bagWho = el.value; renderBag() }
@@ -1812,6 +1961,7 @@ function renderTab() {
   if (!S) return
   if (tab === 'char') renderChar()
   else if (tab === 'map') renderMap()
+  else if (tab === 'exped') renderExped()
   else if (tab === 'bag') renderBag()
   else if (tab === 'book') renderBook()
   else if (tab === 'log') renderLog()
@@ -1863,6 +2013,7 @@ setInterval(() => {
   if (!S || document.hidden) return
   renderHero()
   if (tab === 'map') renderStageText()
+  if (tab === 'exped') renderExped()
 }, 1000)
 api.onBattle((b) => {
   // 新的一場：冒險分頁開著的話馬上播

@@ -5,7 +5,7 @@
  *   - 每 5 秒推進一次遊戲（rpg/engine.js），依使用者在做什麼給經驗倍率
  *   - 存檔（rpg/save.js）：有變化就在幾秒內存，離開時一定存
  *   - 冒險視窗（adventure.html）和它的 IPC
- *   - 有事情發生時請吉祥物視窗冒提示（升級、掉寶、轉生、打輸頭目打盹）
+ *   - 有事情發生時請吉祥物視窗冒提示（升級、掉寶、夥伴探險回來、轉生、打輸頭目打盹）
  * 跟 Electron 主程序其他部分的關係都從 hooks 進來，main.js 只要接幾個點。
  */
 
@@ -29,7 +29,7 @@ const ACTIVE_IDLE_SEC = 300    // 多久沒碰鍵盤滑鼠算「掛著」（跟�
 
 // 冒險視窗可以叫的動作（其他的一律不理）
 const ACTIONS = ['equip', 'unequip', 'autoEquip', 'enhance', 'lock', 'salvage', 'salvageCandidates', 'takePending', 'sortBag', 'markSeen',
-  'selectLayer', 'challengeBoss', 'rebirth', 'setTalent', 'setSetting']
+  'selectLayer', 'challengeBoss', 'rebirth', 'setTalent', 'setSetting', 'startExpedition', 'recallExpedition', 'dispatchAll']
 
 function createAdventure(hooks) {
   const rpg = new Rpg()
@@ -116,11 +116,14 @@ function createAdventure(hooks) {
     for (const ev of events) {
       if (ev.type === 'level') hooks.sendFx({ kind: 'level', level: ev.level })
       else if (ev.type === 'loot' && (fxMin === 'all' || ev.rarity >= 1)) hooks.sendFx({ kind: 'loot', what: ev.what, rarity: ev.rarity })
+      // 夥伴探險回來：桌面上這隻冒寶箱，顏色是帶回來最稀有的收藏品（沒帶回收藏品算普通）
+      else if (ev.type === 'exped' && (fxMin === 'all' || ev.rarity >= 1)) hooks.sendFx({ kind: 'loot', what: 'treasure', rarity: ev.rarity })
       else if (ev.type === 'rebirth') hooks.sendFx({ kind: 'rebirth', count: ev.count })
       else if (ev.type === 'nap' && lastActivity !== 'typing' && lastActivity !== 'game') hooks.sendFx({ kind: 'nap', seconds: NAP_SEC })
       else if (ev.type === 'battle') sendToAdv('rpg:battle', ev.battle)
       // 冒險視窗左上角的吉祥物冒一個「拿到了什麼」的泡泡
       if (ev.type === 'dig' || ev.type === 'loot') sendToAdv('rpg:got', { what: ev.what || 'material', text: ev.text, rarity: ev.rarity || 0 })
+      if (ev.type === 'exped') sendToAdv('rpg:got', { what: 'exped', text: ev.text, rarity: ev.rarity || 0 })
     }
     pushState(true)
   }
@@ -287,14 +290,27 @@ function createAdventure(hooks) {
     const fastForward = (sec) => {
       const all = []
       for (let t = 0; t < sec; t += 5) all.push(...rpg.tick(5, 'active'))
-      // 戰鬥只播最後一場；挖到的東西太多的話泡泡只冒最後幾個
+      // 戰鬥只播最後一場；拿到的東西太多的話泡泡只冒最後幾個
+      const isGot = (ev) => ev.type === 'dig' || ev.type === 'loot' || ev.type === 'exped'
       const battles = all.filter((ev) => ev.type === 'battle').slice(-1)
-      const got = all.filter((ev) => ev.type === 'dig' || ev.type === 'loot').slice(-6)
-      handle(all.filter((ev) => ev.type !== 'battle' && ev.type !== 'dig' && ev.type !== 'loot').concat(got, battles))
+      const got = all.filter(isGot).slice(-6)
+      handle(all.filter((ev) => ev.type !== 'battle' && !isGot(ev)).concat(got, battles))
     }
     if (cmd === 'hour') fastForward(3600)
     else if (cmd === 'min10') fastForward(600)
     else if (cmd === 'dig') run(() => rpg.dig())
+    else if (cmd === 'exped') {
+      // 探險中的全部馬上回來（當作時間到，有長時間的加成、會自動再出發）
+      run(() => {
+        for (const id of D.MASCOT_ORDER) {
+          const e = rpg.state.mascots[id].exped
+          if (e && id !== rpg.active) {
+            e.left = 0
+            rpg.finishExpedition(id, false)
+          }
+        }
+      })
+    } else if (cmd === 'dispatch') run(() => rpg.dispatchAll(8))
     else if (cmd === 'treasure') run(() => rpg.dig(a === 'hard' ? { hard: true } : { treasure: Number(a) || 0 }))
     else if (cmd === 'gear') run(() => rpg.dropItem(rpg.makeEnemy(false), false, { rarity: Number(a) || 0, kind: b === 'acc' ? 'acc' : 'excl' }))
     else if (cmd === 'level') run(() => rpg.gainExp(Math.max(1, (m.level < D.LEVEL_CAP ? expNeed(m.level) : 0) - m.exp)))
@@ -343,7 +359,8 @@ function createAdventure(hooks) {
     start,
     stop,
     setMascot(id) {
-      rpg.setActive(id)
+      // 換上來的那隻正在探險的話會提早回來（有事件要冒提示）
+      handle(rpg.setActive(id))
       saveSoon()
       pushState(true)
     },
