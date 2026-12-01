@@ -67,12 +67,24 @@
     c.stroke()
   }
 
+  /** 這一次畫的時候是不是在眨眼（戰鬥畫面的敵人會眨眼；draw 的 opts.blink）。 */
+  let blinking = false
+
   /** 皺眉的小臉：兩隻眼睛、往內斜的眉毛、一點腮紅。s 是大小。 */
   function face(c, x, y, s = 1, opts = {}) {
     const ex = 7 * s
     for (const d of [-1, 1]) {
-      ellipse(c, x + d * ex, y, 3.2 * s, 3.8 * s, INK, null)
-      ellipse(c, x + d * ex + 1 * s, y - 1.3 * s, 1.1 * s, 1.1 * s, '#fff', null)
+      if (blinking) {
+        // 閉眼：一條往下彎的線
+        c.beginPath()
+        c.arc(x + d * ex, y - 1.5 * s, 3.2 * s, 0.15 * Math.PI, 0.85 * Math.PI)
+        c.lineWidth = 2 * s
+        c.strokeStyle = INK
+        c.stroke()
+      } else {
+        ellipse(c, x + d * ex, y, 3.2 * s, 3.8 * s, INK, null)
+        ellipse(c, x + d * ex + 1 * s, y - 1.3 * s, 1.1 * s, 1.1 * s, '#fff', null)
+      }
       if (!opts.calm) line(c, x + d * (ex + 4 * s), y - 7 * s, x + d * (ex - 3 * s), y - 4.6 * s, INK, 2 * s)
       ellipse(c, x + d * (ex + 3 * s), y + 5 * s, 3 * s, 1.8 * s, 'rgba(255,120,130,0.45)', null)
     }
@@ -1735,14 +1747,19 @@
     c.restore()
   }
 
-  /** 畫在 size × size 的範圍裡，原點在左上角。opts.silhouette：還沒拿到的收藏品畫成剪影。 */
+  /** 畫在 size × size 的範圍裡，原點在左上角。opts.silhouette：還沒拿到的收藏品畫成剪影；opts.blink：有臉的敵人閉眼。 */
   function draw(c, kind, art, size, opts = {}) {
     c.save()
     c.translate(size / 2, size / 2)
     c.scale(size / 110, size / 110)
-    if (kind === 'gear') drawGear(c, art)
-    else if (kind === 'material') drawArt(c, MATERIAL_ART[art] || MATERIAL_ART.ore, 'treasure')
-    else drawArt(c, art, kind)
+    blinking = !!opts.blink
+    try {
+      if (kind === 'gear') drawGear(c, art)
+      else if (kind === 'material') drawArt(c, MATERIAL_ART[art] || MATERIAL_ART.ore, 'treasure')
+      else drawArt(c, art, kind)
+    } finally {
+      blinking = false
+    }
     c.restore()
     if (opts.silhouette) {
       c.save()

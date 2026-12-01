@@ -186,9 +186,7 @@ function renderHero() {
   else state = '<span class="chip good">冒險中</span>'
   const mult = { idle: 1, active: 1.25, typing: 1.5, game: 1.5 }[S.activity] || 1
 
-  const heroImg = $('#hero-img')
-  const url = mascotThumb(id, 62)
-  if (heroImg.getAttribute('src') !== url) heroImg.src = url
+  // 頭像是 canvas，每一格由 drawAvatar 畫（會眨眼、輕輕呼吸）
 
   setHTML($('#hero-info'), `
     <div class="hero-name">${esc(mname(id))}<span class="lv">Lv.${m.level}</span>${stars(m.rebirths)} ${title}</div>
@@ -216,6 +214,83 @@ function renderHero() {
   $('#book-dot').hidden = !u.book
   $('#tab-dev').hidden = !S.dev
 }
+
+// ---------------------------------------------------------------- 左上角的頭像
+
+/** 頭像用的姿勢：每隻的縮圖姿勢（pose 'icon'）；黑面琵鷺跟縮圖一樣稍微轉頭。 */
+const avatarOpts = (id) => ({ pose: 'icon', detail: 'high', shadow: false, look: id === 'spoonbill' ? 0.35 : 0 })
+
+/** 每隻吉祥物縮圖姿勢的範圍（scale 1 的座標），量一次就記起來，用來把牠放在圓框正中間。 */
+const avatarFit = new Map()
+function avatarBounds(id) {
+  if (avatarFit.has(id)) return avatarFit.get(id)
+  let box = null
+  try {
+    const N = 260
+    const c = document.createElement('canvas')
+    c.width = N
+    c.height = N
+    const x = c.getContext('2d', { willReadFrequently: true })
+    x.translate(N / 2, N / 2)
+    drawFn(id)(x, { scale: 1, ...avatarOpts(id) })
+    const d = x.getImageData(0, 0, N, N).data
+    let l = N, r = -1, t = N, b = -1
+    for (let y = 0; y < N; y++) {
+      for (let i = 0; i < N; i++) {
+        if (d[(y * N + i) * 4 + 3] > 10) {
+          if (i < l) l = i
+          if (i > r) r = i
+          if (y < t) t = y
+          if (y > b) b = y
+        }
+      }
+    }
+    if (r >= l) box = { l: l - N / 2, r: r + 1 - N / 2, t: t - N / 2, b: b + 1 - N / 2 }
+  } catch (_) { /* 量不出來就不畫 */ }
+  avatarFit.set(id, box)
+  return box
+}
+
+const avatar = { last: 0, t: 0, blinkT: 2 }
+
+/** 畫左上角的頭像：用桌面上的畫法，偶爾眨眼、輕輕呼吸（減少動態效果時只眨眼）。 */
+function drawAvatar(now) {
+  const cv = $('#hero-img')
+  if (!cv || !S) return
+  const px = Math.round(60 * dpr()) // 圓框 72px 扣掉內距和框線，裡面是 60px
+  if (cv.width !== px) {
+    cv.width = px
+    cv.height = px
+  }
+  const dt = Math.min(0.1, (now - avatar.last) / 1000)
+  avatar.last = now
+  avatar.t += dt
+  avatar.blinkT -= dt
+  if (avatar.blinkT < 0) avatar.blinkT = rand(2.5, 5.5)
+  const id = S.active
+  const fn = drawFn(id)
+  const box = avatarBounds(id)
+  const x = cv.getContext('2d')
+  x.setTransform(1, 0, 0, 1, 0, 0)
+  x.clearRect(0, 0, px, px)
+  if (!fn || !box) return
+  const w = box.r - box.l
+  const h = box.b - box.t
+  const s = (px * 0.94) / Math.max(w, h)
+  const k = reduceMotion() ? 0 : Math.sin(avatar.t * 2.2)
+  // 以腳底中間為準一伸一縮，看起來像在呼吸
+  x.translate(px / 2, px / 2 + (h * s) / 2)
+  x.scale(1 - 0.012 * k, 1 + 0.028 * k)
+  x.translate(-((box.l + box.r) / 2) * s, -box.b * s)
+  fn(x, { scale: s, ...avatarOpts(id), blink: avatar.blinkT < 0.13 ? 1 : 0, time: now })
+}
+
+function avatarLoop(now) {
+  requestAnimationFrame(avatarLoop)
+  if (document.hidden || !S || now - avatar.last < 33) return // 大約 30 格就夠了
+  drawAvatar(now)
+}
+requestAnimationFrame(avatarLoop)
 
 // ---------------------------------------------------------------- 拿到東西的泡泡
 
@@ -1001,6 +1076,77 @@ function drawStripes(k) {
   sc.restore()
 }
 
+// ---------------------------------------------------------------- 敵人的動作
+
+/**
+ * 敵人怎麼動，照圖的畫法分：
+ *   float 飄在空中上下浮（塑膠袋、雲、氣球、魚、海裡的垃圾）
+ *   sway  固定在地上左右搖（網子、樹、藤蔓、塔、水壩）
+ *   buzz  機器一直抖（鏈鋸、抽水馬達）
+ *   hop   動物一跳一跳（鳥、蛙）
+ *   其他  呼吸一樣一伸一縮
+ */
+const FOE_MOTION = {}
+for (const s of ['windbag', 'balloon', 'cloud', 'typhoon', 'ghgcloud', 'heat', 'particles', 'jellybag', 'bag', 'noise', 'murkydrop', 'drop', 'thermo', 'fish', 'garbage', 'bottle', 'straw']) FOE_MOTION[s] = 'float'
+for (const s of ['mistnet', 'vine', 'tree', 'tower', 'glass', 'net', 'gillnet', 'trawl', 'dam', 'pipeout']) FOE_MOTION[s] = 'sway'
+for (const s of ['saw', 'pump']) FOE_MOTION[s] = 'buzz'
+for (const s of ['bird', 'frog', 'kaloula']) FOE_MOTION[s] = 'hop'
+
+/** 敵人眨眼的計時（同一時間只會有一隻敵人在畫面上）。 */
+const foe = { blinkT: 2.5, blink: false }
+function stepFoe(dt) {
+  foe.blinkT -= dt
+  if (foe.blinkT < 0) foe.blinkT = rand(2, 4.5)
+  foe.blink = foe.blinkT < 0.14
+}
+
+/**
+ * 畫一隻敵人：cx 是中心、by 是腳底，size 是圖的大小，flip 翻過來（敵人的圖都朝右）。
+ * a.knock 0～1：被打到往後退、往後仰；a.fall 0～1：被打倒往後倒；back 是「往後」是哪一邊（+1 右、-1 左）。
+ */
+function drawFoe(art, cx, by, size, flip, a = {}) {
+  const t = performance.now() / 1000
+  const back = a.back || 1
+  const still = reduceMotion()
+  sc.save()
+  sc.translate(cx, by)
+  if (a.knock) {
+    sc.translate(back * 18 * a.knock, 0)
+    sc.rotate(back * 0.2 * a.knock)
+  }
+  if (a.fall) {
+    sc.rotate(back * 0.9 * a.fall)
+    sc.translate(back * 10 * a.fall, 0)
+  }
+  if (!still) {
+    const m = FOE_MOTION[art.shape] || 'breathe'
+    if (m === 'float') {
+      sc.translate(0, -4 - 5 * Math.sin(t * 1.8))
+      sc.translate(0, -size / 2)
+      sc.rotate(0.05 * Math.sin(t * 1.3))
+      sc.translate(0, size / 2)
+    } else if (m === 'sway') {
+      sc.rotate(0.045 * Math.sin(t * 1.5))
+    } else if (m === 'buzz') {
+      sc.translate(Math.sin(t * 47) * 1.3, Math.cos(t * 39) * 0.6)
+    } else if (m === 'hop') {
+      const k = Math.max(0, Math.sin(t * 3.4))
+      sc.translate(0, -k * k * 7)
+      sc.scale(1 + (1 - k) * 0.03, 1 - (1 - k) * 0.03)
+    } else {
+      const k = Math.sin(t * 2.6)
+      sc.scale(1 - 0.025 * k, 1 + 0.045 * k)
+    }
+  }
+  if (flip) sc.scale(-1, 1)
+  sc.translate(-size / 2, -size)
+  Art.draw(sc, 'enemy', art, size, { blink: foe.blink && !a.fall })
+  sc.restore()
+}
+
+const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+const reduceMotion = () => reduceMotionQuery.matches
+
 function drawEncounter() {
   const e = enc
   const def = D.ENEMIES[e.b.enemy.id]
@@ -1024,12 +1170,9 @@ function drawEncounter() {
   const enemyY = pd.kind === 'swim' ? e.y + 10 : e.y
 
   drawPuppet(mx + shake, e.y, ROAM_K, { dir: e.side, look: e.side, shadow: pd.kind === 'crawl' || (pd.kind === 'fly' && roam.mode === 'ground') })
-  sc.save()
-  sc.translate(ex - shake, enemyY + walkBob)
-  if (e.side > 0) sc.scale(-1, 1) // 敵人的圖都朝右；從右邊進來就翻過來，面向吉祥物
-  sc.translate(-size / 2, -size)
-  Art.draw(sc, 'enemy', def.art, size)
-  sc.restore()
+  // 敵人的圖都朝右；從右邊進來就翻過來，面向吉祥物。撞到之後往後彈一下
+  const knock = afterBump > 0 ? Math.max(0, Math.sin(clamp(afterBump / 0.35, 0, 1) * Math.PI)) * 0.7 : 0
+  drawFoe(def.art, ex - shake, enemyY + walkBob, size, e.side > 0, { knock, back: e.side })
 
   // 「！」
   const headY = e.y - pd.top * pd.scale * ROAM_K
@@ -1189,13 +1332,15 @@ function drawBattle() {
   sc.restore()
   // 敵人
   const ex = 560 - (play.lunge === 'b' ? lungeK * 60 : 0) + shake('b')
-  const flash = hitBy && hitBy.who === 'a' && !hitBy.miss && play.t < 0.25
+  const hitMe = hitBy && hitBy.who === 'a' && !hitBy.miss
+  const flash = hitMe && play.t < 0.25
+  // 被打到：往後退、往後仰，再彈回來（爆擊退得比較多）；被打倒：往後倒、慢慢消失
+  const knock = hitMe ? Math.max(0, Math.sin(clamp(play.t / 0.45, 0, 1) * Math.PI)) * (hitBy.crit ? 1.3 : 1) : 0
+  const dying = play.i === b.turns.length - 1 && b.result === 'win' && play.end > 0
   sc.save()
-  if (play.i === b.turns.length - 1 && b.result === 'win' && play.end > 0) sc.globalAlpha = Math.max(0, 1 - play.end * 1.5)
+  if (dying) sc.globalAlpha = Math.max(0, 1 - play.end * 1.5)
   if (flash) sc.globalAlpha *= 0.45
-  sc.translate(ex + 60, 52)
-  sc.scale(-1, 1) // 敵人的圖都朝右，翻過來面向吉祥物
-  Art.draw(sc, 'enemy', D.ENEMIES[b.enemy.id].art, 120)
+  drawFoe(D.ENEMIES[b.enemy.id].art, ex, 172, 120, true, { knock: dying ? 0 : knock, fall: dying ? Math.min(1, play.end * 2.5) : 0, back: 1 })
   sc.restore()
   // 血條
   hpBar(24, 16, mname(S.active), play.hpA, b.me.maxHp, false)
@@ -1491,6 +1636,7 @@ function frame(now) {
   const dt = Math.min(0.1, (now - lastFrame) / 1000)
   lastFrame = now
   fadeIn = Math.max(0, fadeIn - dt)
+  stepFoe(dt)
   if (!play && !enc) stepRoam(dt, me().restT > 0)
   stepEncounter(dt)
   stepBattle(dt)
