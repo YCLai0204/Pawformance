@@ -158,13 +158,25 @@ function unseen() {
   return { gear, book, total: gear + book }
 }
 
+/** 現在戴的稱號：自己選的；「自動」是集滿現在這張地圖就戴那張地圖的收藏家（跟以前一樣）。 */
+function wornTitle() {
+  const t = S.settings.title
+  if (t === 'none') return ''
+  if (t && t !== 'auto') {
+    const a = D.ACHIEVEMENTS.find((x) => x.id === t)
+    return a && S.achievements[t] ? a.title : ''
+  }
+  return S.completed[S.region] === D.MAPS[S.region].length ? D.REGIONS[S.region].title : ''
+}
+
 function renderHero() {
   const id = S.active
   const m = me()
   const reg = D.REGIONS[S.region]
   const p = m.prog
   const layer = D.MAPS[S.region][p.layer]
-  const title = S.completed[S.region] === D.MAPS[S.region].length ? `<span class="chip good">🏅 ${reg.title}</span>` : ''
+  const worn = wornTitle()
+  const title = worn ? `<button type="button" class="chip good" data-action="tab-ach" title="點一下換稱號">🏅 ${esc(worn)}</button>` : ''
   const expPct = m.need ? (m.exp / m.need) * 100 : 100
   const hpPct = (m.hp / m.stats.maxHp) * 100
   const rest = left(m.restT)
@@ -207,7 +219,7 @@ function renderHero() {
 
 // ---------------------------------------------------------------- 拿到東西的泡泡
 
-const GOT_ICON = { material: '⛏️', treasure: '💎', gear: '🎁', exped: '🧭' }
+const GOT_ICON = { material: '⛏️', treasure: '💎', gear: '🎁', exped: '🧭', achieve: '🏆' }
 const gotQueue = []
 let gotBusy = false
 
@@ -1599,6 +1611,49 @@ function renderBook() {
     <section class="card">${rows}</section>`)
 }
 
+// ---------------------------------------------------------------- 成就
+
+/** 成就分頁：上面選要戴的稱號，下面照分類列出每個成就的進度。下拉選單開著的時候先不重畫。 */
+function renderAch() {
+  const panel = $('#panel-ach')
+  if (panel.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return
+  const done = D.ACHIEVEMENTS.filter((a) => S.achievements[a.id])
+  const cur = S.settings.title || 'auto'
+  const opts = [['auto', '自動（集滿現在這張地圖就戴那張地圖的收藏家）'], ['none', '不戴']]
+    .concat(done.map((a) => [a.id, a.title]))
+    .map(([v, n]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${esc(n)}</option>`).join('')
+  const worn = wornTitle()
+  const row = (a) => {
+    const t = S.achievements[a.id]
+    const v = Math.min(a.goal, S.achStats[a.stat] || 0)
+    const d = t ? new Date(t) : null
+    const when = d ? `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} 達成` : `${v.toLocaleString()} / ${a.goal.toLocaleString()}`
+    return `<div class="ach ${t ? 'done' : ''}">
+      <span class="ach-icon" aria-hidden="true">${t ? '🏆' : '🔒'}</span>
+      <span class="ach-text"><b>${esc(a.title)}</b><small>${esc(a.desc)}・收藏點數 +${a.points}</small>
+        <span class="ach-prog"><span class="bar"><span data-w="${((v / a.goal) * 100).toFixed(1)}"></span></span><span class="bar-num">${when}</span></span>
+      </span>
+    </div>`
+  }
+  const groups = D.ACH_GROUPS.map(([g, name]) => {
+    const list = D.ACHIEVEMENTS.filter((a) => a.group === g)
+    return `<section class="card">
+      <h2>${name} <span class="note">${list.filter((a) => S.achievements[a.id]).length} / ${list.length}</span></h2>
+      <div class="ach-grid">${list.map(row).join('')}</div>
+    </section>`
+  }).join('')
+  setHTML(panel, `
+    <section class="card">
+      <h2><span class="h-icon" aria-hidden="true">🏅</span>稱號 <span class="note">達成 ${done.length} / ${D.ACHIEVEMENTS.length} 個成就</span></h2>
+      <div class="tr-form">
+        <select class="small" data-action="title" aria-label="戴哪個稱號">${opts}</select>
+        <span class="note">${worn ? `現在戴著「${esc(worn)}」，顯示在名字旁邊` : '現在沒有戴稱號'}</span>
+      </div>
+      <p class="note">達成成就就解鎖同名的稱號，另外送收藏點數（可以到「兌換」用）。換哪隻吉祥物都戴同一個稱號。</p>
+    </section>
+    ${groups}`)
+}
+
 // ---------------------------------------------------------------- 兌換
 
 /** 兌換分頁：多的收藏品換成點數，點數換材料、裝備、經驗。下拉選單開著的時候先不重畫（不然選單會被收起來）。 */
@@ -1681,7 +1736,7 @@ function renderTrade() {
 
 // ---------------------------------------------------------------- 紀錄
 
-const LOG_ICON = { level: '⬆️', dig: '⛏️', exped: '🧭', trade: '🔁', treasure: '💎', battle: '⚔️', boss: '👑', gear: '🎁', salvage: '🧹', rebirth: '🌟', rest: '💤' }
+const LOG_ICON = { level: '⬆️', dig: '⛏️', exped: '🧭', trade: '🔁', achieve: '🏆', treasure: '💎', battle: '⚔️', boss: '👑', gear: '🎁', salvage: '🧹', rebirth: '🌟', rest: '💤' }
 
 function renderLog() {
   const rows = S.log.slice().reverse().map((e) => {
@@ -1980,6 +2035,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'close-modal': closeModal(); break
     case 'tab-exped': showTab('exped'); break
+    case 'tab-ach': showTab('ach'); break
     case 'exped-hours': expedChoice(el.dataset.mascot).hours = Number(el.dataset.hours); renderExped(); break
     case 'exped-go': {
       const mid = el.dataset.mascot
@@ -2050,6 +2106,7 @@ document.addEventListener('change', async (e) => {
   else if (a === 'autoExped') await act('setSetting', 'autoExped', el.checked)
   else if (a === 'exped-dest') { expedChoice(el.dataset.mascot).dest = el.value; el.blur(); renderExped() }
   else if (a === 'tradeWho' || a === 'tradeExpWho') { ui[a] = el.value; el.blur(); renderTrade() }
+  else if (a === 'title') { el.blur(); await act('setSetting', 'title', el.value) }
   else if (a === 'autoSalvage') await act('setSetting', 'autoSalvage', el.value)
   else if (a === 'sort') await act('sortBag', el.value)
   else if (a === 'bagWho') { ui.bagWho = el.value; renderBag() }
@@ -2093,6 +2150,7 @@ function renderTab() {
   else if (tab === 'bag') renderBag()
   else if (tab === 'book') renderBook()
   else if (tab === 'trade') renderTrade()
+  else if (tab === 'ach') renderAch()
   else if (tab === 'log') renderLog()
   else if (tab === 'dev') renderDev()
 }

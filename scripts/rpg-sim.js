@@ -60,6 +60,7 @@ function gearUp() {
 
 const stat = { win: 0, lose: 0, draw: 0, bossWin: 0, bossLose: 0, rests: 0 }
 const firsts = {}
+const achDay = []
 const STEP = 5
 for (let d = 1; d <= days; d++) {
   let act = pickAct()
@@ -75,6 +76,7 @@ for (let d = 1; d <= days; d++) {
       }
       if (e.type === 'nap') stat.rests++
       if (e.type === 'exped') stat.exped = (stat.exped || 0) + 1
+      if (e.type === 'achieve') achDay.push(`${D.ACHIEVEMENTS.find((a) => a.id === e.id).title}(${d})`)
     }
     if (t % 1800 === 0) gearUp()
   }
@@ -100,3 +102,4 @@ const region = rpg.region()
 const have = (tr) => rpg.state.collection[tr.id] > 0
 console.log('收藏品', D.REGION_ORDER.map((r) => `${D.REGIONS[r].name} ${D.MAPS[r].reduce((n, L) => n + L.treasures.filter(have).length, 0)}/20`).join('、'), `（${D.REGIONS[region].name}是這隻的地圖）`)
 console.log('夥伴等級', D.MASCOT_ORDER.map((m) => `${D.MASCOTS[m].name} Lv.${rpg.state.mascots[m].level}`).join('、'))
+console.log(`成就 ${achDay.length} / ${D.ACHIEVEMENTS.length}（第幾天）：${achDay.join('、')}`)

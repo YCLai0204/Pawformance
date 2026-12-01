@@ -125,6 +125,11 @@ function createAdventure(hooks) {
       // 冒險視窗左上角的吉祥物冒一個「拿到了什麼」的泡泡
       if (ev.type === 'dig' || ev.type === 'loot') sendToAdv('rpg:got', { what: ev.what || 'material', text: ev.text, rarity: ev.rarity || 0 })
       if (ev.type === 'exped') sendToAdv('rpg:got', { what: 'exped', text: ev.text, rarity: ev.rarity || 0 })
+      // 達成成就：桌面上冒金色的寶箱，冒險視窗冒泡泡
+      if (ev.type === 'achieve') {
+        hooks.sendFx({ kind: 'loot', what: 'treasure', rarity: 3 })
+        sendToAdv('rpg:got', { what: 'achieve', text: ev.text, rarity: 3 })
+      }
     }
     pushState(true)
   }
@@ -257,7 +262,12 @@ function createAdventure(hooks) {
       return { ok: false }
     }
     if (res && res.events) handle(res.events)
-    if (name !== 'salvageCandidates') saveSoon()
+    // 動作之後馬上看有沒有新達成的成就（例如強化到 +10、兌換點數），不用等下一次 tick
+    if (name !== 'salvageCandidates') {
+      const got = rpg.checkAchievements()
+      if (got.length) handle(got)
+      saveSoon()
+    }
     pushState()
     return { ...(res || {}), events: undefined, state: view() }
   })

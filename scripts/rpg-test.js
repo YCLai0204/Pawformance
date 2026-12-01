@@ -269,4 +269,43 @@ z2.load(JSON.parse(JSON.stringify(z.toJSON())))
 assert.strictEqual(z2.state.points, z.state.points)
 z2.load({ points: -5 })
 assert.strictEqual(z2.state.points, 0, '壞掉的點數歸零')
+
+// 成就與稱號
+const h = new Rpg({ random, now: () => 123 })
+h.setActive('crab')
+assert.strictEqual(h.checkAchievements().length, 0, '剛開始沒有成就')
+h.state.mascots.bear.kills = 60
+h.state.mascots.crab.kills = 40
+const pts0 = h.state.points
+const got = h.checkAchievements()
+assert.deepStrictEqual(got.map((e) => e.id), ['kill100'], '八隻加起來打倒 100 隻')
+assert.strictEqual(h.state.achievements.kill100, 123)
+assert.strictEqual(h.state.points, pts0 + D.ACHIEVEMENTS.find((a) => a.id === 'kill100').points, '送收藏點數')
+assert.strictEqual(h.checkAchievements().length, 0, '同一個成就只拿一次')
+assert(h.state.log.some((e) => e.kind === 'achieve'))
+// 稱號：只能戴達成的
+assert.strictEqual(h.setSetting('title', 'kill1000').ok, false)
+assert.strictEqual(h.setSetting('title', 'kill100').ok, true)
+assert.strictEqual(h.setSetting('title', 'none').ok, true)
+assert.strictEqual(h.setSetting('title', 'toString').ok, false)
+h.setSetting('title', 'kill100')
+// 舊存檔：身上有 +10、傳說的裝備也算
+h.state.bag.push({ ...victim, id: 777777, rarity: 3, plus: 10 })
+const got2 = h.checkAchievements().map((e) => e.id)
+assert(got2.includes('plus10') && got2.includes('legend1'), '用現在有的裝備補算')
+// tick 也會檢查；兌換的點數算進「精打細算」
+h.state.counters.pointsEarned = 999
+h.state.collection[D.MAPS.sky[0].treasures[0].id] = 2
+h.tradeIn()
+assert(h.tick(5, 'idle').some((e) => e.type === 'achieve' && e.id === 'trade1000'))
+// 存檔
+const h2 = new Rpg({ random, now: () => 1 })
+h2.load(JSON.parse(JSON.stringify(h.toJSON())))
+assert.strictEqual(h2.state.settings.title, 'kill100')
+assert(h2.state.achievements.plus10)
+assert.strictEqual(h2.state.counters.pointsEarned, 1000)
+h2.load({ settings: { title: 'kill1000' }, achievements: { kill100: 5, nope: 1 }, counters: { expeds: -3 } })
+assert.strictEqual(h2.state.settings.title, 'auto', '沒達成的稱號改回自動')
+assert.deepStrictEqual(Object.keys(h2.state.achievements), ['kill100'], '不認識的成就丟掉')
+assert.strictEqual(h2.state.counters.expeds, 0)
 console.log('全部通過')

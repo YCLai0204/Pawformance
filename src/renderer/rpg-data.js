@@ -440,7 +440,42 @@
     })
   }
 
+  /**
+   * 成就：達成就解鎖同名的稱號（角色可以自己選要戴哪個），另外送一些收藏點數。
+   * stat 是引擎算的哪一個數字（見 engine.js 的 achievementStats），到 goal 就達成。
+   */
+  const ACHIEVEMENTS = [
+    { id: 'kill100', group: 'battle', title: '見習巡守員', desc: '打倒 100 隻敵人', stat: 'kills', goal: 100, points: 20 },
+    { id: 'kill1000', group: 'battle', title: '生態巡守員', desc: '打倒 1,000 隻敵人', stat: 'kills', goal: 1000, points: 60 },
+    { id: 'kill10000', group: 'battle', title: '外來種剋星', desc: '打倒 10,000 隻敵人', stat: 'kills', goal: 10000, points: 150 },
+    { id: 'boss1', group: 'battle', title: '初次討伐', desc: '打倒第一個頭目', stat: 'bossKills', goal: 1, points: 20 },
+    { id: 'boss15', group: 'battle', title: '頭目獵人', desc: '打倒 15 個頭目', stat: 'bossKills', goal: 15, points: 60 },
+    { id: 'cycle1', group: 'battle', title: '再戰一輪', desc: '打穿一張地圖的普通 1', stat: 'cycle', goal: 1, points: 60 },
+    { id: 'cycle3', group: 'battle', title: '困難開拓者', desc: '打穿普通 3，進入困難輪次', stat: 'cycle', goal: 3, points: 150 },
+    { id: 'exped10', group: 'exped', title: '探險新手', desc: '夥伴探險回來 10 趟', stat: 'expeds', goal: 10, points: 20 },
+    { id: 'exped100', group: 'exped', title: '老練嚮導', desc: '夥伴探險回來 100 趟', stat: 'expeds', goal: 100, points: 60 },
+    { id: 'exped500', group: 'exped', title: '傳奇探險隊', desc: '夥伴探險回來 500 趟', stat: 'expeds', goal: 500, points: 150 },
+    { id: 'book30', group: 'exped', title: '收藏同好', desc: '圖鑑收集 30 種收藏品', stat: 'treasures', goal: 30, points: 60 },
+    { id: 'sky', group: 'exped', title: '天空收藏家', desc: '集滿天空的 20 種收藏品', stat: 'bookSky', goal: 20, points: 100 },
+    { id: 'land', group: 'exped', title: '大地收藏家', desc: '集滿大地的 20 種收藏品', stat: 'bookLand', goal: 20, points: 100 },
+    { id: 'water', group: 'exped', title: '水域收藏家', desc: '集滿水域的 20 種收藏品', stat: 'bookWater', goal: 20, points: 100 },
+    { id: 'hard15', group: 'exped', title: '秘境博物學家', desc: '集滿 15 種困難限定的收藏品', stat: 'hard', goal: 15, points: 200 },
+    { id: 'lv60', group: 'grow', title: '滿級冒險家', desc: '有一隻吉祥物到 Lv.60', stat: 'level', goal: 60, points: 60 },
+    { id: 'team20', group: 'grow', title: '全員出動', desc: '八隻吉祥物都到 Lv.20', stat: 'team20', goal: 8, points: 60 },
+    { id: 'rebirth1', group: 'grow', title: '重新出發', desc: '第一次轉生', stat: 'rebirthTotal', goal: 1, points: 60 },
+    { id: 'rebirth10', group: 'grow', title: '十轉傳說', desc: '同一隻吉祥物轉生 10 次', stat: 'rebirthMax', goal: 10, points: 200 },
+    { id: 'legend1', group: 'gear', title: '金光閃閃', desc: '拿到第一件傳說裝備', stat: 'legendGear', goal: 1, points: 20 },
+    { id: 'plus10', group: 'gear', title: '強化大師', desc: '把一件裝備強化到 +10', stat: 'maxPlus', goal: 10, points: 60 },
+    { id: 'trade1000', group: 'gear', title: '精打細算', desc: '多的收藏品累積換到 1,000 點', stat: 'pointsEarned', goal: 1000, points: 60 },
+    { id: 'hours24', group: 'time', title: '一日之友', desc: '冒險累積 24 小時', stat: 'hours', goal: 24, points: 20 },
+    { id: 'hours200', group: 'time', title: '長期陪伴', desc: '冒險累積 200 小時', stat: 'hours', goal: 200, points: 60 },
+    { id: 'hours1000', group: 'time', title: '千時之約', desc: '冒險累積 1,000 小時', stat: 'hours', goal: 1000, points: 150 },
+  ]
+  const ACH_GROUPS = [['battle', '⚔️ 戰鬥'], ['exped', '🧭 探險與圖鑑'], ['grow', '🌟 成長'], ['gear', '🎁 裝備與兌換'], ['time', '⏳ 陪伴']]
+
   return {
+    ACHIEVEMENTS,
+    ACH_GROUPS,
     RARITIES,
     STATS,
     REGIONS,

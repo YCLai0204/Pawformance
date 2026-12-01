@@ -1154,3 +1154,62 @@ button.chip.warn {
 .ex-explore .ex-full {
   grid-column: span 2;
 }
+
+/* ---------------------------------------------------------------- 成就 */
+
+.ach-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 700px) {
+  .ach-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ach {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--control);
+  min-width: 0;
+  opacity: 0.85;
+}
+
+.ach.done {
+  opacity: 1;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.ach-icon {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.ach-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ach-text small {
+  opacity: 0.75;
+}
+
+.ach-prog {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+}
+
+.ach-prog .bar-num {
+  min-width: 0;
+}

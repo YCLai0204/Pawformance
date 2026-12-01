@@ -88,13 +88,15 @@ function freshState() {
     materials,
     collection: {},
     log: [],
-    settings: { autoBoss: false, autoSalvage: 'off', sortKey: 'rarity', keepSorted: false, fxMin: 'all', autoExped: true },
+    settings: { autoBoss: false, autoSalvage: 'off', sortKey: 'rarity', keepSorted: false, fxMin: 'all', autoExped: true, title: 'auto' },
     nextId: 1,
     minutes: 0,
     bagAlert: false,
     newTreasures: [], // 挖到、還沒在圖鑑看過的收藏品
     points: 0,        // 收藏點數（多的收藏品換來的）
     explore: freshExplore(), // 每張地圖探險自己往下探到哪：{ cycle, layer, digs }
+    achievements: {},  // 達成的成就：{ id: 達成的時間 }
+    counters: freshCounters(), // 成就要用、別的地方沒記的累計數字
   }
 }
 
@@ -147,6 +149,17 @@ class Rpg {
         s.explore[r] = { cycle: x.cycle, layer: x.layer, digs: x.digs }
       }
     }
+    s.achievements = {}
+    for (const a of D.ACHIEVEMENTS) {
+      const t = (raw.achievements || {})[a.id]
+      if (Number.isFinite(t)) s.achievements[a.id] = t
+    }
+    s.counters = freshCounters()
+    for (const k of Object.keys(s.counters)) {
+      const v = (raw.counters || {})[k]
+      if (Number.isInteger(v) && v > 0) s.counters[k] = v
+    }
+    if (s.settings.title !== 'auto' && s.settings.title !== 'none' && !s.achievements[s.settings.title]) s.settings.title = 'auto'
     s.version = SAVE_VERSION
     this.state = s
   }
@@ -303,7 +316,60 @@ class Rpg {
         this.battle(this.state.settings.autoBoss && this.bossReady() && fresh && retry)
       }
     }
+    this.checkAchievements()
     return this.events
+  }
+
+  // ---------------------------------------------------------------- 成就
+
+  /** 成就要看的數字（D.ACHIEVEMENTS 的 stat）。 */
+  achievementStats() {
+    const s = this.state
+    const ms = D.MASCOT_ORDER.map((id) => s.mascots[id])
+    const sum = (f) => ms.reduce((n, m) => n + f(m), 0)
+    const max = (f) => ms.reduce((n, m) => Math.max(n, f(m)), 0)
+    const has = (tr) => s.collection[tr.id] > 0
+    const book = (r) => D.MAPS[r].reduce((n, L) => n + L.treasures.filter(has).length, 0)
+    // 穿著的、背包裡的裝備：舊存檔沒有計數，用現在有的補
+    const items = [...s.bag, ...s.pending, ...ms.flatMap((m) => Object.values(m.equip).filter(Boolean))]
+    const c = s.counters
+    c.legendGear = Math.max(c.legendGear, items.filter((it) => it.rarity === 3).length)
+    c.maxPlus = Math.max(c.maxPlus, ...items.map((it) => it.plus || 0))
+    return {
+      kills: sum((m) => m.kills),
+      bossKills: sum((m) => m.bossKills),
+      cycle: max((m) => m.prog.maxCycle),
+      expeds: c.expeds,
+      treasures: Object.keys(s.collection).filter((id) => D.TREASURES[id] && s.collection[id] > 0).length,
+      bookSky: book('sky'),
+      bookLand: book('land'),
+      bookWater: book('water'),
+      hard: D.REGION_ORDER.reduce((n, r) => n + D.MAPS[r].filter((L) => L.hard && has(L.hard)).length, 0),
+      level: max((m) => (m.rebirths > 0 ? D.LEVEL_CAP : m.level)),
+      team20: ms.filter((m) => m.level >= 20 || m.rebirths > 0).length,
+      rebirthTotal: sum((m) => m.rebirths),
+      rebirthMax: max((m) => m.rebirths),
+      legendGear: c.legendGear,
+      maxPlus: c.maxPlus,
+      pointsEarned: c.pointsEarned,
+      hours: Math.floor(s.minutes / 60),
+    }
+  }
+
+  /** 看有沒有新達成的成就：記下來、送點數、記紀錄、冒提示。回傳這次新達成的事件。 */
+  checkAchievements() {
+    const st = this.achievementStats()
+    const got = []
+    for (const a of D.ACHIEVEMENTS) {
+      if (this.state.achievements[a.id] || !(st[a.stat] >= a.goal)) continue
+      this.state.achievements[a.id] = this.now()
+      this.state.points += a.points
+      this.log('achieve', `達成成就「${a.title}」（${a.desc}）！得到稱號和收藏點數 ${a.points} 點`, { rarity: 3 })
+      const ev = { type: 'achieve', id: a.id, text: `成就「${a.title}」` }
+      this.emit(ev)
+      got.push(ev)
+    }
+    return got
   }
 
   emit(ev) {
@@ -392,9 +458,6 @@ class Rpg {
       }
       if (acc) acc.treasures.push({ id: tr.id, rarity, first })
       else this.emit({ type: 'loot', what: 'treasure', rarity, first, id: tr.id, text: `收藏品「${tr.name}」` })
-      if (first && this.completedLayers(region) === D.MAPS[region].length) {
-        this.log('treasure', `集滿${reg.name}的圖鑑，得到稱號「${reg.title}」！`, { rarity: 3 })
-      }
     }
   }
 
@@ -504,6 +567,7 @@ class Rpg {
     const e = m.exped
     if (!e) return
     m.exped = null
+    this.state.counters.expeds++
     const L = D.MAPS[this.region(id)][e.layer]
     const name = D.MASCOTS[id].name
     const elapsedMin = (e.total - e.left) / 60
@@ -560,6 +624,7 @@ class Rpg {
       if (D.TREASURES[id] && Number.isFinite(n) && n > 1) this.state.collection[id] = 1
     }
     this.state.points += p.points
+    this.state.counters.pointsEarned += p.points
     this.log('trade', `多的收藏品 ${p.count} 個換成 ${p.points} 點`)
     return { ok: true, ...p }
   }
@@ -610,6 +675,7 @@ class Rpg {
       time: this.now(),
     })
     this.state.bag.push(item)
+    if (rarity === 3) this.state.counters.legendGear++
     if (this.state.settings.keepSorted) this.sortBag()
     this.log('gear', `用 ${SHOP_GEAR[rarity]} 點換到 ${item.name}（${D.RARITIES[rarity].name}）`, { rarity, item: item.id })
     this.emit({ type: 'loot', what: 'gear', rarity, text: item.name })
@@ -747,6 +813,7 @@ class Rpg {
       time: this.now(),
     })
     this.receive(item)
+    if (item.rarity === 3) this.state.counters.legendGear++
     this.emit({ type: 'loot', what: 'gear', rarity, text: item.name })
     return item
   }
@@ -888,6 +955,7 @@ class Rpg {
     have[mats.common.id] -= cost.common
     have[mats.rare.id] -= cost.rare
     item.plus++
+    this.state.counters.maxPlus = Math.max(this.state.counters.maxPlus, item.plus)
     this.log('gear', `${item.name} 強化到 +${item.plus}`, { rarity: item.rarity, item: item.id })
     return { ok: true }
   }
@@ -1039,6 +1107,8 @@ class Rpg {
       keepSorted: (v) => typeof v === 'boolean',
       fxMin: (v) => ['all', 'rare'].includes(v),
       autoExped: (v) => typeof v === 'boolean',
+      // 稱號：auto（集滿現在這張地圖就戴那張地圖的收藏家）、none（不戴）、或達成的成就 id
+      title: (v) => v === 'auto' || v === 'none' || (D.ACHIEVEMENTS.some((a) => a.id === v) && !!this.state.achievements[v]),
     }
     if (!rules[key] || !rules[key](value)) return { ok: false }
     this.state.settings[key] = value
@@ -1104,6 +1174,8 @@ class Rpg {
       },
       frontier: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.regionFrontier(r)])),
       explore: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.exploreProgress(r)])),
+      achievements: s.achievements,
+      achStats: this.achievementStats(),
       newTreasures: s.newTreasures,
       resonance: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.resonance(r)])),
       completed: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.completedLayers(r)])),
@@ -1133,6 +1205,10 @@ function fmtDuration(min) {
   const h = Math.floor(min / 60)
   const mm = Math.floor(min % 60)
   return h ? `${h} 小時${mm ? ` ${mm} 分` : ''}` : `${mm} 分`
+}
+
+function freshCounters() {
+  return { expeds: 0, legendGear: 0, maxPlus: 0, pointsEarned: 0 }
 }
 
 function freshExplore() {
