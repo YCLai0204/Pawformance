@@ -20,6 +20,12 @@ const EXPED_HOURS = [1, 4, 8]            // 探險可以選多久
 const EXPED_BONUS = { 1: 1, 4: 1.1, 8: 1.2 } // 去得越久帶回越多（提早叫回來沒有這個加成）
 const EXPED_DIG_MIN = 10                 // 探險時大約每 10 分鐘挖到一次（挖掘速度越高越快）
 const EXPED_EXP = 0.25                   // 探險的經驗是前線的幾倍（不乘狀態倍率）
+// 兌換：多的收藏品（每種留 1 個給圖鑑）先換成點數，再用點數換材料、裝備、經驗
+const TRADE_POINTS = [1, 2, 5, 15]       // 多的收藏品一個換幾點（照稀有度；困難限定的算傳說）
+// 價錢照 rpg-sim 算：七隻一直探險，一天大約多出 90 個收藏品、185 點；全部拿去換也不會比自己挖、自己打快太多
+const SHOP_MATS = { common: { qty: 10, cost: 3 }, rare: { qty: 1, cost: 10 } } // 一份材料幾個、要幾點
+const SHOP_GEAR = [0, 20, 60, 250]       // 換一件裝備要幾點（稀有、史詩、傳說；普通的不能換）
+const SHOP_EXP = { cost: 20, part: 0.05 } // 20 點換「升下一級所需經驗」的 5%
 const ENCOUNTER_SEC = [180, 300]         // 每 3～5 分鐘遇到一隻敵人
 const WINS_FOR_BOSS = 30                 // 同一層打贏幾場頭目才出現
 const REST_SEC = 600                     // 打輸頭目要休息多久
@@ -86,6 +92,7 @@ function freshState() {
     minutes: 0,
     bagAlert: false,
     newTreasures: [], // 挖到、還沒在圖鑑看過的收藏品
+    points: 0,        // 收藏點數（多的收藏品換來的）
   }
 }
 
@@ -130,6 +137,7 @@ class Rpg {
     s.collection = raw.collection && typeof raw.collection === 'object' ? { ...raw.collection } : {}
     s.log = Array.isArray(raw.log) ? raw.log.slice(-LOG_MAX) : []
     s.newTreasures = Array.isArray(raw.newTreasures) ? raw.newTreasures.filter((id) => D.TREASURES[id]) : []
+    s.points = Number.isInteger(raw.points) && raw.points > 0 ? raw.points : 0
     s.version = SAVE_VERSION
     this.state = s
   }
@@ -478,6 +486,100 @@ class Rpg {
     if (!early && id !== this.active && this.state.settings.autoExped) {
       this.startExpedition(id, e.hours, e.follow ? null : e.cycle, e.follow ? null : e.layer)
     }
+  }
+
+  // ---------------------------------------------------------------- 兌換
+
+  /** 多的收藏品（每種留 1 個，圖鑑才不會變暗）有幾個、可以換幾點。 */
+  tradeInPreview() {
+    let count = 0
+    let points = 0
+    for (const [id, n] of Object.entries(this.state.collection)) {
+      const tr = D.TREASURES[id]
+      if (!tr || !Number.isFinite(n) || !(n > 1)) continue
+      const extra = Math.floor(n) - 1
+      count += extra
+      points += extra * TRADE_POINTS[tr.rarity]
+    }
+    return { count, points }
+  }
+
+  /** 多的收藏品全部換成點數。 */
+  tradeIn() {
+    const p = this.tradeInPreview()
+    if (!p.count) return { ok: false, reason: '沒有多的收藏品可以換' }
+    for (const [id, n] of Object.entries(this.state.collection)) {
+      if (D.TREASURES[id] && Number.isFinite(n) && n > 1) this.state.collection[id] = 1
+    }
+    this.state.points += p.points
+    this.log('trade', `多的收藏品 ${p.count} 個換成 ${p.points} 點`)
+    return { ok: true, ...p }
+  }
+
+  /** 花點數；不夠就回傳失敗的原因。 */
+  spendPoints(cost) {
+    if (this.state.points < cost) return `點數不夠（要 ${cost} 點）`
+    this.state.points -= cost
+    return null
+  }
+
+  /** 換材料：region 哪張地圖的、kind 'common' | 'rare'，times 換幾份（1 或 10）。 */
+  buyMaterial(region, kind, times = 1) {
+    if (!D.REGION_ORDER.includes(region) || !SHOP_MATS[kind] || ![1, 10].includes(times)) return { ok: false }
+    const def = SHOP_MATS[kind]
+    const err = this.spendPoints(def.cost * times)
+    if (err) return { ok: false, reason: err }
+    const mat = D.REGIONS[region].materials[kind]
+    this.state.materials[mat.id] += def.qty * times
+    this.log('trade', `用 ${def.cost * times} 點換到 ${mat.name} ×${def.qty * times}`)
+    return { ok: true }
+  }
+
+  /** 換裝備會是哪一層、多強：那隻吉祥物的地圖最遠那一層，跟那一層最強的小怪掉的一樣。 */
+  shopGearLevel(owner) {
+    const f = this.regionFrontier(D.MASCOTS[owner].region)
+    return { ...f, power: F.displayLevel(D.LAYER_LEVELS[f.layer][1], f.cycle) }
+  }
+
+  /** 換一件裝備：owner 給誰（飾品就是那隻的地圖的飾品）、slot 'weapon' | 'armor' | 'acc'、rarity 1～3。直接放進背包，不會被自動分解。 */
+  buyGear(owner, slot, rarity) {
+    this.events = []
+    if (!D.MASCOT_ORDER.includes(owner) || !['weapon', 'armor', 'acc'].includes(slot) || ![1, 2, 3].includes(rarity)) return { ok: false }
+    if (this.state.bag.length >= D.BAG_SIZE) return { ok: false, reason: '背包滿了，先清一清再換' }
+    const err = this.spendPoints(SHOP_GEAR[rarity])
+    if (err) return { ok: false, reason: err }
+    const g = this.shopGearLevel(owner)
+    const item = F.makeItem({
+      id: this.state.nextId++,
+      kind: slot,
+      owner: slot === 'acc' ? null : owner,
+      region: D.MASCOTS[owner].region,
+      layer: g.layer,
+      cycle: g.cycle,
+      power: g.power,
+      rarity,
+      random: this.random,
+      time: this.now(),
+    })
+    this.state.bag.push(item)
+    if (this.state.settings.keepSorted) this.sortBag()
+    this.log('gear', `用 ${SHOP_GEAR[rarity]} 點換到 ${item.name}（${D.RARITIES[rarity].name}）`, { rarity, item: item.id })
+    this.emit({ type: 'loot', what: 'gear', rarity, text: item.name })
+    return { ok: true, item: item.id, events: this.events }
+  }
+
+  /** 換經驗：給 id 這隻「升下一級所需經驗」的一部分（SHOP_EXP.part）。 */
+  buyExp(id) {
+    this.events = []
+    if (!D.MASCOT_ORDER.includes(id)) return { ok: false }
+    const m = this.state.mascots[id]
+    if (m.level >= D.LEVEL_CAP) return { ok: false, reason: '已經到等級上限了' }
+    const err = this.spendPoints(SHOP_EXP.cost)
+    if (err) return { ok: false, reason: err }
+    const amount = Math.max(1, Math.round(F.expNeed(m.level) * SHOP_EXP.part))
+    this.log('trade', `用 ${SHOP_EXP.cost} 點換 ${D.MASCOTS[id].name}經驗 +${amount.toLocaleString()}`)
+    this.gainExp(amount, id)
+    return { ok: true, events: this.events }
   }
 
   // ---------------------------------------------------------------- 戰鬥
@@ -943,6 +1045,15 @@ class Rpg {
       minutes: s.minutes,
       nextEncounter: m.restT > 0 ? null : Math.max(0, Math.round(m.encT || 0)),
       expedHours: EXPED_HOURS,
+      points: s.points,
+      tradeIn: this.tradeInPreview(),
+      shop: {
+        tradePoints: TRADE_POINTS,
+        mats: SHOP_MATS,
+        gear: SHOP_GEAR,
+        exp: SHOP_EXP,
+        gearLevel: Object.fromEntries(D.MASCOT_ORDER.map((id) => [id, this.shopGearLevel(id)])),
+      },
       frontier: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.regionFrontier(r)])),
       newTreasures: s.newTreasures,
       resonance: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.resonance(r)])),

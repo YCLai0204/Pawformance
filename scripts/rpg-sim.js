@@ -2,7 +2,7 @@
 // 冒險模式的節奏模擬：每天開 8 小時（掛著 30%、用電腦 40%、打字 20%、玩遊戲 10%），
 // 自動穿最好的裝備、有材料就強化、頭目出現就挑戰，其他七隻一直派去探險 8 小時（回來自動再出發），
 // 看幾天升到幾級、打到哪一層、勝率多少、材料和收藏品夠不夠。
-// 用法：node scripts/rpg-sim.js [吉祥物] [天數] [亂數種子] [noexped：不派探險]
+// 用法：node scripts/rpg-sim.js [吉祥物] [天數] [亂數種子] [noexped：不派探險 | trade：每天把收藏點數全部換稀有材料]
 // 改了 src/main/rpg/formulas.js 的數字之後跑一下，看節奏有沒有跑掉（目標：第一輪最深層的頭目大約一個月打倒）
 const path = require('path')
 const { Rpg } = require(path.join(__dirname, '..', 'src', 'main', 'rpg', 'engine'))
@@ -21,6 +21,7 @@ const rpg = new Rpg({ random, now: () => clock })
 rpg.setActive(id)
 rpg.setSetting('autoBoss', true)
 const exped = process.argv[5] !== 'noexped'
+const trade = process.argv.slice(5).includes('trade')
 if (exped) rpg.dispatchAll(8)
 
 const acts = [['idle', 0.3], ['active', 0.4], ['typing', 0.2], ['game', 0.1]]
@@ -77,17 +78,23 @@ for (let d = 1; d <= days; d++) {
     }
     if (t % 1800 === 0) gearUp()
   }
+  // trade：每天把多的收藏品換成點數，全部換這張地圖的稀有材料（看兌換會不會讓節奏快太多）
+  if (trade) {
+    rpg.tradeIn()
+    while (rpg.buyMaterial(rpg.region(), 'rare', 1).ok) stat.bought = (stat.bought || 0) + 1
+  }
   const m = rpg.mascot()
   const key = `${D.cycleName(m.prog.maxCycle)} 第${m.prog.maxLayer + 1}層`
   if (!firsts[key]) firsts[key] = d
   const st = rpg.stats()
   if (d % 5 === 0 || d <= 3) {
     console.log(`第 ${String(d).padStart(3)} 天 Lv.${m.level} ${key} 勝${stat.win} 負${stat.lose} 平${stat.draw} 頭目 ${stat.bossWin}/${stat.bossWin + stat.bossLose} ` +
-      `攻${st.atk.toFixed(0)} 防${st.def.toFixed(0)} 體${st.maxHp.toFixed(0)} 速${st.spd.toFixed(0)} 收藏${Object.keys(rpg.state.collection).length} 背包${rpg.state.bag.length} 探險回來${stat.exped || 0}趟`)
+      `攻${st.atk.toFixed(0)} 防${st.def.toFixed(0)} 體${st.maxHp.toFixed(0)} 速${st.spd.toFixed(0)} 收藏${Object.keys(rpg.state.collection).length} 背包${rpg.state.bag.length} 探險回來${stat.exped || 0}趟 ` +
+      `多的收藏品${rpg.tradeInPreview().count}個=${rpg.tradeInPreview().points}點`)
   }
 }
 console.log('第一次到：', firsts)
-console.log('材料', rpg.state.materials)
+console.log('材料', rpg.state.materials, trade ? `（兌換了稀有材料 ${stat.bought || 0} 個）` : '')
 const region = rpg.region()
 const have = (tr) => rpg.state.collection[tr.id] > 0
 console.log('收藏品', D.REGION_ORDER.map((r) => `${D.REGIONS[r].name} ${D.MAPS[r].reduce((n, L) => n + L.treasures.filter(have).length, 0)}/20`).join('、'), `（${D.REGIONS[region].name}是這隻的地圖）`)

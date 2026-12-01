@@ -342,6 +342,11 @@ main {
   font-weight: 600;
 }
 
+.note.bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 /* ---------------------------------------------------------------- 裝備 */
 
 .slots {
@@ -1091,4 +1096,37 @@ button.chip.warn {
 
 .hero-info {
   min-width: 0;
+}
+
+/* ---------------------------------------------------------------- 兌換 */
+
+.tr-points {
+  color: var(--accent);
+  font-size: 18px;
+}
+
+.tr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.tr-row .mat {
+  flex: 1;
+  min-width: 0;
+}
+
+.tr-cost {
+  font-weight: 700;
+  min-width: 40px;
+  text-align: right;
+}
+
+.tr-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }

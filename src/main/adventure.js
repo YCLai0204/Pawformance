@@ -29,7 +29,8 @@ const ACTIVE_IDLE_SEC = 300    // 多久沒碰鍵盤滑鼠算「掛著」（跟�
 
 // 冒險視窗可以叫的動作（其他的一律不理）
 const ACTIONS = ['equip', 'unequip', 'autoEquip', 'enhance', 'lock', 'salvage', 'salvageCandidates', 'takePending', 'sortBag', 'markSeen',
-  'selectLayer', 'challengeBoss', 'rebirth', 'setTalent', 'setSetting', 'startExpedition', 'recallExpedition', 'dispatchAll']
+  'selectLayer', 'challengeBoss', 'rebirth', 'setTalent', 'setSetting', 'startExpedition', 'recallExpedition', 'dispatchAll',
+  'tradeIn', 'buyMaterial', 'buyGear', 'buyExp']
 
 function createAdventure(hooks) {
   const rpg = new Rpg()

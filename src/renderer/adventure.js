@@ -19,6 +19,10 @@ const ui = {
   modal: null,               // 開著的小視窗：{ kind, id, ... }
   cleanup: { maxRarity: 0, weaker: false, otherRegion: false },
   exped: {},                 // 探險分頁每隻選的：{ dest: 'follow' | '輪次-層', hours }
+  tradeRegion: null,         // 兌換：換哪張地圖的材料（沒選就是現在這隻的地圖）
+  tradeWho: null,            // 兌換：裝備給誰（沒選就是桌面上這隻）
+  tradeSlot: 'weapon',       // 兌換：裝備換哪一格 'weapon' | 'armor' | 'acc'
+  tradeExpWho: null,         // 兌換：經驗給誰
 }
 
 const $ = (sel) => document.querySelector(sel)
@@ -1576,14 +1580,94 @@ function renderBook() {
         <div class="seg">${D.REGION_ORDER.map((r) => `<button type="button" data-action="bookRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
         <span class="note">這張地圖 <b>${got}</b> / 20・困難限定 <b>${gotHard}</b> / ${map.length}・全部 <b>${all}</b> / ${total}</span>
       </div>
-      ${got === 20 ? `<p class="note good">🏅 集滿了！得到稱號「${esc(reg.title)}」</p>` : `<p class="note">${esc(reg.name)}的收藏品要派${esc(reg.mascots.map(mname).join('、'))}去探險才挖得到。集滿一層，這張地圖的吉祥物幸運 +2%；集滿整張地圖有稱號。最右邊一排是困難以上的輪次才挖得到的（不算在集滿裡）。</p>`}
+      ${got === 20 ? `<p class="note good">🏅 集滿了！得到稱號「${esc(reg.title)}」</p>` : `<p class="note">${esc(reg.name)}的收藏品要派${esc(reg.mascots.map(mname).join('、'))}去探險才挖得到。集滿一層，這張地圖的吉祥物幸運 +2%；集滿整張地圖有稱號。最右邊一排是困難以上的輪次才挖得到的（不算在集滿裡）。同一種多的可以到「兌換」換成點數。</p>`}
     </section>
     <section class="card">${rows}</section>`)
 }
 
+// ---------------------------------------------------------------- 兌換
+
+/** 兌換分頁：多的收藏品換成點數，點數換材料、裝備、經驗。下拉選單開著的時候先不重畫（不然選單會被收起來）。 */
+function renderTrade() {
+  const panel = $('#panel-trade')
+  if (panel.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return
+  const sh = S.shop
+  const pts = S.points
+  const ti = S.tradeIn
+  const can = (cost) => (S.enabled && pts >= cost ? '' : 'disabled')
+  const who = (action, cur) => `<select class="small" data-action="${action}" aria-label="給誰">${D.MASCOT_ORDER.map((id) => `<option value="${id}" ${cur === id ? 'selected' : ''}>${esc(mname(id))}${id === S.active ? '（桌面上）' : ''}</option>`).join('')}</select>`
+
+  // 材料：選一張地圖，普通材料和稀有材料各一列
+  const region = ui.tradeRegion || S.region
+  const matRow = (kind) => {
+    const mt = D.REGIONS[region].materials[kind]
+    const def = sh.mats[kind]
+    return `<div class="tr-row">
+      <span class="mat">${img(matIcon(mt.id, 26), 26)}${esc(mt.name)} ×${def.qty}<small class="note">（有 ${(S.materials[mt.id] || 0).toLocaleString()}）</small></span>
+      <span class="tr-cost">${def.cost} 點</span>
+      <span class="buttons">
+        <button type="button" class="btn small" data-action="buy-mat" data-kind="${kind}" data-times="1" ${can(def.cost)}>換 1 份</button>
+        <button type="button" class="btn small" data-action="buy-mat" data-kind="${kind}" data-times="10" ${can(def.cost * 10)}>換 10 份</button>
+      </span>
+    </div>`
+  }
+
+  // 裝備：給誰、哪一格，會是那隻的地圖最遠那一層的裝備
+  const owner = D.MASCOTS[ui.tradeWho] ? ui.tradeWho : S.active
+  const slot = ui.tradeSlot || 'weapon'
+  const g = sh.gearLevel[owner]
+  const oreg = D.REGIONS[D.MASCOTS[owner].region]
+  const gearName = slot === 'acc' ? oreg.accNames[g.layer] : D.MASCOTS[owner][slot].names[g.layer]
+  const bagFull = S.bag.length >= D.BAG_SIZE
+  const gearBtns = [1, 2, 3].map((r) => `<button type="button" class="btn small r${r} rbtn" data-action="buy-gear" data-rarity="${r}" ${bagFull ? 'disabled' : can(sh.gear[r])}>${rname(r)} ${sh.gear[r]} 點</button>`).join('')
+
+  // 經驗：升下一級所需的一部分
+  const ex = D.MASCOTS[ui.tradeExpWho] ? ui.tradeExpWho : S.active
+  const em = S.mascots[ex]
+  const capped = !em.need
+  const gain = Math.max(1, Math.round(em.need * sh.exp.part))
+
+  setHTML(panel, `
+    <section class="card">
+      <h2><span class="h-icon" aria-hidden="true">🔁</span>收藏點數 <b class="tr-points">${pts.toLocaleString()}</b> 點</h2>
+      <div class="tr-row">
+        <span>多的收藏品 <b>${ti.count.toLocaleString()}</b> 個，可以換 <b>${ti.points.toLocaleString()}</b> 點</span>
+        <button type="button" class="btn small ${ti.count ? 'primary' : ''}" data-action="trade-in" ${ti.count && S.enabled ? '' : 'disabled'}>全部換成點數</button>
+      </div>
+      <p class="note">每種收藏品留 1 個在圖鑑，多的才會換。一個換幾點：${D.RARITIES.map((r) => `<span class="r${r.id} rtext">${esc(r.name)} ${sh.tradePoints[r.id]}</span>`).join('、')}（困難限定的算傳說）。</p>
+    </section>
+    <section class="card">
+      <div class="card-head">
+        <h2><span class="h-icon" aria-hidden="true">🧱</span>換材料</h2>
+        <div class="seg">${D.REGION_ORDER.map((r) => `<button type="button" data-action="tradeRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
+      </div>
+      ${matRow('common')}
+      ${matRow('rare')}
+      <p class="note">別張地圖的稀有材料平常拿不太到，可以在這裡換。</p>
+    </section>
+    <section class="card">
+      <h2><span class="h-icon" aria-hidden="true">🎁</span>換裝備</h2>
+      <div class="tr-form">
+        ${who('tradeWho', owner)}
+        <div class="seg">${[['weapon', '武器'], ['armor', '護身'], ['acc', '飾品']].map(([v, n]) => `<button type="button" data-action="tradeSlot" data-value="${v}" class="${slot === v ? 'on' : ''}">${n}</button>`).join('')}</div>
+      </div>
+      <p class="note">會拿到「${esc(gearName)}」：${slot === 'acc' ? `通用・${esc(oreg.series)}` : `${esc(mname(owner))}專屬`}，${esc(D.cycleName(g.cycle))}・第 ${g.layer + 1} 層的強度（Lv.${g.power}，${esc(oreg.name)}夥伴打到過最遠的那一層），副詞條隨機。</p>
+      <div class="buttons">${gearBtns}</div>
+      ${bagFull ? '<p class="note bad">背包滿了，先清一清再換。</p>' : ''}
+    </section>
+    <section class="card">
+      <h2><span class="h-icon" aria-hidden="true">⬆️</span>換經驗</h2>
+      <div class="tr-form">
+        ${who('tradeExpWho', ex)}
+        <span class="note">Lv.${em.level}${capped ? '（到上限了）' : `，${sh.exp.cost} 點換經驗 +${gain.toLocaleString()}（升下一級要的 ${Math.round(sh.exp.part * 100)}%）`}</span>
+      </div>
+      <div class="buttons"><button type="button" class="btn small" data-action="buy-exp" ${capped ? 'disabled' : can(sh.exp.cost)}>換經驗</button></div>
+    </section>`)
+}
+
 // ---------------------------------------------------------------- 紀錄
 
-const LOG_ICON = { level: '⬆️', dig: '⛏️', exped: '🧭', treasure: '💎', battle: '⚔️', boss: '👑', gear: '🎁', salvage: '🧹', rebirth: '🌟', rest: '💤' }
+const LOG_ICON = { level: '⬆️', dig: '⛏️', exped: '🧭', trade: '🔁', treasure: '💎', battle: '⚔️', boss: '👑', gear: '🎁', salvage: '🧹', rebirth: '🌟', rest: '💤' }
 
 function renderLog() {
   const rows = S.log.slice().reverse().map((e) => {
@@ -1904,6 +1988,35 @@ document.addEventListener('click', async (e) => {
       if (n) toast(`${n} 隻夥伴出發去探險了`)
       break
     }
+    case 'trade-in': {
+      const res = await act('tradeIn')
+      if (res && res.ok) toast(`${res.count} 個收藏品換成 ${res.points} 點`)
+      break
+    }
+    case 'tradeRegion': ui.tradeRegion = el.dataset.value; renderTrade(); break
+    case 'tradeSlot': ui.tradeSlot = el.dataset.value; renderTrade(); break
+    case 'buy-mat': {
+      const region = ui.tradeRegion || S.region
+      const res = await act('buyMaterial', region, el.dataset.kind, Number(el.dataset.times))
+      if (res && res.ok) {
+        const mt = D.REGIONS[region].materials[el.dataset.kind]
+        toast(`換到 ${mt.name} ×${S.shop.mats[el.dataset.kind].qty * Number(el.dataset.times)}`)
+      }
+      break
+    }
+    case 'buy-gear': {
+      const owner = D.MASCOTS[ui.tradeWho] ? ui.tradeWho : S.active
+      const res = await act('buyGear', owner, ui.tradeSlot || 'weapon', Number(el.dataset.rarity))
+      const f = res && res.ok && findItem(res.item)
+      if (f) openModal({ kind: 'item', id: f.it.id })
+      break
+    }
+    case 'buy-exp': {
+      const id = D.MASCOTS[ui.tradeExpWho] ? ui.tradeExpWho : S.active
+      const res = await act('buyExp', id)
+      if (res && res.ok) toast(`${mname(id)}經驗增加了`)
+      break
+    }
     case 'dev': {
       const cmd = el.dataset.cmd
       if (cmd === 'reset' && !confirm('開發版的冒險存檔要從頭開始嗎？（正式版的存檔不受影響）')) break
@@ -1922,6 +2035,7 @@ document.addEventListener('change', async (e) => {
   else if (a === 'keepSorted') await act('setSetting', 'keepSorted', el.checked)
   else if (a === 'autoExped') await act('setSetting', 'autoExped', el.checked)
   else if (a === 'exped-dest') { expedChoice(el.dataset.mascot).dest = el.value; el.blur(); renderExped() }
+  else if (a === 'tradeWho' || a === 'tradeExpWho') { ui[a] = el.value; el.blur(); renderTrade() }
   else if (a === 'autoSalvage') await act('setSetting', 'autoSalvage', el.value)
   else if (a === 'sort') await act('sortBag', el.value)
   else if (a === 'bagWho') { ui.bagWho = el.value; renderBag() }
@@ -1964,6 +2078,7 @@ function renderTab() {
   else if (tab === 'exped') renderExped()
   else if (tab === 'bag') renderBag()
   else if (tab === 'book') renderBook()
+  else if (tab === 'trade') renderTrade()
   else if (tab === 'log') renderLog()
   else if (tab === 'dev') renderDev()
 }

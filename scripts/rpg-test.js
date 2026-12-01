@@ -177,4 +177,62 @@ y.load({ mascots: { crab: { exped: { hours: 1, cycle: 0, layer: 0, total: 3600, 
 y.active = 'crab'
 assert(y.tick(5, 'idle').some((e) => e.type === 'exped'))
 assert.strictEqual(y.state.mascots.crab.exped, null)
+
+// 兌換：多的收藏品換點數（每種留 1 個），點數換材料、裝備、經驗
+const z = new Rpg({ random, now: () => 1 })
+z.setActive('crab')
+assert.strictEqual(z.tradeIn().ok, false, '沒有多的不能換')
+const [t0, t1, t2, t3] = D.MAPS.land[0].treasures
+const hardT = D.MAPS.land[0].hard
+Object.assign(z.state.collection, { [t0.id]: 5, [t1.id]: 1, [t2.id]: 3, [t3.id]: 2, [hardT.id]: 2 })
+const pv = z.tradeInPreview()
+assert.strictEqual(pv.count, 4 + 2 + 1 + 1)
+assert.strictEqual(pv.points, 4 * 1 + 2 * 5 + 1 * 15 + 1 * 15, '照稀有度算點數，困難限定算傳說')
+const done = z.completedLayers('land')
+assert.strictEqual(z.tradeIn().points, pv.points)
+assert.strictEqual(z.state.points, pv.points)
+assert(Object.values(z.state.collection).every((n) => n === 1), '每種留 1 個')
+assert.strictEqual(z.completedLayers('land'), done, '換掉多的不影響圖鑑')
+assert.strictEqual(z.tradeInPreview().count, 0)
+// 材料
+const p0 = z.state.points
+assert.strictEqual(z.buyMaterial('sky', 'rare', 1).ok, true)
+assert.strictEqual(z.state.materials.windgem, 1, '別張地圖的稀有材料也換得到')
+assert.strictEqual(z.state.points, p0 - 10)
+assert.strictEqual(z.buyMaterial('sky', 'rare', 10).ok, false, '點數不夠')
+assert.strictEqual(z.state.points, p0 - 10, '失敗不扣點')
+assert.strictEqual(z.buyMaterial('moon', 'rare', 1).ok, false)
+assert.strictEqual(z.buyMaterial('sky', 'rare', 3).ok, false, '只能換 1 份或 10 份')
+// 裝備：那隻的地圖最遠那一層，直接放進背包，不會被自動分解
+z.state.points = 1000
+z.setSetting('autoSalvage', 'rare')
+z.state.mascots.bear.prog.maxLayer = 3
+const g = z.buyGear('pangolin', 'armor', 1)
+assert.strictEqual(g.ok, true)
+const bought = z.state.bag.find((it) => it.id === g.item)
+assert(bought, '換到的放進背包，不被自動分解')
+assert.strictEqual(bought.owner, 'pangolin')
+assert.strictEqual(bought.layer, 3, '同地圖夥伴到過最遠的那一層')
+assert.strictEqual(bought.rarity, 1)
+assert.strictEqual(z.state.points, 1000 - 20)
+const acc = z.buyGear('dolphin', 'acc', 3)
+assert.strictEqual(z.state.bag.find((it) => it.id === acc.item).region, 'water')
+assert.strictEqual(z.buyGear('crab', 'weapon', 0).ok, false, '普通的不能換')
+assert.strictEqual(z.buyGear('__proto__', 'weapon', 1).ok, false)
+z.state.bag.length = D.BAG_SIZE
+const pFull = z.state.points
+assert.strictEqual(z.buyGear('crab', 'weapon', 1).ok, false, '背包滿了不能換')
+assert.strictEqual(z.state.points, pFull)
+// 經驗
+const bExp = z.state.mascots.bird.exp
+assert.strictEqual(z.buyExp('bird').ok, true)
+assert(z.state.mascots.bird.exp > bExp || z.state.mascots.bird.level > 1, '換到經驗')
+z.state.mascots.bird.level = D.LEVEL_CAP
+assert.strictEqual(z.buyExp('bird').ok, false, '到上限不能換')
+// 存檔
+const z2 = new Rpg({ random, now: () => 1 })
+z2.load(JSON.parse(JSON.stringify(z.toJSON())))
+assert.strictEqual(z2.state.points, z.state.points)
+z2.load({ points: -5 })
+assert.strictEqual(z2.state.points, 0, '壞掉的點數歸零')
 console.log('全部通過')
