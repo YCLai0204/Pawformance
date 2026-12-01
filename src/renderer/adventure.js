@@ -531,6 +531,18 @@ function expedCard(id) {
   </section>`
 }
 
+/** 一張地圖的探路進度：在最遠那一層挖滿幾次可以探到下一層；這一輪探到底了就要靠前線打頭目進下一輪。 */
+function exploreLine(region) {
+  const x = S.explore[region]
+  const reg = D.REGIONS[region]
+  const L = D.MAPS[region][x.layer]
+  const where = `${esc(D.cycleName(x.cycle))}・第 ${x.layer + 1} 層「${esc(L.name)}」`
+  const rest = x.need === null
+    ? '<span class="note ex-full">這一輪探到底了，要進下一輪得靠前線打頭目</span>'
+    : `<span class="bar" title="在這一層再挖 ${(x.need - x.digs).toLocaleString()} 次就能探到第 ${x.layer + 2} 層"><span data-w="${((x.digs / x.need) * 100).toFixed(1)}"></span></span><span class="bar-num">${x.digs.toLocaleString()} / ${x.need.toLocaleString()} 次</span>`
+  return `<b>${esc(reg.name)}</b><span class="ex-where-s">${where}</span>${rest}`
+}
+
 /**
  * 探險分頁。倒數每秒都會變，所以上面的說明和每張卡片各自更新，
  * 不整頁重畫；目的地的下拉選單開著（有焦點）時那張卡片先不動，不然選單會被收起來。
@@ -549,6 +561,8 @@ function renderExped() {
         <button type="button" class="btn small ${idle ? 'primary' : ''}" data-action="exped-all" ${idle && S.enabled ? '' : 'disabled'}>閒著的全部出發${idle ? `（${idle} 隻）` : ''}</button>
       </div>
       <p class="note">挖寶只在探險裡：桌面上那隻在前線打怪，其他夥伴可以派去這張地圖有夥伴到過的任何一層。時間到帶回強化材料、收藏品和一點經驗（前線的 1/4）；挖掘速度越高挖越多，幸運越高越容易挖到收藏品。只算程式開著的時間。</p>
+      <h3 class="ex-sub">🗺️ 探路進度 <span class="note">在最遠那一層探險挖滿次數，這張地圖的夥伴就能再往下一層（只能探到這一輪的第 5 層）</span></h3>
+      <div class="ex-explore">${D.REGION_ORDER.map(exploreLine).join('')}</div>
       <label class="check">
         <input type="checkbox" data-action="autoExped" ${S.settings.autoExped ? 'checked' : ''} />
         <span><strong>回來後自動再出發</strong><small>同樣的時間；選「跟著前線」的會去現在最遠的那一層</small></span>

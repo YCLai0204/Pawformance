@@ -1130,3 +1130,27 @@ button.chip.warn {
   align-items: center;
   gap: 8px;
 }
+
+/* 探險分頁上面的探路進度：地圖、最遠哪一層、進度條、次數 */
+.ex-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.ex-explore {
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) 1fr auto;
+  gap: 4px 10px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.ex-where-s {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ex-explore .ex-full {
+  grid-column: span 2;
+}

@@ -90,7 +90,8 @@ for (let d = 1; d <= days; d++) {
   if (d % 5 === 0 || d <= 3) {
     console.log(`第 ${String(d).padStart(3)} 天 Lv.${m.level} ${key} 勝${stat.win} 負${stat.lose} 平${stat.draw} 頭目 ${stat.bossWin}/${stat.bossWin + stat.bossLose} ` +
       `攻${st.atk.toFixed(0)} 防${st.def.toFixed(0)} 體${st.maxHp.toFixed(0)} 速${st.spd.toFixed(0)} 收藏${Object.keys(rpg.state.collection).length} 背包${rpg.state.bag.length} 探險回來${stat.exped || 0}趟 ` +
-      `多的收藏品${rpg.tradeInPreview().count}個=${rpg.tradeInPreview().points}點`)
+      `多的收藏品${rpg.tradeInPreview().count}個=${rpg.tradeInPreview().points}點 ` +
+      `探險到 ${D.REGION_ORDER.map((r) => { const f = rpg.regionFrontier(r); return `${D.REGIONS[r].name}${f.cycle ? `${f.cycle + 1}輪` : ''}第${f.layer + 1}層` }).join('/')}`)
   }
 }
 console.log('第一次到：', firsts)

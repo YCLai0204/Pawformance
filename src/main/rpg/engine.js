@@ -20,6 +20,7 @@ const EXPED_HOURS = [1, 4, 8]            // 探險可以選多久
 const EXPED_BONUS = { 1: 1, 4: 1.1, 8: 1.2 } // 去得越久帶回越多（提早叫回來沒有這個加成）
 const EXPED_DIG_MIN = 10                 // 探險時大約每 10 分鐘挖到一次（挖掘速度越高越快）
 const EXPED_EXP = 0.25                   // 探險的經驗是前線的幾倍（不乘狀態倍率）
+const EXPLORE_DIGS = [300, 600, 900, 1200] // 探險在第 1～4 層（最遠那一層）挖滿幾次可以探到下一層（只能探到這一輪的最後一層）
 // 兌換：多的收藏品（每種留 1 個給圖鑑）先換成點數，再用點數換材料、裝備、經驗
 const TRADE_POINTS = [1, 2, 5, 15]       // 多的收藏品一個換幾點（照稀有度；困難限定的算傳說）
 // 價錢照 rpg-sim 算：七隻一直探險，一天大約多出 90 個收藏品、185 點；全部拿去換也不會比自己挖、自己打快太多
@@ -93,6 +94,7 @@ function freshState() {
     bagAlert: false,
     newTreasures: [], // 挖到、還沒在圖鑑看過的收藏品
     points: 0,        // 收藏點數（多的收藏品換來的）
+    explore: freshExplore(), // 每張地圖探險自己往下探到哪：{ cycle, layer, digs }
   }
 }
 
@@ -138,6 +140,13 @@ class Rpg {
     s.log = Array.isArray(raw.log) ? raw.log.slice(-LOG_MAX) : []
     s.newTreasures = Array.isArray(raw.newTreasures) ? raw.newTreasures.filter((id) => D.TREASURES[id]) : []
     s.points = Number.isInteger(raw.points) && raw.points > 0 ? raw.points : 0
+    s.explore = freshExplore()
+    for (const r of D.REGION_ORDER) {
+      const x = (raw.explore || {})[r]
+      if (x && [x.cycle, x.layer, x.digs].every(Number.isInteger) && x.cycle >= 0 && x.layer >= 0 && x.layer < D.MAPS[r].length && x.digs >= 0) {
+        s.explore[r] = { cycle: x.cycle, layer: x.layer, digs: x.digs }
+      }
+    }
     s.version = SAVE_VERSION
     this.state = s
   }
@@ -393,12 +402,45 @@ class Rpg {
 
   /** 這張地圖最遠到過哪一層：同地圖的吉祥物裡打得最遠的那一隻。探險可以去這裡以內的任何一層。 */
   regionFrontier(region) {
+    const best = this.battleFrontier(region)
+    // 探險自己往下探到的層：只在同一個輪次裡有用（前線進到下一輪之後，舊的探索進度就過時了）
+    const x = this.state.explore[region]
+    if (x.cycle === best.cycle && x.layer > best.layer) return { cycle: x.cycle, layer: x.layer }
+    return best
+  }
+
+  /** 同地圖的吉祥物在前線打得最遠的那一層。 */
+  battleFrontier(region) {
     let best = { cycle: 0, layer: 0 }
     for (const id of D.REGIONS[region].mascots) {
       const p = this.state.mascots[id].prog
       if (p.maxCycle > best.cycle || (p.maxCycle === best.cycle && p.maxLayer > best.layer)) best = { cycle: p.maxCycle, layer: p.maxLayer }
     }
     return best
+  }
+
+  /**
+   * 探險往下探的進度：在最遠那一層挖了幾次、挖到幾次可以探到下一層（need 是 null 表示這一輪已經探到底，要進下一輪得靠前線打頭目）。
+   */
+  exploreProgress(region) {
+    const f = this.regionFrontier(region)
+    const x = this.state.explore[region]
+    const digs = x.cycle === f.cycle && x.layer === f.layer ? x.digs : 0
+    const need = f.layer < D.MAPS[region].length - 1 ? EXPLORE_DIGS[f.layer] : null
+    return { cycle: f.cycle, layer: f.layer, digs, need }
+  }
+
+  /** 探險在最遠那一層挖了 n 次：算進往下探的進度，夠了就探到下一層。回傳探到的新層（沒有就 null）。 */
+  addExplore(region, cycle, layer, n) {
+    const p = this.exploreProgress(region)
+    if (p.need === null || cycle !== p.cycle || layer !== p.layer || n <= 0) return null
+    const digs = p.digs + n
+    if (digs < p.need) {
+      this.state.explore[region] = { cycle, layer, digs }
+      return null
+    }
+    this.state.explore[region] = { cycle, layer: layer + 1, digs: 0 }
+    return layer + 1
   }
 
   canGo(region, cycle, layer) {
@@ -471,6 +513,8 @@ class Rpg {
     for (let i = 0; i < n; i++) this.dig({}, id, { cycle: e.cycle, layer: e.layer }, acc)
     const exp = EXPED_EXP * EXP_PER_MIN * elapsedMin * this.expBonus(id)
     this.gainExp(exp, id)
+    const region = this.region(id)
+    const deeper = this.addExplore(region, e.cycle, e.layer, n)
 
     const fresh = acc.treasures.filter((t) => t.first).length
     const treasures = acc.treasures.length ? `收藏品 ${acc.treasures.length} 個${fresh ? `（圖鑑新的 ${fresh} 種）` : ''}` : ''
@@ -481,7 +525,11 @@ class Rpg {
     const best = acc.treasures.reduce((r, t) => Math.max(r, t.rarity), -1)
     m.expedLast = { t: this.now(), cycle: e.cycle, layer: e.layer, follow: !!e.follow, hours: e.hours, early: !!early, text }
     this.log('exped', text, best >= 0 ? { rarity: best } : undefined)
-    this.emit({ type: 'exped', mascot: id, rarity: Math.max(0, best), treasure: best >= 0, text: `${name}探險回來了${acc.treasures.length ? `，帶回 ${acc.treasures.length} 個收藏品` : ''}` })
+    if (deeper !== null) {
+      const next = D.MAPS[region][deeper]
+      this.log('exped', `${name}探路探到${D.cycleName(e.cycle)}・第 ${deeper + 1} 層「${next.name}」了！${D.REGIONS[region].name}的夥伴之後可以去這一層探險`, { rarity: 2 })
+    }
+    this.emit({ type: 'exped', mascot: id, rarity: Math.max(0, best), treasure: best >= 0, text: `${name}探險回來了${deeper !== null ? `，探到第 ${deeper + 1} 層` : acc.treasures.length ? `，帶回 ${acc.treasures.length} 個收藏品` : ''}` })
     // 時間到自然回來的，照設定自動再出發（同樣的時間；跟著前線的去現在最遠的那一層，指定的去同一層）
     if (!early && id !== this.active && this.state.settings.autoExped) {
       this.startExpedition(id, e.hours, e.follow ? null : e.cycle, e.follow ? null : e.layer)
@@ -1055,6 +1103,7 @@ class Rpg {
         gearLevel: Object.fromEntries(D.MASCOT_ORDER.map((id) => [id, this.shopGearLevel(id)])),
       },
       frontier: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.regionFrontier(r)])),
+      explore: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.exploreProgress(r)])),
       newTreasures: s.newTreasures,
       resonance: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.resonance(r)])),
       completed: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.completedLayers(r)])),
@@ -1084,6 +1133,10 @@ function fmtDuration(min) {
   const h = Math.floor(min / 60)
   const mm = Math.floor(min % 60)
   return h ? `${h} 小時${mm ? ` ${mm} 分` : ''}` : `${mm} 分`
+}
+
+function freshExplore() {
+  return Object.fromEntries(D.REGION_ORDER.map((r) => [r, { cycle: 0, layer: 0, digs: 0 }]))
 }
 
 /** 存檔裡的探險：格式不對就當作沒在探險。 */

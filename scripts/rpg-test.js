@@ -178,6 +178,40 @@ y.active = 'crab'
 assert(y.tick(5, 'idle').some((e) => e.type === 'exped'))
 assert.strictEqual(y.state.mascots.crab.exped, null)
 
+// 探路：探險在最遠那一層挖滿次數就能往下一層，不用靠前線；只能探到這一輪的最後一層
+const q = new Rpg({ random, now: () => 1 })
+q.setActive('crab')
+const need0 = q.exploreProgress('sky').need
+assert.strictEqual(q.addExplore('sky', 0, 0, need0 - 1), null)
+assert.strictEqual(q.exploreProgress('sky').digs, need0 - 1)
+assert.strictEqual(q.addExplore('sky', 0, 1, 999), null, '不是最遠那一層不算')
+assert.strictEqual(q.addExplore('sky', 0, 0, 1), 1, '挖滿就探到第 2 層')
+assert.deepStrictEqual(q.regionFrontier('sky'), { cycle: 0, layer: 1 })
+assert(q.canGo('sky', 0, 1))
+assert.strictEqual(q.exploreProgress('sky').digs, 0)
+assert.deepStrictEqual(q.regionFrontier('water'), { cycle: 0, layer: 0 }, '別張地圖不受影響')
+// 探到這一輪的底就停
+q.state.explore.sky = { cycle: 0, layer: 4, digs: 0 }
+assert.strictEqual(q.exploreProgress('sky').need, null)
+assert.strictEqual(q.addExplore('sky', 0, 4, 99999), null, '不能自己探進下一輪')
+// 前線進到下一輪之後，舊的探路進度不算
+q.state.mascots.bird.prog.maxCycle = 1
+q.state.mascots.bird.prog.maxLayer = 0
+assert.deepStrictEqual(q.regionFrontier('sky'), { cycle: 1, layer: 0 })
+// 實際探險：挖滿的那一趟回來就探到下一層，跟著前線的下一趟去新的那一層
+q.state.explore.water = { cycle: 0, layer: 0, digs: q.exploreProgress('water').need - 1 }
+q.startExpedition('turtle', 1)
+for (let t = 0; t < 3600 + 10; t += 5) q.tick(5, 'idle')
+assert.deepStrictEqual(q.regionFrontier('water'), { cycle: 0, layer: 1 })
+assert.strictEqual(q.state.mascots.turtle.exped.layer, 1, '自動再出發去新探到的那一層')
+assert(q.state.log.some((e) => e.text.includes('探路探到')), '紀錄寫探到哪一層')
+// 存檔
+const q2 = new Rpg({ random, now: () => 1 })
+q2.load(JSON.parse(JSON.stringify(q.toJSON())))
+assert.deepStrictEqual(q2.regionFrontier('water'), { cycle: 0, layer: 1 })
+q2.load({ explore: { sky: { cycle: 0, layer: 9, digs: 0 }, water: 'x' } })
+assert.deepStrictEqual(q2.state.explore.sky, { cycle: 0, layer: 0, digs: 0 }, '壞掉的探路進度從頭開始')
+
 // 兌換：多的收藏品換點數（每種留 1 個），點數換材料、裝備、經驗
 const z = new Rpg({ random, now: () => 1 })
 z.setActive('crab')
