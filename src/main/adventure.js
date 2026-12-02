@@ -30,7 +30,7 @@ const ACTIVE_IDLE_SEC = 300    // 多久沒碰鍵盤滑鼠算「掛著」（跟�
 // 冒險視窗可以叫的動作（其他的一律不理）
 const ACTIONS = ['equip', 'unequip', 'autoEquip', 'enhance', 'lock', 'salvage', 'salvageCandidates', 'takePending', 'sortBag', 'markSeen',
   'selectLayer', 'challengeBoss', 'rebirth', 'setTalent', 'setSetting', 'startExpedition', 'recallExpedition', 'dispatchAll',
-  'tradeIn', 'buyMaterial', 'buyGear', 'buyExp']
+  'tradeIn', 'buyMaterial', 'buyGear', 'buyExp', 'addAp', 'resetAp', 'previewAp']
 
 function createAdventure(hooks) {
   const rpg = new Rpg()
@@ -273,6 +273,14 @@ function createAdventure(hooks) {
   ipcMain.handle('rpg:get', () => view())
   ipcMain.handle('rpg:act', (e, name, args) => {
     if (!fromAdv(e) || !ACTIONS.includes(name)) return { ok: false }
+    // 預覽加點：只算不改，不用存檔、檢查成就、更新畫面
+    if (name === 'previewAp') {
+      try {
+        return rpg.previewAp(...(Array.isArray(args) ? args : []))
+      } catch (err) {
+        return { ok: false }
+      }
+    }
     if (!started && name !== 'setSetting' && name !== 'salvageCandidates') return { ok: false, reason: '冒險模式關著' }
     let res
     try {

@@ -13,6 +13,9 @@ const Art = window.RpgArt
 let S = null                 // 主程序送來的狀態（engine.js 的 view() 再加上幾個欄位）
 let tab = 'char'
 const ui = {
+  apAdd: {},                 // 能力值：按了「＋」還沒按「確定」的點數 { str: 2, ... }
+  apAddFor: null,            // 上面那些是哪一隻的（換角色就清掉）
+  apPreview: null,           // 加完之後的數值（主程序算的預覽）：{ key, stats }
   bagGroup: 'all',           // 'all' 全部 | 'excl' 專屬 | 'acc' 通用
   bagWho: '',                // 專屬：哪一隻；通用：哪張地圖
   bookRegion: null,          // 圖鑑看哪張地圖（沒選就是現在這隻的地圖）
@@ -215,6 +218,7 @@ function renderHero() {
   $('#off-banner').hidden = !!S.enabled
   $('#bag-dot').hidden = !(S.bagAlert || u.gear || S.pending.length)
   $('#book-dot').hidden = !u.book
+  $('#char-dot').hidden = !(m.apInfo.free > 0)
   $('#tab-dev').hidden = !S.dev
 }
 
@@ -335,6 +339,14 @@ function nextGot() {
 
 // ---------------------------------------------------------------- 角色
 
+// 能力值四項：key、名字、英文縮寫
+const AP_ROWS = [
+  ['str', '力量', 'STR'],
+  ['dex', '敏捷', 'DEX'],
+  ['int', '智力', 'INT'],
+  ['luk', '幸運', 'LUK'],
+]
+
 const STAT_ORDER = [
   ['atk', '攻擊', (v) => Math.round(v)],
   ['def', '防禦', (v) => Math.round(v)],
@@ -400,6 +412,36 @@ function renderChar() {
     </div>`
   }).join('')
 
+  // 能力值（AP）：每加 1 點直接加上 S.apGain 那麼多的數值
+  const ai = m.apInfo
+  // 按了「＋」還沒確定的點數：換了角色、或剩下的點數變少（例如重新設定過）就清掉
+  if (ui.apAddFor !== id) {
+    ui.apAdd = {}
+    ui.apAddFor = id
+  }
+  let pending = Object.values(ui.apAdd).reduce((a, b) => a + b, 0)
+  if (pending > ai.free) {
+    ui.apAdd = {}
+    pending = 0
+  }
+  const room = ai.free - pending
+  // 數值卡的預覽：有還沒確定的點數就請主程序算加完的數值（只算不存），算好再畫一次
+  const pvKey = pending ? `${id}|${JSON.stringify(ui.apAdd)}|${stateAt}` : ''
+  if (pending && (!ui.apPreview || ui.apPreview.key !== pvKey)) refreshApPreview(pvKey)
+  const pv = pending && ui.apPreview && ui.apPreview.stats ? ui.apPreview.stats : null
+  const apRows = AP_ROWS.map(([k, name, abbr]) => {
+    const n = m.ap[k]
+    const add = ui.apAdd[k] || 0
+    // 每點加多少：小數照實際的寫（速度 +0.5），不要四捨五入；負的是代價（力量讓速度慢一點）
+    const gain = Object.entries(S.apGain[k]).map(([stat, v]) => `${(D.STATS[stat] || { name: stat }).name} ${v < 0 ? '−' : '+'}${+Math.abs(v).toFixed(2)}${(D.STATS[stat] || {}).unit || ''}`).join('、')
+    return `<div class="ap-row">
+      <span class="ap-name"><b>${name}</b> <small>${abbr}</small><span class="ap-gain">每點 ${gain}</span></span>
+      <b class="ap-num">${n}${add ? `<span class="ap-add">+${add}</span>` : ''}</b>
+      <button type="button" class="btn round" data-action="pt" data-stat="${k}" data-delta="1" ${room > 0 ? '' : 'disabled'} aria-label="${name}加一點">＋</button>
+      <button type="button" class="btn small ap-more" data-action="pt" data-stat="${k}" data-delta="5" ${room > 1 ? '' : 'disabled'} title="一次加 5 點（剩下不到 5 點就全部加進去）">＋5</button>
+    </div>`
+  }).join('')
+
   const friends = D.MASCOT_ORDER.map((fid) => {
     const f = S.mascots[fid]
     return `<div class="mini ${fid === id ? 'on' : ''}" title="${esc(D.REGIONS[D.MASCOTS[fid].region].name)}">
@@ -424,23 +466,35 @@ function renderChar() {
     </section>
     <div class="cols">
       <section class="card">
+        <div class="card-head">
+          <h2><span class="h-icon" aria-hidden="true">🎯</span>能力值 <span class="note">${room ? `<b class="pt-free">還有 ${room} 點可以加</b>` : ai.free ? '點數都分好了，按確定加上去' : '點數都加好了'}</span></h2>
+          <button type="button" class="btn small" data-action="pt-reset-open" title="花收藏點數重新設定能力值">重新設定…</button>
+        </div>
+        <div class="ap-rows">${apRows}</div>
+        ${pending ? `<div class="ap-confirm">
+          <span>這次要加 <b>${pending}</b> 點，確定之後就不能減了</span>
+          <button type="button" class="btn small" data-action="ap-cancel">取消</button>
+          <button type="button" class="btn small primary" data-action="ap-ok">確定</button>
+        </div>` : ''}
+      </section>
+      <section class="card">
         <h2><span class="h-icon" aria-hidden="true">📊</span>數值 <span class="note">${esc(D.MASCOTS[id].trait)}</span></h2>
         <div class="stat-grid">
-          ${STAT_ORDER.map(([k, n, f]) => `<div class="stat"><span>${n}</span><b>${f(st[k])}</b></div>`).join('')}
+          ${STAT_ORDER.map(([k, n, f]) => statCell(k, n, f, st, pv)).join('')}
         </div>
         ${notes.join('')}
       </section>
-      <section class="card">
-        <h2><span class="h-icon" aria-hidden="true">🌟</span>轉生與天賦</h2>
-        <div class="row">
-          <span>轉生 <b>${m.rebirths}</b> / ${D.MAX_REBIRTH} 次${m.expBonus > 1 ? `・經驗 ×${m.expBonus.toFixed(2)}` : ''}</span>
-          <button type="button" class="btn ${canRebirth ? 'primary' : ''} small" data-action="rebirth" ${canRebirth ? '' : 'disabled'}>轉生</button>
-        </div>
-        <p class="note">${m.level >= D.LEVEL_CAP ? (m.rebirths >= D.MAX_REBIRTH ? '已經轉滿 10 次了！' : '到等級上限了，可以轉生：回到 Lv.1，裝備和進度都保留，多 3 點天賦。') : `到 Lv.${D.LEVEL_CAP} 就可以轉生，每轉一次多 3 點${esc(reg.name)}天賦。`}</p>
-        <div class="row"><span class="note">天賦點數：剩 <b>${tp.free}</b>／共 ${tp.total}</span></div>
-        <div class="talents">${talents}</div>
-      </section>
     </div>
+    <section class="card">
+      <h2><span class="h-icon" aria-hidden="true">🌟</span>轉生與天賦</h2>
+      <div class="row">
+        <span>轉生 <b>${m.rebirths}</b> / ${D.MAX_REBIRTH} 次${m.expBonus > 1 ? `・經驗 ×${m.expBonus.toFixed(2)}` : ''}</span>
+        <button type="button" class="btn ${canRebirth ? 'primary' : ''} small" data-action="rebirth" ${canRebirth ? '' : 'disabled'}>轉生</button>
+      </div>
+      <p class="note">${m.level >= D.LEVEL_CAP ? (m.rebirths >= D.MAX_REBIRTH ? '已經轉滿 10 次了！' : '到等級上限了，可以轉生：回到 Lv.1，裝備和進度都保留，多 3 點天賦。') : `到 Lv.${D.LEVEL_CAP} 就可以轉生，每轉一次多 3 點${esc(reg.name)}天賦。`}</p>
+      <div class="row"><span class="note">天賦點數：剩 <b>${tp.free}</b>／共 ${tp.total}</span></div>
+      <div class="talents">${talents}</div>
+    </section>
     <section class="card">
       <div class="card-head">
         <h2><span class="h-icon" aria-hidden="true">👫</span>夥伴 <span class="note">${resonance}</span></h2>
@@ -448,6 +502,27 @@ function renderChar() {
       </div>
       <div class="friends">${friends}</div>
     </section>`)
+}
+
+/** 數值卡的一格；pv 是按「＋」還沒確定時加完的數值，有變的話顯示加完的數字和差多少。 */
+function statCell(k, name, f, st, pv) {
+  const now = f(st[k])
+  if (!pv) return `<div class="stat"><span>${name}</span><b>${now}</b></div>`
+  const next = f(pv[k])
+  if (next === now) return `<div class="stat"><span>${name}</span><b>${now}</b></div>`
+  const d = pv[k] - st[k]
+  const pctStat = !['atk', 'def', 'maxHp', 'spd'].includes(k)
+  const diff = pctStat ? `${d < 0 ? '−' : '+'}${pct(Math.abs(d))}` : `${d < 0 ? '−' : '+'}${Math.abs(Math.round(pv[k]) - Math.round(st[k]))}`
+  return `<div class="stat preview ${d < 0 ? 'down' : 'up'}"><span>${name}</span><b>${next}<small>${diff}</small></b></div>`
+}
+
+/** 請主程序算加點的預覽（不會真的加）；回來的時候還是同一組才用。 */
+async function refreshApPreview(key) {
+  ui.apPreview = { key, stats: null }
+  const res = await api.act('previewAp', { ...ui.apAdd })
+  if (!ui.apPreview || ui.apPreview.key !== key) return
+  ui.apPreview.stats = res && res.ok ? res.stats : null
+  if (tab === 'char') renderChar()
 }
 
 // ---------------------------------------------------------------- 冒險（地圖）
@@ -2155,6 +2230,21 @@ function rebirthModal() {
     </div>`
 }
 
+function pointResetModal() {
+  const ai = me().apInfo
+  const enough = S.points >= ai.resetCost
+  return `
+    <h3>🎯 重新設定能力值</h3>
+    <div class="fact">${esc(mname(S.active))}現在 Lv.${me().level}，重新設定要花 <b>${ai.resetCost}</b> 點收藏點數（等級 × 10）。你有 ${S.points.toLocaleString()} 點。</div>
+    <p class="note">收藏點數在「兌換」分頁用多的收藏品換。重新設定之後，加點一樣不能減，要再改就要再花點數。</p>
+    ${enough ? '' : '<p class="note bad">收藏點數不夠。</p>'}
+    <div class="buttons">
+      <button type="button" class="btn primary" data-action="pt-reset" data-mode="clear" ${enough ? '' : 'disabled'}>全部退回，自己重新加</button>
+      <button type="button" class="btn" data-action="pt-reset" data-mode="default" ${enough ? '' : 'disabled'} title="照${esc(mname(S.active))}原本的成長方向加好">恢復原本的加法</button>
+      <button type="button" class="btn" data-action="close-modal">算了</button>
+    </div>`
+}
+
 async function renderModal() {
   const back = $('#modal-back')
   if (!ui.modal) {
@@ -2167,6 +2257,7 @@ async function renderModal() {
   else if (md.kind === 'foe' || md.kind === 'entry') html = factModal(md.kind, md.id)
   else if (md.kind === 'cleanup') html = await cleanupModal()
   else if (md.kind === 'rebirth') html = rebirthModal()
+  else if (md.kind === 'pt-reset') html = pointResetModal()
   if (!ui.modal) return
   setHTML($('#modal'), html || '')
   back.hidden = false
@@ -2221,6 +2312,36 @@ document.addEventListener('click', async (e) => {
     case 'take': await act('takePending', id); closeModal(); break
     case 'salvage-one': await act('salvage', [id]); closeModal(); break
     case 'talent': await act('setTalent', el.dataset.id, Number(el.dataset.delta)); break
+    case 'pt': {
+      // 先記著，按「確定」才真的加
+      const k = el.dataset.stat
+      const room = me().apInfo.free - Object.values(ui.apAdd).reduce((a, b) => a + b, 0)
+      const n = Math.min(Number(el.dataset.delta) || 0, room)
+      if (n > 0) ui.apAdd[k] = (ui.apAdd[k] || 0) + n
+      renderChar()
+      break
+    }
+    case 'ap-cancel': ui.apAdd = {}; ui.apPreview = null; renderChar(); break
+    case 'ap-ok': {
+      const res = await act('addAp', { ...ui.apAdd })
+      if (res && res.ok) {
+        ui.apAdd = {}
+        ui.apPreview = null
+        renderChar()
+        toast('能力值加好了')
+      }
+      break
+    }
+    case 'pt-reset-open': openModal({ kind: 'pt-reset' }); break
+    case 'pt-reset': {
+      const res = await act('resetAp', el.dataset.mode)
+      if (res && res.ok) {
+        ui.apAdd = {}
+        closeModal()
+        toast(el.dataset.mode === 'default' ? '恢復成原本的加法了' : '點數都退回來了，在能力值那邊重新加')
+      }
+      break
+    }
     case 'rebirth': openModal({ kind: 'rebirth' }); break
     case 'rebirth-run': await act('rebirth'); closeModal(); break
     case 'cycle': await act('selectLayer', Number(el.dataset.cycle), 0); break

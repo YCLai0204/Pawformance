@@ -27,6 +27,7 @@ const TRADE_POINTS = [1, 2, 5, 15]       // 多的收藏品一個換幾點（照
 const SHOP_MATS = { common: { qty: 10, cost: 3 }, rare: { qty: 1, cost: 10 } } // 一份材料幾個、要幾點
 const SHOP_GEAR = [0, 20, 60, 250]       // 換一件裝備要幾點（稀有、史詩、傳說；普通的不能換）
 const SHOP_EXP = { cost: 20, part: 0.05 } // 20 點換「升下一級所需經驗」的 5%
+const AP_RESET_PER_LEVEL = 10           // 重新設定能力值要花的收藏點數：等級 × 10
 const ENCOUNTER_SEC = [180, 300]         // 每 3～5 分鐘遇到一隻敵人
 const WINS_FOR_BOSS = 30                 // 同一層打贏幾場頭目才出現
 const REST_SEC = 600                     // 打輸頭目要休息多久
@@ -59,6 +60,7 @@ function freshMascot() {
     restT: 0,
     rebirths: 0,
     talents: {},
+    ap: null,          // 能力值 { str, dex, int, luk }（加了幾點）；null = 還沒加過（讀存檔時補預設的）
     equip: { weapon: null, armor: null, acc1: null, acc2: null },
     // 打到哪：frontier 是最遠到哪（maxCycle、maxLayer），cycle / layer 是現在待哪一層，wins 是最遠那一層打贏幾場
     prog: { maxCycle: 0, maxLayer: 0, cycle: 0, layer: 0, wins: 0 },
@@ -105,6 +107,7 @@ class Rpg {
     this.random = random
     this.now = now
     this.state = freshState()
+    for (const id of D.MASCOT_ORDER) this.syncAp(id)
     this.active = 'crab'
     this.events = []
     this.lastBattle = null
@@ -117,6 +120,7 @@ class Rpg {
     const fresh = freshState()
     if (!raw || typeof raw !== 'object') {
       this.state = fresh
+      for (const id of D.MASCOT_ORDER) this.syncAp(id)
       return
     }
     const s = { ...fresh, ...raw }
@@ -135,6 +139,9 @@ class Rpg {
         exped: validExped(m.exped, D.MAPS[D.MASCOTS[id].region].length),
       }
       delete s.mascots[id].digP // 舊版前線挖寶的進度，改成探險之後用不到了
+      s.mascots[id].ap = validAp(m.ap)
+      delete s.mascots[id].points // 開發中的舊格式（乘法的能力點數），用不到了
+      delete s.mascots[id].autoPoints
     }
     s.bag = Array.isArray(raw.bag) ? raw.bag.filter(validItem) : []
     s.pending = Array.isArray(raw.pending) ? raw.pending.filter(validItem) : []
@@ -162,6 +169,8 @@ class Rpg {
     if (s.settings.title !== 'auto' && s.settings.title !== 'none' && !s.achievements[s.settings.title]) s.settings.title = 'auto'
     s.version = SAVE_VERSION
     this.state = s
+    // 舊存檔沒有能力點數：照以前的 ★ 數補上預設的分配，數值跟以前差不多
+    for (const id of D.MASCOT_ORDER) this.syncAp(id)
   }
 
   toJSON() {
@@ -199,7 +208,7 @@ class Rpg {
   /** 這隻吉祥物現在的完整數值（等級、裝備、天賦、地區共鳴、收集加成都算進去）。 */
   stats(id = this.active) {
     const m = this.mascot(id)
-    const st = F.baseStats(id, m.level)
+    const st = F.baseStats(m.level, m.ap)
     const pct = { atkP: 0, defP: 0, hpP: 0, spdP: 0 }
     const add = (stat, value) => {
       if (stat in pct) pct[stat] += value
@@ -392,6 +401,7 @@ class Rpg {
     while (m.level < D.LEVEL_CAP && m.exp >= F.expNeed(m.level)) {
       m.exp -= F.expNeed(m.level)
       m.level++
+      this.syncAp(id)
       const st = this.stats(id)
       m.hp = st.maxHp // 升級時體力回滿
       this.log('level', `${D.MASCOTS[id].name}升到 Lv.${m.level} 了！`)
@@ -1081,6 +1091,7 @@ class Rpg {
     m.restT = 0
     m.prog.cycle = 0
     m.prog.layer = 0
+    this.syncAp(id) // 回到 Lv.1，能力值照比例縮回 8 點
     m.hp = this.stats().maxHp
     this.log('rebirth', `${D.MASCOTS[id].name}轉生了！（第 ${m.rebirths} 次）多了 ${TALENT_PER_REBIRTH} 點天賦`, { rarity: 3 })
     this.emit({ type: 'rebirth', count: m.rebirths })
@@ -1096,6 +1107,74 @@ class Rpg {
     if (next < 0 || next > D.TALENT_MAX) return { ok: false }
     if (delta > 0 && this.talentPoints().free <= 0) return { ok: false }
     m.talents[talentId] = next
+    this.clampHp()
+    return { ok: true }
+  }
+
+  // ---------------------------------------------------------------- 能力值（AP）
+
+  /** 能力值的狀況：總共幾點、加了幾點、還剩幾點、重新設定要幾點收藏點數。 */
+  apInfo(id = this.active) {
+    const m = this.mascot(id)
+    const total = F.apTotal(m.level)
+    const spent = F.AP_STATS.reduce((n, k) => n + m.ap[k], 0)
+    return { total, spent, free: total - spent, resetCost: m.level * AP_RESET_PER_LEVEL }
+  }
+
+  /**
+   * 等級變了（升級、轉生、讀存檔）之後整理能力值：沒加過的補預設、
+   * 加的比現在的總點數多（轉生回 Lv.1）就照比例縮小。升級拿到的點數留著自己加，不會自動分。
+   */
+  syncAp(id = this.active) {
+    const m = this.mascot(id)
+    if (!m.ap) {
+      m.ap = F.defaultAp(id, m.level)
+      return
+    }
+    const total = F.apTotal(m.level)
+    const spent = F.AP_STATS.reduce((n, k) => n + m.ap[k], 0)
+    if (spent > total) m.ap = F.distributeAp({ str: 0, dex: 0, int: 0, luk: 0 }, total, m.ap)
+  }
+
+  /**
+   * 加能力值（現在桌面上這隻）：adds 像 { str: 3, int: 2 }，冒險視窗按「確定」時一次送過來。
+   * 每一項都要是 0 以上的整數、加起來不能超過剩下的點數，不然整組不加。不能減，要重來得花收藏點數。
+   */
+  addAp(adds) {
+    const sum = apAddsSum(adds)
+    if (!sum) return { ok: false }
+    const m = this.mascot()
+    if (sum > this.apInfo().free) return { ok: false, reason: '剩下的點數不夠' }
+    for (const [k, v] of Object.entries(adds)) m.ap[k] += v
+    this.clampHp()
+    return { ok: true }
+  }
+
+  /** 預覽：照 adds 加完之後的數值（不會真的加，冒險視窗按「＋」還沒確定時顯示用）。 */
+  previewAp(adds) {
+    const sum = apAddsSum(adds)
+    const m = this.mascot()
+    if (!sum || sum > this.apInfo().free) return { ok: false }
+    const keep = m.ap
+    m.ap = { ...keep }
+    for (const [k, v] of Object.entries(adds)) m.ap[k] += v
+    try {
+      return { ok: true, stats: this.stats() }
+    } finally {
+      m.ap = keep
+    }
+  }
+
+  /**
+   * 重新設定能力值，要花收藏點數（等級 × AP_RESET_PER_LEVEL）。
+   * mode 'clear'：全部退回來自己重新加；'default'：恢復成這隻原本的加法（以前的 ★ 數）。
+   */
+  resetAp(mode) {
+    if (mode !== 'clear' && mode !== 'default') return { ok: false }
+    const m = this.mascot()
+    const err = this.spendPoints(this.apInfo().resetCost)
+    if (err) return { ok: false, reason: err }
+    m.ap = mode === 'default' ? F.defaultAp(this.active, m.level) : { str: 0, dex: 0, int: 0, luk: 0 }
     this.clampHp()
     return { ok: true }
   }
@@ -1135,6 +1214,8 @@ class Rpg {
         rebirths: m.rebirths,
         talents: m.talents,
         talentPoints: this.talentPoints(id),
+        ap: { ...m.ap },
+        apInfo: this.apInfo(id),
         expBonus: this.expBonus(id),
         equip: Object.fromEntries(SLOTS.map((slot) => [slot, deco(m.equip[slot])])),
         prog: m.prog,
@@ -1182,6 +1263,7 @@ class Rpg {
       winsForBoss: WINS_FOR_BOSS,
       restSec: REST_SEC,
       lastBattle: this.lastBattle,
+      apGain: F.AP_GAIN,
     }
   }
 }
@@ -1213,6 +1295,28 @@ function freshCounters() {
 
 function freshExplore() {
   return Object.fromEntries(D.REGION_ORDER.map((r) => [r, { cycle: 0, layer: 0, digs: 0 }]))
+}
+
+/** 一組加點（{ str: 3, int: 2 }）加起來幾點；格式不對（不認識的能力值、負的、不是整數）回傳 0。 */
+function apAddsSum(adds) {
+  if (!adds || typeof adds !== 'object' || Array.isArray(adds)) return 0
+  let sum = 0
+  for (const [k, v] of Object.entries(adds)) {
+    if (!F.AP_STATS.includes(k) || !Number.isInteger(v) || v < 0) return 0
+    sum += v
+  }
+  return sum
+}
+
+/** 存檔裡的能力值：四項都是 0 以上的整數才算，不然當作還沒加過（null）。 */
+function validAp(p) {
+  if (!p || typeof p !== 'object') return null
+  const out = {}
+  for (const k of F.AP_STATS) {
+    if (!Number.isInteger(p[k]) || p[k] < 0) return null
+    out[k] = p[k]
+  }
+  return out
 }
 
 /** 存檔裡的探險：格式不對就當作沒在探險。 */
