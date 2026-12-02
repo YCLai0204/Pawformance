@@ -114,6 +114,9 @@ function img(url, size, alt = '') {
 // ---------------------------------------------------------------- 動作
 
 async function act(name, ...args) {
+  // 戰鬥播到一半自己動手做別的事（換層、改設定…）：先把結果放出來，不然按了畫面不會變。
+  // 切到背包、圖鑑自動送的「看過了」不算
+  if (hold && name !== 'challengeBoss' && name !== 'markSeen') reveal()
   const res = await api.act(name, ...args)
   if (res && res.state) apply(res.state)
   if (res && res.ok === false && res.reason) toast(res.reason)
@@ -301,6 +304,10 @@ let gotBusy = false
 /** 挖到、掉了東西：左上角的吉祥物跳一下，旁邊冒一個「拿到什麼」的泡泡。一次來很多個就排隊一個一個冒。 */
 function showGot(g) {
   if (!g || !g.text) return
+  if (hold) {
+    hold.gots.push(g) // 戰鬥還在播：打完再冒
+    return
+  }
   gotQueue.push(g)
   if (gotQueue.length > 8) gotQueue.splice(0, gotQueue.length - 8)
   if (!gotBusy) nextGot()
@@ -681,6 +688,41 @@ let play = null    // 正在播的戰鬥：{ b, i, t, hpA, hpB, fx: [], end, lun
 let enc = null     // 正在播的遇敵：{ b, t, side, x0, y, stopX, boss }
 let fadeIn = 0     // 打完回到閒逛時的白光淡出
 
+// ---------------------------------------------------------------- 先不要爆雷
+
+/**
+ * 主程序一瞬間就把整場算完，新狀態（體力、經驗、休息中、掉了什麼）馬上送過來。
+ * 播新的一場時先壓著：畫面停在打之前的樣子，泡泡排著，最後一擊打完才一次顯示。
+ * { b: 正在播的那場, latest: 壓著的最新狀態, at: 收到的時間, gots: 排著的泡泡, until: 最晚放出來的時間 }
+ */
+let hold = null
+const REVEAL_AFTER = 0.6 // 最後一擊之後多久放出來（秒）：敵人倒下、吉祥物變淡的時候
+
+/** 播新的一場（不是重播）：從這裡開始壓著結果。 */
+function playNew(b) {
+  if (!b || !D.ENEMIES[b.enemy.id]) return
+  if (!hold) hold = { latest: null, at: 0, gots: [] }
+  hold.b = b // 上一場還沒放出來就接著播下一場（頭目戰）：一起壓到這一場播完
+  hold.until = performance.now() + (ENC.close + 0.9 + b.turns.length * TURN + 3) * 1000
+  startEncounter(b)
+}
+
+/** 把壓著的狀態和泡泡放出來。 */
+function reveal() {
+  const h = hold
+  if (!h) return
+  hold = null
+  if (h.latest) apply(h.latest, h.at)
+  for (const g of h.gots) showGot(g)
+}
+
+/** 每一格檢查：播的不是壓著的那場了（例如換角色）或等太久，就直接放出來。切分頁、縮小視窗不算，戰鬥會在背後繼續打完。 */
+function checkHold() {
+  if (!hold) return
+  const cur = enc ? enc.b : play ? play.b : null
+  if (cur !== hold.b || performance.now() > hold.until) reveal()
+}
+
 const BG = {
   sky: ['#bfe6ff', '#eaf6ff', '#a8d890'],
   land: ['#f6e2b8', '#fff3dc', '#b89a6a'],
@@ -1026,6 +1068,7 @@ function stagePop(g) {
 /** 新的一場：先播遇敵，再進戰鬥畫面。 */
 function startEncounter(b) {
   if (!b || !D.ENEMIES[b.enemy.id]) return
+  battleAt = performance.now() // 從現在開始算，不要把閒著的時間算進去
   // 敵人從離吉祥物比較遠的那一邊走進來
   const side = roam.x < W / 2 ? 1 : -1
   const def = puppetDef()
@@ -1294,6 +1337,7 @@ function stepBattle(dt) {
     }
   } else {
     play.end += dt
+    if (hold && hold.b === play.b && play.end >= REVEAL_AFTER) reveal()
     if (play.end > 3.2) {
       // 打完：回到閒逛，吉祥物從剛剛站的地方繼續
       play = null
@@ -1301,7 +1345,7 @@ function stepBattle(dt) {
       roam.y = puppetDef().kind === 'swim' ? battleY() : GROUND
       roam.target = null
       roam.wait = 1.2
-      fadeIn = 0.5
+      fadeIn = tab === 'map' ? 0.5 : 0 // 在別的分頁打完的：切回來不要再閃一次白光
     }
   }
 }
@@ -1620,6 +1664,9 @@ let lastFrame = performance.now()
 let lastActive = null
 function frame(now) {
   requestAnimationFrame(frame)
+  // 戰鬥在別的分頁也照樣往下打（只是不畫），打完才放出結果；切回來會接著播
+  runBattle(now)
+  checkHold()
   if (tab !== 'map' || document.hidden || !S) {
     lastFrame = now
     return
@@ -1638,9 +1685,27 @@ function frame(now) {
   fadeIn = Math.max(0, fadeIn - dt)
   stepFoe(dt)
   if (!play && !enc) stepRoam(dt, me().restT > 0)
-  stepEncounter(dt)
-  stepBattle(dt)
   drawStage(now)
+}
+
+/**
+ * 遇敵和戰鬥照真實時間往下走，不管在哪個分頁（frame 每一格、視窗縮小時每秒的 setInterval 都會叫）。
+ * 一次隔很久（縮小時）就切成小段一段一段走，一下一下照順序打完。
+ */
+let battleAt = performance.now()
+function runBattle(now) {
+  if (!play && !enc) {
+    battleAt = now
+    return
+  }
+  let dt = Math.min(60, Math.max(0, (now - battleAt) / 1000))
+  battleAt = now
+  while (dt > 0 && (play || enc)) {
+    const step = Math.min(0.05, dt)
+    dt -= step
+    stepEncounter(step)
+    stepBattle(step)
+  }
 }
 
 // ---------------------------------------------------------------- 背包
@@ -2161,11 +2226,15 @@ document.addEventListener('click', async (e) => {
     case 'cycle': await act('selectLayer', Number(el.dataset.cycle), 0); break
     case 'layer': await act('selectLayer', me().prog.cycle, Number(el.dataset.layer)); break
     case 'boss': {
+      // 通常主程序送來的那場（onBattle）已經開始播了；沒播到的話這裡補播
       const res = await act('challengeBoss')
-      if (res && res.ok && S.lastBattle) startEncounter(S.lastBattle)
+      const b = res && res.ok && res.state && res.state.lastBattle
+      const cur = enc ? enc.b : play ? play.b : null
+      if (b && !(cur && cur.t === b.t)) playNew(b)
       break
     }
-    case 'replay': if (S.lastBattle && !enc) startEncounter(S.lastBattle); break
+    // 新的一場還沒播完（結果還壓著）就不理，免得先爆雷
+    case 'replay': if (!hold && S.lastBattle && !enc) startEncounter(S.lastBattle); break
     case 'fxMin': await act('setSetting', 'fxMin', el.dataset.value); break
     case 'foe': openModal({ kind: 'foe', id: el.dataset.id }); break
     case 'entry': openModal({ kind: 'entry', id: el.dataset.id }); break
@@ -2301,9 +2370,15 @@ function renderTab() {
   else if (tab === 'dev') renderDev()
 }
 
-function apply(state) {
+/** at：這份狀態是什麼時候收到的（壓著再放出來的，倒數要從收到的時候算）。 */
+function apply(state, at = performance.now()) {
+  if (hold) {
+    hold.latest = state
+    hold.at = at
+    return
+  }
   S = state
-  stateAt = performance.now()
+  stateAt = at
   // 正在看圖鑑的時候挖到新的：直接標「新」、算看過了
   if (tab === 'book' && S.newTreasures && S.newTreasures.length) {
     for (const id of S.newTreasures) bookNew.add(id)
@@ -2339,18 +2414,22 @@ applyTheme()
 
 // ---------------------------------------------------------------- 開始
 
-api.onState(apply)
+api.onState((s) => apply(s))
 api.onGot(showGot)
 // 倒數每秒跑一次（內容沒變的話 setHTML 不會動 DOM）
 setInterval(() => {
+  // 視窗縮小時 requestAnimationFrame 不跑：戰鬥在這裡繼續往下打
+  runBattle(performance.now())
+  checkHold()
   if (!S || document.hidden) return
   renderHero()
   if (tab === 'map') renderStageText()
   if (tab === 'exped') renderExped()
 }, 1000)
 api.onBattle((b) => {
-  // 新的一場：冒險分頁開著的話馬上播
-  if (tab === 'map' && !document.hidden && !enc && (!play || play.end > 0)) startEncounter(b)
+  // 新的一場：冒險分頁開著的話馬上播（結果先壓著）；頭目戰就算上一場還在播也直接換
+  if (tab !== 'map' || document.hidden || !S) return
+  if ((!enc && (!play || play.end > 0)) || b.enemy.boss) playNew(b)
 })
 api.get().then((s) => {
   apply(s)

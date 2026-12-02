@@ -114,20 +114,26 @@ function createAdventure(hooks) {
     if (!events || !events.length) return
     saveSoon()
     const fxMin = rpg.state.settings.fxMin
+    // 戰鬥先送：冒險視窗收到就開始播，同一批的掉寶泡泡、新狀態會先壓著，等這一場播完才顯示，不會先爆雷
+    const battles = events.filter((ev) => ev.type === 'battle')
+    for (const ev of battles) sendToAdv('rpg:battle', ev.battle)
+    // 桌面上的提示（升級、掉寶、打盹）也等冒險視窗播完這一場再冒
+    const last = battles[battles.length - 1]
+    const wait = last && advShowing() ? battleShowMs(last.battle) : 0
+    const sendFx = (fx) => (wait ? setTimeout(() => hooks.sendFx(fx), wait) : hooks.sendFx(fx))
     for (const ev of events) {
-      if (ev.type === 'level') hooks.sendFx({ kind: 'level', level: ev.level })
-      else if (ev.type === 'loot' && (fxMin === 'all' || ev.rarity >= 1)) hooks.sendFx({ kind: 'loot', what: ev.what, rarity: ev.rarity })
+      if (ev.type === 'level') sendFx({ kind: 'level', level: ev.level })
+      else if (ev.type === 'loot' && (fxMin === 'all' || ev.rarity >= 1)) sendFx({ kind: 'loot', what: ev.what, rarity: ev.rarity })
       // 夥伴探險回來：桌面上這隻冒寶箱，顏色是帶回來最稀有的收藏品（沒帶回收藏品算普通）
-      else if (ev.type === 'exped' && (fxMin === 'all' || ev.rarity >= 1)) hooks.sendFx({ kind: 'loot', what: 'treasure', rarity: ev.rarity })
-      else if (ev.type === 'rebirth') hooks.sendFx({ kind: 'rebirth', count: ev.count })
-      else if (ev.type === 'nap' && lastActivity !== 'typing' && lastActivity !== 'game') hooks.sendFx({ kind: 'nap', seconds: NAP_SEC })
-      else if (ev.type === 'battle') sendToAdv('rpg:battle', ev.battle)
+      else if (ev.type === 'exped' && (fxMin === 'all' || ev.rarity >= 1)) sendFx({ kind: 'loot', what: 'treasure', rarity: ev.rarity })
+      else if (ev.type === 'rebirth') sendFx({ kind: 'rebirth', count: ev.count })
+      else if (ev.type === 'nap' && lastActivity !== 'typing' && lastActivity !== 'game') sendFx({ kind: 'nap', seconds: NAP_SEC })
       // 冒險視窗左上角的吉祥物冒一個「拿到了什麼」的泡泡
       if (ev.type === 'dig' || ev.type === 'loot') sendToAdv('rpg:got', { what: ev.what || 'material', text: ev.text, rarity: ev.rarity || 0 })
       if (ev.type === 'exped') sendToAdv('rpg:got', { what: 'exped', text: ev.text, rarity: ev.rarity || 0 })
       // 達成成就：桌面上冒金色的寶箱，冒險視窗冒泡泡
       if (ev.type === 'achieve') {
-        hooks.sendFx({ kind: 'loot', what: 'treasure', rarity: 3 })
+        sendFx({ kind: 'loot', what: 'treasure', rarity: 3 })
         sendToAdv('rpg:got', { what: 'achieve', text: ev.text, rarity: 3 })
       }
     }
@@ -142,6 +148,20 @@ function createAdventure(hooks) {
 
   function sendToAdv(channel, data) {
     if (advWin && !advWin.isDestroyed()) advWin.webContents.send(channel, data)
+  }
+
+  /** 冒險視窗開著、沒縮小（看得到戰鬥動畫）。 */
+  function advShowing() {
+    return !!advWin && !advWin.isDestroyed() && advWin.isVisible() && !advWin.isMinimized()
+  }
+
+  /**
+   * 冒險視窗播一場戰鬥播到最後一擊大約要多久（毫秒）：遇敵 2.15 秒 + 黑條打開 0.9 秒 + 每一下 0.75 秒，
+   * 再加一點讓最後一擊打完。跟 renderer/adventure.js 的 ENC、TURN、REVEAL_AFTER 對應。
+   */
+  function battleShowMs(b) {
+    const turns = Array.isArray(b.turns) ? b.turns.length : 0
+    return Math.round((2.15 + 0.9 + Math.max(0, turns - 1) * 0.75 + 0.6) * 1000)
   }
 
   /** 把畫面要的狀態送給冒險視窗；太頻繁的話合併成一次。 */
@@ -261,13 +281,15 @@ function createAdventure(hooks) {
       console.error('[rpg] 動作失敗：', name, err)
       return { ok: false }
     }
-    if (res && res.events) handle(res.events)
-    // 動作之後馬上看有沒有新達成的成就（例如強化到 +10、兌換點數），不用等下一次 tick
+    // 動作之後馬上看有沒有新達成的成就（例如強化到 +10、兌換點數），不用等下一次 tick；
+    // 跟動作本身的事件一起處理，挑戰頭目打贏拿到的成就才會跟著等戰鬥播完
+    // 先複製：res.events 可能就是 engine 的 events 陣列，checkAchievements 也會往裡面加
+    const events = res && Array.isArray(res.events) ? [...res.events] : []
     if (name !== 'salvageCandidates') {
-      const got = rpg.checkAchievements()
-      if (got.length) handle(got)
+      events.push(...rpg.checkAchievements())
       saveSoon()
     }
+    handle(events)
     pushState()
     return { ...(res || {}), events: undefined, state: view() }
   })
