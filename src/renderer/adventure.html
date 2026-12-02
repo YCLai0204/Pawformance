@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:;" />
+  <title>爪印 Pawformance 冒險</title>
+  <!-- 明亮／黑暗跟設定視窗是同一個選擇（localStorage 的 settings-theme） -->
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="settings.css" />
+  <link rel="stylesheet" href="adventure.css" />
+</head>
+<body>
+  <div class="titlebar">
+    <span class="titlebar-text"><span aria-hidden="true">⚔️</span> 爪印 Pawformance 冒險</span>
+  </div>
+
+  <div class="scroll" id="scroll">
+    <header class="top adv-top">
+      <div class="hero">
+        <!-- 左上角的吉祥物：拿到東西時跳一下、冒泡泡；有新東西還沒看時右下角有數字，點一下去看 -->
+        <button type="button" class="hero-pic" id="hero-pic" data-action="hero-pic">
+          <canvas class="hero-img" id="hero-img" aria-hidden="true"></canvas>
+          <span class="hero-badge" id="hero-badge" hidden></span>
+          <span class="got-layer" id="got-layer" aria-live="polite"></span>
+        </button>
+        <div class="hero-info" id="hero-info"></div>
+        <div class="status" id="hero-status"></div>
+      </div>
+      <div class="off-banner" id="off-banner" hidden>
+        冒險模式關著，吉祥物不會成長。
+        <button type="button" class="btn" data-action="open-settings">到設定打開</button>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="冒險分頁">
+        <button type="button" role="tab" data-tab="char"><span class="tab-icon" aria-hidden="true">🐾</span>角色</button>
+        <button type="button" role="tab" data-tab="map"><span class="tab-icon" aria-hidden="true">⚔️</span>冒險</button>
+        <button type="button" role="tab" data-tab="exped"><span class="tab-icon" aria-hidden="true">🧭</span>探險</button>
+        <button type="button" role="tab" data-tab="bag"><span class="tab-icon" aria-hidden="true">🎒</span>背包<span class="dot" id="bag-dot" hidden></span></button>
+        <button type="button" role="tab" data-tab="book"><span class="tab-icon" aria-hidden="true">📖</span>圖鑑<span class="dot" id="book-dot" hidden></span></button>
+        <button type="button" role="tab" data-tab="trade"><span class="tab-icon" aria-hidden="true">🔁</span>兌換</button>
+        <button type="button" role="tab" data-tab="ach"><span class="tab-icon" aria-hidden="true">🏆</span>成就</button>
+        <button type="button" role="tab" data-tab="log"><span class="tab-icon" aria-hidden="true">📜</span>紀錄</button>
+        <button type="button" role="tab" data-tab="dev" id="tab-dev" hidden><span class="tab-icon" aria-hidden="true">🧪</span>測試</button>
+      </nav>
+    </header>
+
+    <main>
+      <div class="panel" data-panel="char" id="panel-char"></div>
+      <div class="panel" data-panel="map" hidden>
+        <section class="card stage-card">
+          <div class="stage-head" id="stage-head"></div>
+          <canvas id="stage" width="720" height="210"></canvas>
+          <div class="stage-foot" id="stage-foot"></div>
+        </section>
+        <div id="panel-map"></div>
+      </div>
+      <div class="panel" data-panel="exped" id="panel-exped" hidden></div>
+      <div class="panel" data-panel="bag" id="panel-bag" hidden></div>
+      <div class="panel" data-panel="book" id="panel-book" hidden></div>
+      <div class="panel" data-panel="trade" id="panel-trade" hidden></div>
+      <div class="panel" data-panel="ach" id="panel-ach" hidden></div>
+      <div class="panel" data-panel="log" id="panel-log" hidden></div>
+      <div class="panel" data-panel="dev" id="panel-dev" hidden></div>
+    </main>
+    <footer class="foot">冒險在背景進行，關掉這個視窗也會繼續 · 程式關著的時候不會成長</footer>
+  </div>
+
+  <!-- 跳出來的小視窗：裝備詳情、清理包包、圖鑑的小知識 -->
+  <div class="modal-back" id="modal-back" hidden>
+    <div class="modal" id="modal" role="dialog" aria-modal="true"></div>
+  </div>
+
+  <script src="crab.js"></script>
+  <script src="bird.js"></script>
+  <script src="bear.js"></script>
+  <script src="spoonbill.js"></script>
+  <script src="turtle.js"></script>
+  <script src="pangolin.js"></script>
+  <script src="salmon.js"></script>
+  <script src="dolphin.js"></script>
+  <script src="rpg-data.js"></script>
+  <script src="rpg-art.js"></script>
+  <script src="adventure.js"></script>
+</body>
+</html>

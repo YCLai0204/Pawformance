@@ -1,0 +1,1215 @@
+/*
+ * 冒險視窗。顏色、卡片、按鈕、分頁、開關都沿用 settings.css，這裡只放冒險視窗多出來的東西。
+ * 稀有度的顏色：普通灰白、稀有藍、史詩紫、傳說金（跟 rpg-data.js 的 RARITIES 一樣）。
+ */
+:root {
+  --r0: #b9bdc6;
+  --r1: #4d9cf5;
+  --r2: #a96cf5;
+  --r3: #f0b21f;
+  --hp: #ff7a8a;
+  --exp: #8ad16a;
+}
+
+.r0 { --rc: var(--r0); }
+.r1 { --rc: var(--r1); }
+.r2 { --rc: var(--r2); }
+.r3 { --rc: var(--r3); }
+
+.rtext { color: var(--rc); font-weight: 700; }
+
+main {
+  padding-bottom: 8px;
+}
+
+/* ---------------------------------------------------------------- 標頭：現在這隻 */
+
+.hero {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 14px;
+  align-items: center;
+}
+
+/* 左上角的吉祥物：按鈕本身沒有外框，圓圈畫在圖上 */
+.hero-pic {
+  position: relative;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.hero-img {
+  display: block;
+  width: 72px;
+  height: 72px;
+  padding: 4px;
+  border-radius: 50%;
+  background: var(--card);
+  border: 2px solid var(--card-border);
+  box-shadow: 0 3px 0 var(--lift);
+  transition: border-color 300ms ease;
+}
+
+.hero-pic:hover .hero-img {
+  border-color: var(--accent);
+}
+
+/* 拿到東西：跳一下，外圈亮成稀有度的顏色 */
+.hero-pic.hop .hero-img {
+  animation: hop 650ms ease-out, glow 1.6s ease-out;
+}
+
+@keyframes hop {
+  0%, 100% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-9px) scale(1.06, 0.96); }
+  55% { transform: translateY(0) scale(0.97, 1.04); }
+  75% { transform: translateY(-3px); }
+}
+
+@keyframes glow {
+  0%, 60% { border-color: var(--rc, var(--accent)); box-shadow: 0 0 0 4px var(--rc, var(--accent)), 0 3px 0 var(--lift); }
+  100% { border-color: var(--card-border); box-shadow: 0 3px 0 var(--lift); }
+}
+
+/* 有新東西還沒看：右下角的數字 */
+.hero-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -2px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  border: 2px solid var(--bg);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  animation: badge-pop 1.8s ease-in-out infinite;
+}
+
+@keyframes badge-pop {
+  0%, 70%, 100% { transform: scale(1); }
+  80% { transform: scale(1.2); }
+}
+
+/* 拿到什麼的泡泡：從吉祥物右上方冒出來往上飄 */
+.got-layer {
+  position: absolute;
+  left: 52px;
+  top: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.got {
+  position: absolute;
+  left: 0;
+  top: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--card);
+  border: 2px solid var(--rc, var(--card-border));
+  box-shadow: 0 2px 0 var(--lift), 0 4px 12px rgba(0, 0, 0, 0.2);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  animation: got-float 2.6s ease-out forwards;
+}
+
+.got.material {
+  border-color: var(--card-border);
+  font-weight: 600;
+}
+
+@keyframes got-float {
+  0% { opacity: 0; transform: translate(-6px, 14px) scale(0.7); }
+  12% { opacity: 1; transform: translate(0, 0) scale(1.05); }
+  20% { transform: translate(0, 0) scale(1); }
+  75% { opacity: 1; transform: translate(0, -10px); }
+  100% { opacity: 0; transform: translate(0, -22px); }
+}
+
+.hero-name {
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.hero-name .lv {
+  margin-left: 6px;
+  color: var(--accent);
+}
+
+.stars {
+  color: var(--r3);
+  font-size: 12px;
+  margin-left: 4px;
+  letter-spacing: 1px;
+}
+
+.hero-sub {
+  color: var(--muted);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.bars {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 3px 8px;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bar-track);
+  overflow: hidden;
+}
+
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--exp);
+  transition: width 500ms ease;
+}
+
+.bar.hp > span {
+  background: var(--hp);
+}
+
+.bar-num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  min-width: 82px;
+}
+
+.status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  font-size: 12px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--control);
+  border: 1.5px solid var(--card-border);
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.chip.good {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.chip.warn {
+  border-color: var(--pink);
+  color: var(--pink);
+}
+
+.off-banner {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--control);
+  border: 1.5px dashed var(--pink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-weight: 600;
+}
+
+.tabs .dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--danger);
+  vertical-align: 2px;
+}
+
+/* ---------------------------------------------------------------- 格狀排版 */
+
+.cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  align-items: stretch;
+}
+
+/* 卡片標題右邊放一個按鈕 */
+.card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.good-text {
+  margin-left: 6px;
+  color: var(--accent);
+}
+
+.cols > .card {
+  min-width: 0;
+}
+
+@media (max-width: 700px) {
+  .cols {
+    grid-template-columns: 1fr;
+  }
+}
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px 6px;
+}
+
+.stat {
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: var(--control);
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 12px;
+  min-width: 0;
+}
+
+.stat span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.stat b {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.note.danger {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.check.inline {
+  align-items: center;
+}
+
+.slot-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.note.good {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.note.bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+/* ---------------------------------------------------------------- 裝備 */
+
+.slots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.slot {
+  display: grid;
+  grid-template-columns: 44px 1fr;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: var(--control);
+  border: 2px solid var(--card-border);
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+
+.slot:hover {
+  background: var(--control-hover);
+}
+
+.slot.filled {
+  border-color: var(--rc);
+}
+
+.slot img,
+.tile img,
+.mini img {
+  width: 44px;
+  height: 44px;
+}
+
+.slot-label {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.slot-name {
+  font-weight: 700;
+  font-size: 12.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 數值一個一個排，放不下就換行，不會被切掉 */
+.slot-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.slot-stats span {
+  white-space: nowrap;
+}
+
+.slot-empty {
+  width: 44px;
+  height: 44px;
+  border-radius: 10px;
+  border: 2px dashed var(--card-border);
+}
+
+/* ---------------------------------------------------------------- 天賦、夥伴 */
+
+.talents {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.talent {
+  display: grid;
+  grid-template-columns: 1fr auto auto auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 12.5px;
+}
+
+.pips {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.pips i {
+  display: inline-block;
+  width: 7px;
+  height: 12px;
+  border-radius: 3px;
+  background: var(--switch-off);
+}
+
+.pips i.on {
+  background: var(--accent);
+}
+
+.round {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  font-weight: 700;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: 0 2px 0 var(--lift);
+}
+
+.btn.primary {
+  background: var(--accent);
+  color: var(--accent-text);
+  border-color: var(--accent);
+  font-weight: 700;
+}
+
+.btn.small {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+.friends {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+}
+
+@media (max-width: 700px) {
+  .friends {
+    grid-template-columns: repeat(4, 1fr);
+  }
+}
+
+.mini {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px 2px;
+  border-radius: 12px;
+  background: var(--control);
+  border: 2px solid transparent;
+  font-size: 11px;
+  text-align: center;
+  position: relative;
+  min-width: 0;
+}
+
+.mini > span {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mini.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mini img {
+  width: 38px;
+  height: 38px;
+}
+
+.mini .lvl {
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------------- 冒險：戰鬥畫面、地圖 */
+
+.stage-card {
+  padding: 10px 12px 10px;
+}
+
+/* 戰鬥畫面底下那幾張卡片（地圖、頭目、桌面提示、這一層會遇到）包在 #panel-map 裡，卡片之間也要留一樣的距離 */
+#panel-map {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stage-head,
+.stage-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+
+#stage {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 720 / 210;
+  border-radius: 12px;
+  border: 1.5px solid var(--card-border);
+  display: block;
+}
+
+.layers {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+
+.layer {
+  padding: 6px 6px;
+  border-radius: 12px;
+  border: 2px solid var(--card-border);
+  background: var(--control);
+  cursor: pointer;
+  text-align: center;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.layer b {
+  font-size: 12.5px;
+}
+
+.layer small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.layer:hover:not(:disabled) {
+  background: var(--control-hover);
+}
+
+.layer.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.layer:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.progress {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.foes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.foe {
+  display: grid;
+  grid-template-columns: 48px 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 8px;
+  border-radius: 12px;
+  background: var(--control);
+  font-size: 12px;
+  text-align: left;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+
+.foe.boss {
+  border-color: var(--pink);
+}
+
+.foe img {
+  width: 48px;
+  height: 48px;
+}
+
+.foe-fact {
+  color: var(--muted);
+  font-size: 11.5px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------------- 背包 */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.toolbar .group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.count {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.count.full {
+  color: var(--danger);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+  gap: 6px;
+}
+
+.tile {
+  position: relative;
+  padding: 4px 2px 3px;
+  border-radius: 12px;
+  background: var(--control);
+  border: 2px solid var(--rc, var(--card-border));
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+  font-size: 10.5px;
+}
+
+.tile:hover {
+  background: var(--control-hover);
+  transform: translateY(-1px);
+}
+
+.tile .tname {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.tile .plus {
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  font-weight: 700;
+  font-size: 11px;
+  color: var(--accent);
+}
+
+.tile .lock {
+  position: absolute;
+  top: 1px;
+  left: 3px;
+  font-size: 11px;
+}
+
+.tile .new,
+.entry .new {
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  margin-left: -11px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--pink);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+}
+
+.mats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.mat {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px 2px 4px;
+  border-radius: 999px;
+  background: var(--control);
+  font-size: 12px;
+}
+
+.mat img {
+  width: 26px;
+  height: 26px;
+}
+
+.empty {
+  padding: 18px;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- 圖鑑 */
+
+.book-layer {
+  display: grid;
+  grid-template-columns: 96px repeat(5, 1fr);
+  gap: 6px;
+  align-items: stretch;
+}
+
+.book-layer + .book-layer {
+  padding-top: 6px;
+  border-top: 1.5px dashed var(--card-border);
+}
+
+.book-name {
+  font-size: 12px;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.book-name small {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.book-name .done {
+  color: var(--accent);
+}
+
+.entry {
+  position: relative;
+  padding: 4px 2px;
+  border-radius: 12px;
+  background: var(--control);
+  border: 2px solid var(--rc);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 11px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.entry img {
+  width: 50px;
+  height: 50px;
+}
+
+/* 困難限定：金色雙框 */
+.entry.hard {
+  border-style: double;
+  border-width: 4px;
+  padding: 2px 0;
+}
+
+.entry.unknown {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+/* 還沒挖到的困難限定：跟其他沒挖到的一樣是虛線，雙框留給挖到的 */
+.entry.unknown.hard {
+  border-width: 2px;
+  padding: 4px 2px;
+}
+
+.entry .ename {
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------------------------------------------------------------- 紀錄 */
+
+.log {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.log-row {
+  display: grid;
+  grid-template-columns: 46px 20px 1fr;
+  gap: 6px;
+  align-items: baseline;
+  padding: 3px 6px;
+  border-radius: 8px;
+  font-size: 12.5px;
+}
+
+.log-row:nth-child(odd) {
+  background: var(--control);
+}
+
+.log-row time {
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.log-row .ref {
+  text-decoration: underline dotted;
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- 跳出來的小視窗 */
+
+.modal-back {
+  position: fixed;
+  inset: env(titlebar-area-height, 34px) 0 0 0;
+  background: rgba(20, 16, 30, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 10;
+}
+
+.modal {
+  width: min(420px, 100%);
+  max-height: 100%;
+  overflow-y: auto;
+  background: var(--card);
+  border: 1.5px solid var(--card-border);
+  border-radius: 18px;
+  box-shadow: 0 4px 0 var(--lift), 0 10px 30px rgba(0, 0, 0, 0.3);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.modal-head {
+  display: grid;
+  grid-template-columns: 64px 1fr;
+  gap: 10px;
+  align-items: center;
+}
+
+.modal-head img {
+  width: 64px;
+  height: 64px;
+  border-radius: 14px;
+  background: var(--control);
+  border: 2px solid var(--rc, var(--card-border));
+}
+
+.modal h3 {
+  font-size: 15px;
+}
+
+.stat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 12.5px;
+}
+
+.stat-list div {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--control);
+}
+
+.stat-list .main {
+  font-weight: 700;
+}
+
+.fact {
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.compare {
+  font-size: 12px;
+}
+
+.compare .up { color: var(--accent); font-weight: 700; }
+.compare .down { color: var(--danger); font-weight: 700; }
+
+/* ---------------------------------------------------------------- 測試分頁 */
+
+.dev-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.dev-row > .note {
+  min-width: 84px;
+}
+
+.btn.rbtn {
+  border-color: var(--rc);
+  color: var(--rc);
+  font-weight: 700;
+}
+
+select.small {
+  padding: 3px 6px;
+  font-size: 12px;
+}
+
+/* ---------------------------------------------------------------- 探險 */
+
+/* 標頭的探險小標籤可以點（跳到探險分頁） */
+button.chip {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+button.chip:hover {
+  background: var(--control-hover);
+}
+
+button.chip.warn {
+  color: var(--pink);
+}
+
+.ex-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (max-width: 700px) {
+  .ex-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ex-slot {
+  display: flex;
+  min-width: 0;
+}
+
+.ex-slot > .ex-card {
+  flex: 1;
+}
+
+.ex-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ex-card.front {
+  border-color: var(--accent);
+}
+
+.ex-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ex-head img {
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+
+.ex-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+.ex-name .lvl {
+  font-weight: 700;
+  font-size: 12px;
+}
+
+.ex-name small {
+  flex-basis: 100%;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ex-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.ex-form select {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.ex-where {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.ex-card .buttons {
+  align-items: center;
+}
+
+/* 上一趟帶回什麼：太長就截斷，滑鼠停上去看全部 */
+.ex-last {
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-pic.hop .hero-img,
+  .hero-badge { animation: none; }
+  .bar > span { transition: none; }
+}
+
+.hero-info {
+  min-width: 0;
+}
+
+/* ---------------------------------------------------------------- 兌換 */
+
+.tr-points {
+  color: var(--accent);
+  font-size: 18px;
+}
+
+.tr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.tr-row .mat {
+  flex: 1;
+  min-width: 0;
+}
+
+.tr-cost {
+  font-weight: 700;
+  min-width: 40px;
+  text-align: right;
+}
+
+.tr-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 探險分頁上面的探路進度：地圖、最遠哪一層、進度條、次數 */
+.ex-sub {
+  margin: 4px 0 0;
+  font-size: 13px;
+}
+
+.ex-explore {
+  display: grid;
+  grid-template-columns: auto minmax(0, auto) 1fr auto;
+  gap: 4px 10px;
+  align-items: center;
+  font-size: 12px;
+}
+
+.ex-where-s {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ex-explore .ex-full {
+  grid-column: span 2;
+}
+
+/* ---------------------------------------------------------------- 成就 */
+
+.ach-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+@media (max-width: 700px) {
+  .ach-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ach {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--control);
+  min-width: 0;
+  opacity: 0.85;
+}
+
+.ach.done {
+  opacity: 1;
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.ach-icon {
+  font-size: 18px;
+  line-height: 1.2;
+}
+
+.ach-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ach-text small {
+  opacity: 0.75;
+}
+
+.ach-prog {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: center;
+  font-size: 11px;
+}
+
+.ach-prog .bar-num {
+  min-width: 0;
+}

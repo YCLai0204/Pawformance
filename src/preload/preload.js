@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('crabAPI', {
   onIdle: (cb) => ipcRenderer.on('idle', (_e, seconds) => cb(seconds)),
   onLeisure: (cb) => ipcRenderer.on('leisure', (_e, value) => cb(value)),
   onPointer: (cb) => ipcRenderer.on('pointer', (_e, pos) => cb(pos)),
+  onRpgFx: (cb) => ipcRenderer.on('rpg-fx', (_e, fx) => cb(fx)),
   salmonEggAt: (screenX) => ipcRenderer.send('salmon-egg-x', screenX),
   setExpanded: (value) => ipcRenderer.send('set-expanded', value),
   dropOnDisplay: (id) => ipcRenderer.send('drop-on-display', id),

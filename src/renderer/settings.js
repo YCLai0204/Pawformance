@@ -132,6 +132,7 @@ function render(next) {
   renderMascots(c.mascot)
   renderHello()
   renderSalmonEgg()
+  $('#open-adventure').disabled = !c.rpgEnabled
 
   const scale = $('#scale')
   if (document.activeElement !== scale) scale.value = String(c.scale)
@@ -435,6 +436,7 @@ scale.addEventListener('input', () => {
 
 $('#display').addEventListener('change', (e) => change({ displayId: Number(e.target.value) }))
 $('#temp-help').addEventListener('click', () => api.temperatureHelp())
+$('#open-adventure').addEventListener('click', () => api.openAdventure())
 for (const b of $$('[data-egg]')) b.addEventListener('click', () => api.testEgg(b.dataset.egg))
 $('#quit').addEventListener('click', () => api.quit())
 $('#relaunch').addEventListener('click', () => api.relaunch())
