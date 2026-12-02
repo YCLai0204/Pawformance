@@ -393,4 +393,67 @@ assert.deepStrictEqual(pt3.state.mascots.bird.ap, { str: 8, dex: 2, int: 0, luk:
 pt3.load({ mascots: { salmon: { level: 1, ap: { str: 40, dex: 40, int: 40, luk: 0 } } } })
 assert.strictEqual(sumAp(pt3.state.mascots.salmon.ap), 8, '改過的存檔點數太多會照比例縮回來')
 console.log('能力值 OK')
+// 關掉角色、地圖（設定的「造型包」分頁）
+const hd = new Rpg({ random, now: () => 1 })
+hd.setActive('crab')
+hd.setHidden({ mascots: ['bird', 'spoonbill', 'bear', 'nope'], regions: ['sky', 'nope'] })
+assert.deepStrictEqual(hd.visibleMascots(), D.MASCOT_ORDER.filter((id) => !['bird', 'spoonbill', 'bear'].includes(id)), '不認得的 id 不理')
+assert.deepStrictEqual(hd.visibleRegions(), ['land', 'water'])
+assert.deepStrictEqual(hd.view().visible.regions, ['land', 'water'])
+assert.strictEqual(hd.startExpedition('bear', 1).ok, false, '藏起來的不能派探險')
+hd.dispatchAll(1)
+assert.strictEqual(hd.state.mascots.bear.exped, null, '一鍵派出去會跳過藏起來的')
+assert(hd.state.mascots.turtle.exped, '看得到的照樣派')
+// 探險中被藏起來：時間停住，打開之後接著走
+hd.setHidden({})
+assert.strictEqual(hd.startExpedition('bear', 1).ok, true)
+const bearLeft = hd.state.mascots.bear.exped.left
+hd.setHidden({ mascots: ['bear'] })
+hd.tick(600, 'idle')
+assert.strictEqual(hd.state.mascots.bear.exped.left, bearLeft, '藏起來的探險時間停住')
+assert(hd.state.mascots.turtle.exped.left < 3600, '看得到的照樣走')
+assert.strictEqual(hd.recallExpedition('bear').ok, false, '藏起來的不能叫回來')
+hd.setHidden({})
+hd.tick(600, 'idle')
+assert(hd.state.mascots.bear.exped.left < bearLeft, '打開之後接著走')
+
+// 存檔裡認不得的（造型包被拿掉）：原封不動留著，裝回來就回來
+const gh = new Rpg({ random, now: () => 1 })
+const ghostItem = (id, extra) => ({ id, kind: 'acc', owner: null, region: 'ghost', layer: 0, cycle: 0, power: 1, rarity: 1, name: '幽靈飾品', main: { stat: 'luck', value: 1 }, subs: [], plus: 0, ...extra })
+gh.load({
+  mascots: {
+    crab: { level: 5, equip: { acc1: ghostItem(901) } },
+    'pack:hero': { level: 12, kills: 7, whatever: { a: 1 } },
+  },
+  bag: [ghostItem(902), ghostItem(903, { kind: 'weapon', owner: 'pack:hero' })],
+  pending: [ghostItem(904)],
+  explore: { ghost: { cycle: 1, layer: 2, digs: 3 } },
+  materials: { ghostmat: 5 },
+  collection: { 'ghost-tr': 2 },
+  nextId: 1000,
+})
+assert.strictEqual(gh.state.mascots.crab.equip.acc1, null, '穿著認不得的裝備：先脫下來收著')
+assert.deepStrictEqual(gh.state.stash.map((x) => x.id).sort(), [901, 902, 903, 904], '認不得的裝備都收進 stash')
+assert.strictEqual(gh.state.bag.length, 0)
+assert.deepStrictEqual(gh.state.mascots['pack:hero'], { level: 12, kills: 7, whatever: { a: 1 } }, '認不得的角色原封不動')
+assert.deepStrictEqual(gh.state.explore.ghost, { cycle: 1, layer: 2, digs: 3 })
+assert.strictEqual(gh.state.materials.ghostmat, 5)
+assert.strictEqual(gh.state.collection['ghost-tr'], 2)
+assert.deepStrictEqual(gh.view().visible.mascots, D.MASCOT_ORDER, '認不得的角色不會出現在清單')
+gh.tick(60, 'active') // 跑一下也不會壞
+// 存起來再讀（造型包還是沒裝）：照樣留著
+const ghSave = JSON.parse(JSON.stringify(gh.toJSON()))
+assert.strictEqual(ghSave.stash.length, 4)
+assert(ghSave.mascots['pack:hero'])
+// 造型包裝回來（這裡假裝 ghost 地圖又認得了）：裝備放回背包，屬於還不認得的角色的照樣收著
+D.REGIONS.ghost = { id: 'ghost', name: '幽靈地圖', mascots: [] }
+try {
+  const gh2 = new Rpg({ random, now: () => 1 })
+  gh2.load(ghSave)
+  assert.deepStrictEqual(gh2.state.bag.map((x) => x.id).sort(), [901, 902, 904], '認得了就放回背包')
+  assert.deepStrictEqual(gh2.state.stash.map((x) => x.id), [903], '主人還認不得的照樣收著')
+} finally {
+  delete D.REGIONS.ghost
+}
+console.log('關掉角色、地圖、認不得的存檔 OK')
 console.log('全部通過')

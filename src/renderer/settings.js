@@ -130,6 +130,7 @@ function render(next) {
   for (const box of $$('input[type=checkbox][data-key]')) box.checked = !!c[box.dataset.key]
 
   renderMascots(c.mascot)
+  renderContent()
   renderHello()
   renderSalmonEgg()
   $('#open-adventure').disabled = !c.rpgEnabled
@@ -381,8 +382,88 @@ $('#mascot').replaceChildren(
   }).filter(Boolean)
 )
 
+// ---------------------------------------------------------------- 造型包分頁：原本的地圖和角色
+
+const thumbCache = new Map()
+function cachedThumb(id) {
+  if (!thumbCache.has(id)) thumbCache.set(id, mascotThumb(id, 38))
+  return thumbCache.get(id)
+}
+
+/** 一張地圖一區：地圖的開關，底下是這張地圖的角色（按一下關掉、再按一下打開）。內容沒變就不重畫。 */
+let contentKey = ''
+function renderContent() {
+  const ct = state.content
+  const box = $('#content-list')
+  if (!ct || !box) return
+  const key = JSON.stringify([ct.regions, ct.hidden, state.config.hiddenMascots, state.config.hiddenRegions])
+  if (key === contentKey) return
+  contentKey = key
+  const hidM = state.config.hiddenMascots
+  const hidR = state.config.hiddenRegions
+  const visible = ct.regions.flatMap((r) => r.mascots).filter((id) => !ct.hidden.mascots.includes(id))
+  const nameOf = (id) => (MASCOTS.find((m) => m.id === id) || { name: id }).name
+  const toggle = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id])
+
+  box.replaceChildren(...ct.regions.map((r) => {
+    const regionOff = hidR.includes(r.id)
+    const wrap = document.createElement('div')
+    wrap.className = `content-region${regionOff ? ' off' : ''}`
+
+    const label = document.createElement('label')
+    label.className = 'check'
+    const input = document.createElement('input')
+    input.type = 'checkbox'
+    input.checked = !regionOff
+    // 關掉這張地圖之後一隻都不剩的話不能關
+    input.disabled = !regionOff && visible.every((id) => r.mascots.includes(id))
+    input.addEventListener('change', () => change({ hiddenRegions: toggle(hidR, r.id) }))
+    const text = document.createElement('span')
+    const strong = document.createElement('strong')
+    strong.textContent = r.name
+    const small = document.createElement('small')
+    small.textContent = regionOff ? '關掉了：地圖和角色都藏起來' : `${r.mascots.length} 隻角色・${r.mascots.map(nameOf).join('、')}`
+    text.append(strong, small)
+    label.append(input, text)
+
+    const row = document.createElement('div')
+    row.className = 'content-mascots'
+    for (const id of r.mascots) {
+      const on = !ct.hidden.mascots.includes(id)
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.className = `content-mascot${on ? ' on' : ''}`
+      b.setAttribute('aria-pressed', String(on))
+      b.disabled = regionOff || (on && visible.length === 1) // 最後一隻不能關
+      b.title = regionOff ? '地圖關掉了' : on ? (visible.length === 1 ? '至少要留一隻角色' : '按一下藏起來') : '按一下打開'
+      const url = cachedThumb(id)
+      if (url) {
+        const img = document.createElement('img')
+        img.src = url
+        img.alt = ''
+        img.width = 38
+        img.height = 38
+        b.append(img)
+      }
+      const name = document.createElement('span')
+      name.textContent = nameOf(id)
+      const note = document.createElement('small')
+      note.textContent = on ? '顯示' : '藏起來'
+      b.append(name, note)
+      b.addEventListener('click', () => change({ hiddenMascots: toggle(hidM, id) }))
+      row.append(b)
+    }
+    wrap.append(label, row)
+    return wrap
+  }))
+}
+
 /** 角色縮圖：選到的那一格亮起來。 */
 function renderMascots(id) {
+  // 「造型包」分頁關掉的角色不顯示；一排都關掉就整排藏起來
+  const hidden = (state.content && state.content.hidden.mascots) || []
+  for (const b of $$('#mascot .mascot')) b.hidden = hidden.includes(b.dataset.value)
+  for (const row of $$('#mascot .mascot-group')) row.hidden = !row.querySelector('.mascot:not([hidden])')
   for (const b of $$('#mascot .mascot')) {
     const on = b.dataset.value === id
     b.classList.toggle('on', on)

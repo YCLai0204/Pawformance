@@ -99,6 +99,7 @@ function freshState() {
     explore: freshExplore(), // 每張地圖探險自己往下探到哪：{ cycle, layer, digs }
     achievements: {},  // 達成的成就：{ id: 達成的時間 }
     counters: freshCounters(), // 成就要用、別的地方沒記的累計數字
+    stash: [],         // 屬於認不得的角色或地圖的裝備（造型包被拿掉）：先收著不顯示，裝回來就放回背包
   }
 }
 
@@ -111,6 +112,9 @@ class Rpg {
     this.active = 'crab'
     this.events = []
     this.lastBattle = null
+    // 設定裡關掉的角色、地圖（主程序照設定給，見 setHidden）：不顯示、不能派探險，探險中的先暫停；進度都留著
+    this.hidden = new Set()
+    this.hiddenRegions = new Set()
   }
 
   // ---------------------------------------------------------------- 存檔
@@ -143,13 +147,40 @@ class Rpg {
       delete s.mascots[id].points // 開發中的舊格式（乘法的能力點數），用不到了
       delete s.mascots[id].autoPoints
     }
-    s.bag = Array.isArray(raw.bag) ? raw.bag.filter(validItem) : []
-    s.pending = Array.isArray(raw.pending) ? raw.pending.filter(validItem) : []
+    // 認不得的角色（造型包被拿掉）：原封不動留在存檔裡，不顯示；同一個造型包裝回來就回來
+    for (const [id, m] of Object.entries(raw.mascots || {})) {
+      if (!D.MASCOTS[id] && m && typeof m === 'object') s.mascots[id] = m
+    }
+    // 裝備：屬於認不得的角色或地圖的先收進 stash；stash 裡現在認得的放回來（背包滿了就放「還沒收進背包」）
+    s.stash = Array.isArray(raw.stash) ? raw.stash.filter(validItem) : []
+    s.bag = []
+    s.pending = []
+    for (const it of Array.isArray(raw.bag) ? raw.bag.filter(validItem) : []) (knownItem(it) ? s.bag : s.stash).push(it)
+    for (const it of Array.isArray(raw.pending) ? raw.pending.filter(validItem) : []) (knownItem(it) ? s.pending : s.stash).push(it)
+    for (const id of D.MASCOT_ORDER) {
+      const eq = s.mascots[id].equip
+      for (const slot of SLOTS) {
+        const it = eq[slot]
+        if (!it) continue
+        if (!validItem(it)) eq[slot] = null
+        else if (!knownItem(it)) {
+          s.stash.push(it)
+          eq[slot] = null
+        }
+      }
+    }
+    s.stash = s.stash.filter((it) => {
+      if (!knownItem(it)) return true
+      ;(s.bag.length < D.BAG_SIZE ? s.bag : s.pending).push(it)
+      return false
+    })
     s.collection = raw.collection && typeof raw.collection === 'object' ? { ...raw.collection } : {}
     s.log = Array.isArray(raw.log) ? raw.log.slice(-LOG_MAX) : []
     s.newTreasures = Array.isArray(raw.newTreasures) ? raw.newTreasures.filter((id) => D.TREASURES[id]) : []
     s.points = Number.isInteger(raw.points) && raw.points > 0 ? raw.points : 0
     s.explore = freshExplore()
+    // 認不得的地圖探到哪：原封不動留著
+    for (const [r, x] of Object.entries(raw.explore || {})) if (!D.REGIONS[r] && x && typeof x === 'object') s.explore[r] = x
     for (const r of D.REGION_ORDER) {
       const x = (raw.explore || {})[r]
       if (x && [x.cycle, x.layer, x.digs].every(Number.isInteger) && x.cycle >= 0 && x.layer >= 0 && x.layer < D.MAPS[r].length && x.digs >= 0) {
@@ -197,6 +228,30 @@ class Rpg {
 
   mascot(id = this.active) {
     return this.state.mascots[id]
+  }
+
+  /**
+   * 設定裡關掉的角色和地圖（主程序照設定給）：mascots 是要藏的角色（已經包含關掉的地圖的角色），regions 是要藏的地圖。
+   * 藏起來的不顯示、不能派探險，探險中的時間先停住；等級、裝備、進度都留著，打開就回來。
+   */
+  setHidden({ mascots = [], regions = [] } = {}) {
+    this.hidden = new Set(mascots.filter((id) => D.MASCOTS[id]))
+    this.hiddenRegions = new Set(regions.filter((r) => D.REGIONS[r]))
+    return { ok: true }
+  }
+
+  isHidden(id) {
+    return this.hidden.has(id)
+  }
+
+  /** 看得到的角色（照 D.MASCOT_ORDER 的順序）。 */
+  visibleMascots() {
+    return D.MASCOT_ORDER.filter((id) => !this.hidden.has(id))
+  }
+
+  /** 看得到的地圖。 */
+  visibleRegions() {
+    return D.REGION_ORDER.filter((r) => !this.hiddenRegions.has(r))
   }
 
   region(id = this.active) {
@@ -295,7 +350,7 @@ class Rpg {
     if (m.exped) this.finishExpedition(id, true)
     for (const oid of D.MASCOT_ORDER) {
       const om = this.state.mascots[oid]
-      if (oid === id || !om.exped) continue
+      if (oid === id || !om.exped || this.hidden.has(oid)) continue // 藏起來的先停住
       om.exped.left = Math.max(0, om.exped.left - dt)
       if (om.exped.left === 0) this.finishExpedition(oid, false)
     }
@@ -536,7 +591,7 @@ class Rpg {
    * 而且之後自動再出發時跟著前線走（follow）；指定了哪一層就一直去那一層。
    */
   startExpedition(id, hours, cycle = null, layer = null) {
-    if (!D.MASCOT_ORDER.includes(id)) return { ok: false }
+    if (!D.MASCOT_ORDER.includes(id) || this.hidden.has(id)) return { ok: false }
     const m = this.state.mascots[id]
     if (id === this.active) return { ok: false, reason: `${D.MASCOTS[id].name}正在桌面上冒險，換別隻再派牠去` }
     if (m.exped) return { ok: false, reason: `${D.MASCOTS[id].name}已經在探險了` }
@@ -554,7 +609,7 @@ class Rpg {
     let n = 0
     for (const id of D.MASCOT_ORDER) {
       const m = this.state.mascots[id]
-      if (id === this.active || m.exped) continue
+      if (id === this.active || m.exped || this.hidden.has(id)) continue
       const last = m.expedLast
       const h = EXPED_HOURS.includes(hours) ? hours : last && EXPED_HOURS.includes(last.hours) ? last.hours : 8
       const fixed = last && !last.follow && this.canGo(this.region(id), last.cycle, last.layer)
@@ -566,7 +621,7 @@ class Rpg {
   /** 提早叫回來：照已經走的時間帶回東西，沒有長時間的加成。 */
   recallExpedition(id) {
     this.events = []
-    if (!D.MASCOT_ORDER.includes(id) || !this.state.mascots[id].exped) return { ok: false }
+    if (!D.MASCOT_ORDER.includes(id) || this.hidden.has(id) || !this.state.mascots[id].exped) return { ok: false }
     this.finishExpedition(id, true)
     return { ok: true, events: this.events }
   }
@@ -1264,6 +1319,7 @@ class Rpg {
       restSec: REST_SEC,
       lastBattle: this.lastBattle,
       apGain: F.AP_GAIN,
+      visible: { mascots: this.visibleMascots(), regions: this.visibleRegions() },
     }
   }
 }
@@ -1327,8 +1383,14 @@ function validExped(e, layers) {
   return { cycle: e.cycle, layer: e.layer, follow: !!e.follow, hours: e.hours, total: e.total, left: Math.min(e.left, e.total) }
 }
 
+/** 裝備的格式對不對（不管認不認得它的地圖和主人）。 */
 function validItem(it) {
-  return it && typeof it === 'object' && Number.isInteger(it.id) && ['weapon', 'armor', 'acc'].includes(it.kind) && it.main && D.REGIONS[it.region]
+  return it && typeof it === 'object' && Number.isInteger(it.id) && ['weapon', 'armor', 'acc'].includes(it.kind) && it.main && typeof it.region === 'string'
+}
+
+/** 認得這件裝備的地圖和主人（造型包被拿掉的話就認不得）。 */
+function knownItem(it) {
+  return !!D.REGIONS[it.region] && (!it.owner || !!D.MASCOTS[it.owner])
 }
 
 module.exports = { Rpg, ACTIVITY_MULT, ACTIVITY_NAME, SLOTS, WINS_FOR_BOSS, REST_SEC, HARD_CYCLE, EXPED_HOURS, materialName }

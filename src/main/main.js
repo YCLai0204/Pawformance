@@ -73,6 +73,8 @@ const DEFAULTS = {
   promotedTrayPaths: [],  // 已經自動設成「直接顯示在右下角」過的 exe 路徑
   salmonEgg: null,        // 彩蛋：黑熊吃掉鮭魚後留下的魚卵 { hatchAt: 孵化時間(ms), x: 螢幕座標 | null }，孵化前不能選鮭魚
   rpgEnabled: true,       // 冒險模式：桌面上那隻在背景升級、打怪，閒著的去探險挖寶（見 adventure.js）；關掉就完全不跑
+  hiddenMascots: [],      // 關掉不顯示的角色（設定視窗的「造型包」分頁）：不出現在桌面、角色列表、探險；進度留著
+  hiddenRegions: [],      // 關掉不顯示的地圖：那張地圖的角色也一起藏起來
 }
 
 // 有哪些吉祥物。新增動物時加在這裡，畫法與動作寫在 renderer，設定視窗的說明寫在 settings.js 的 MASCOTS
@@ -82,11 +84,37 @@ const NO_WINDOW_MASCOTS = ['turtle', 'salmon', 'dolphin']
 // 系統匣圖示：螃蟹跟著負載變色、小鳥搖頭動畫，其他動物用 window.MascotArt[id].renderIcon 畫一張固定的
 const STATIC_TRAY_MASCOTS = MASCOTS.filter((id) => id !== 'crab' && id !== 'bird')
 
+// 冒險模式的資料（地圖、每隻屬於哪張地圖），關掉角色、地圖的時候要用
+const D = require('../renderer/rpg-data')
+
+/** 不重複、都認得的 id 清單。 */
+const idList = (known) => (v) => Array.isArray(v) && v.every((x) => known.includes(x)) && new Set(v).size === v.length
+
+/** 實際藏起來的角色和地圖：關掉的角色，加上關掉的地圖的角色。c 沒給就是現在的設定。 */
+function hiddenSets(c = config) {
+  const regions = (c.hiddenRegions || []).filter((r) => D.REGIONS[r])
+  const mascots = new Set((c.hiddenMascots || []).filter((id) => MASCOTS.includes(id)))
+  for (const id of MASCOTS) if (D.MASCOTS[id] && regions.includes(D.MASCOTS[id].region)) mascots.add(id)
+  return { mascots: [...mascots], regions }
+}
+
+/** 看得到的角色（照 MASCOTS 的順序）。 */
+function visibleMascots(c = config) {
+  const hidden = hiddenSets(c).mascots
+  return MASCOTS.filter((id) => !hidden.includes(id))
+}
+
+/** 換成看得到的第一隻（現在這隻被藏起來的時候）；魚卵還沒孵化的鮭魚跳過。 */
+function firstVisibleMascot(c = config) {
+  const list = visibleMascots(c)
+  return list.find((id) => !(id === 'salmon' && c.salmonEgg)) || list[0] || DEFAULTS.mascot
+}
+
 // 設定視窗送來的值要先檢查，壞掉的值不能寫進設定檔
 const isBool = (v) => typeof v === 'boolean'
 const SETTING_RULES = {
   source: (v) => ['cpu', 'gpu', 'max'].includes(v),
-  mascot: (v) => MASCOTS.includes(v) && !(v === 'salmon' && config.salmonEgg), // 魚卵還沒孵化不能選鮭魚
+  mascot: (v) => MASCOTS.includes(v) && !(v === 'salmon' && config.salmonEgg) && !hiddenSets().mascots.includes(v), // 魚卵還沒孵化不能選鮭魚；藏起來的不能選
   roamScreen: isBool,
   renderMode: (v) => ['auto', 'cpu', 'gpu'].includes(v),
   scale: (v) => typeof v === 'number' && v >= 0.5 && v <= 2,
@@ -100,6 +128,8 @@ const SETTING_RULES = {
   showTray: isBool,
   startOnLogin: isBool,
   rpgEnabled: isBool,
+  hiddenMascots: idList(MASCOTS),
+  hiddenRegions: idList(D.REGION_ORDER),
 }
 
 // 系統匣圖示每 5% 一種顏色；Windows 在 100% / 150% / 200% 縮放下分別要 16 / 24 / 32px
@@ -194,6 +224,13 @@ function loadConfig() {
     config = { ...DEFAULTS }
   }
   if (!MASCOTS.includes(config.mascot)) config.mascot = DEFAULTS.mascot
+  config.hiddenMascots = Array.isArray(config.hiddenMascots) ? [...new Set(config.hiddenMascots.filter((id) => MASCOTS.includes(id)))] : []
+  config.hiddenRegions = Array.isArray(config.hiddenRegions) ? [...new Set(config.hiddenRegions.filter((r) => D.REGIONS[r]))] : []
+  if (!visibleMascots().length) {
+    config.hiddenMascots = []
+    config.hiddenRegions = []
+  }
+  if (hiddenSets().mascots.includes(config.mascot)) config.mascot = firstVisibleMascot()
   const egg = config.salmonEgg
   if (!egg || typeof egg.hatchAt !== 'number' || egg.hatchAt <= Date.now()) config.salmonEgg = null // 關著的時候孵化了
 }
@@ -294,7 +331,7 @@ function toggleGuests() {
     closeGuests()
     return
   }
-  const others = MASCOTS.filter((id) => id !== config.mascot && !(id === 'salmon' && config.salmonEgg))
+  const others = visibleMascots().filter((id) => id !== config.mascot && !(id === 'salmon' && config.salmonEgg))
   others.forEach((id, i) => {
     const g = new BrowserWindow({
       width: 800,
@@ -537,6 +574,7 @@ function initAdventure() {
     openSettings,
   })
   adventure.load()
+  adventure.setHidden(hiddenSets())
   adventure.setMascot(config.mascot)
   if (config.rpgEnabled) adventure.start()
 }
@@ -905,15 +943,18 @@ function scheduleSalmonHatch() {
  * 系統匣圖示一直都在（「在右下角顯示小圖示」關掉只是收進 ^ 裡），所以吉祥物和小圖示可以都關掉；
  * 不合法的變更回傳 false，設定視窗會把畫面還原。
  */
-function applySettings(patch) {
+function applySettings(patch, { auto = false } = {}) {
   const clean = {}
   for (const [key, value] of Object.entries(patch || {})) {
     if (SETTING_RULES[key] && SETTING_RULES[key](value)) clean[key] = value
   }
   if (!Object.keys(clean).length) return false
+  // 關掉角色、地圖：至少要留一隻看得到的
+  if (('hiddenMascots' in clean || 'hiddenRegions' in clean) && !visibleMascots({ ...config, ...clean }).length) return false
 
   // 彩蛋：正在用鮭魚的時候換成黑熊 → 黑熊把鮭魚吃掉，鮭魚留下一顆魚卵，孵化前不能再選鮭魚
-  if (clean.mascot === 'bear' && config.mascot === 'salmon') {
+  // （因為藏起來而自動換角色的時候不算）
+  if (!auto && clean.mascot === 'bear' && config.mascot === 'salmon') {
     clean.salmonEgg = { hatchAt: Date.now() + SALMON_HATCH_MS, x: null }
   }
   update(clean)
@@ -941,6 +982,15 @@ function applySettings(patch) {
       adventure.closeWindow()
     }
     if (tray) tray.setContextMenu(buildMenu()) // 選單裡的「冒險…」跟著出現、消失
+  }
+  if ('hiddenMascots' in clean || 'hiddenRegions' in clean) {
+    if (adventure) adventure.setHidden(hiddenSets())
+    // 桌面上這隻被藏起來：換成看得到的第一隻
+    if (hiddenSets().mascots.includes(config.mascot)) applySettings({ mascot: firstVisibleMascot() }, { auto: true })
+    if (guests.length) {
+      closeGuests()
+      toggleGuests()
+    }
   }
   return true
 }
@@ -982,11 +1032,15 @@ function applySettingsTitleBar() {
   } catch (_) { /* 舊版 Windows 不支援就維持原樣 */ }
 }
 
-function openSettings() {
+/** inactive：打開但不搶焦點（開發時截圖用，見 devCommand）。 */
+function openSettings({ inactive = false } = {}) {
   if (settingsWin && !settingsWin.isDestroyed()) {
     if (settingsWin.isMinimized()) settingsWin.restore()
-    settingsWin.show()
-    settingsWin.focus()
+    if (inactive) settingsWin.showInactive()
+    else {
+      settingsWin.show()
+      settingsWin.focus()
+    }
     return
   }
   const work = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
@@ -1024,7 +1078,10 @@ function openSettings() {
   settingsWin.loadFile(path.join(__dirname, '..', 'renderer', 'settings.html'))
   // ready-to-show 有時候很晚才來、甚至不來（視窗就一直藏著），所以頁面載入完也顯示一次當保險
   const reveal = () => {
-    if (settingsWin && !settingsWin.isDestroyed() && !settingsWin.isVisible()) settingsWin.show()
+    if (settingsWin && !settingsWin.isDestroyed() && !settingsWin.isVisible()) {
+      if (inactive) settingsWin.showInactive()
+      else settingsWin.show()
+    }
   }
   settingsWin.once('ready-to-show', reveal)
   settingsWin.webContents.once('did-finish-load', () => setTimeout(reveal, 300))
@@ -1045,6 +1102,11 @@ function settingsState() {
       primary: d.id === primaryId,
     })),
     metrics: lastMetrics,
+    // 「造型包」分頁：原本的地圖和每張地圖的角色，可以一個一個關
+    content: {
+      regions: D.REGION_ORDER.map((r) => ({ id: r, name: D.REGIONS[r].name, mascots: D.REGIONS[r].mascots.filter((id) => MASCOTS.includes(id)) })),
+      hidden: hiddenSets(),
+    },
     // 繪圖方式：active 是這次啟動實際在用的；設定改了但還沒重新啟動的話 pending 是 true
     render: { ...startupRender, next: decideRender(config.renderMode).active },
   }
@@ -1292,6 +1354,15 @@ function devCommand(argv) {
   }
   const shot = arg('dev-shot')
   if (!shot) return false
+  // 截圖前在頁面上跑的程式：--dev-js=…，或程式太長、塞不進命令列的時候 --dev-jsfile=.tmp/x.js（只讀專案裡的 .tmp）
+  const devJs = () => {
+    const file = arg('dev-jsfile')
+    if (file) {
+      const p = path.resolve(app.getAppPath(), file)
+      if (p.startsWith(path.join(app.getAppPath(), '.tmp'))) return fs.readFileSync(p, 'utf8')
+    }
+    return arg('dev-js')
+  }
   const name = shot.replace(/[^a-z0-9-]/gi, '')
   const out = (i) => path.join(app.getAppPath(), '.tmp', `shot-${name}${i ? `-${i + 1}` : ''}.png`)
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -1318,6 +1389,12 @@ function devCommand(argv) {
   }, 1500)
   if (shot === 'mascot') {
     if (win && !win.isDestroyed()) capture(win)
+  } else if (shot.startsWith('settings')) {
+    // 設定視窗：--dev-shot=settings-skins 打開設定視窗（不搶焦點）、切到那一頁，截完就關掉
+    const tab = shot.split('-')[1] || 'mascot'
+    const wasOpen = settingsWin && !settingsWin.isDestroyed()
+    openSettings({ inactive: true })
+    capture(settingsWin, `showTab(${JSON.stringify(tab)});${devJs() || ''}`, !wasOpen)
   } else if (adventure) {
     // 冒險視窗的分頁；打開但不搶焦點，截完就關掉。js 是截圖前在頁面上跑的（例如打開某件裝備的小視窗）
     // shot=current：使用者已經開著的冒險視窗，照原樣截目前看到的那一段，不換頁也不關
@@ -1325,13 +1402,7 @@ function devCommand(argv) {
       if (adventure.isOpen()) capture(adventure.openWindow({ inactive: true }), null, false)
       return true
     }
-    // --dev-jsfile=.tmp/x.js：程式太長、塞不進命令列的時候改從檔案讀（只讀專案裡的 .tmp）
-    const file = arg('dev-jsfile')
-    let js = arg('dev-js')
-    if (file) {
-      const p = path.resolve(app.getAppPath(), file)
-      if (p.startsWith(path.join(app.getAppPath(), '.tmp'))) js = fs.readFileSync(p, 'utf8')
-    }
+    const js = devJs()
     const w = adventure.openWindow({ inactive: true })
     capture(w, `showTab(${JSON.stringify(shot.split('-')[0])});${js || ''}`, true)
   }

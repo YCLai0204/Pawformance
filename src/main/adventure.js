@@ -399,6 +399,11 @@ function createAdventure(hooks) {
     },
     start,
     stop,
+    /** 設定裡關掉的角色和地圖（hiddenSets 算好的）。 */
+    setHidden(h) {
+      rpg.setHidden(h)
+      pushState(true)
+    },
     setMascot(id) {
       // 換上來的那隻正在探險的話會提早回來（有事件要冒提示）
       handle(rpg.setActive(id))

@@ -494,6 +494,67 @@ h2 {
   color: var(--muted);
 }
 
+.mascot[hidden],
+.mascot-group[hidden] {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- 造型包分頁 */
+
+.content-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.content-mascots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0 50px;
+}
+
+.content-mascot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 72px;
+  padding: 4px 6px 3px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: var(--control);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.content-mascot small {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.content-mascot.on {
+  border-color: var(--accent);
+}
+
+/* 藏起來的：圖變淡、變灰 */
+.content-mascot:not(.on) img {
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+
+.content-mascot:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.content-region.off .content-mascots {
+  opacity: 0.5;
+}
+
 .mascot-note:empty {
   display: none;
 }

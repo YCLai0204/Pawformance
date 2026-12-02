@@ -148,6 +148,10 @@ function me() {
   return S.mascots[S.active]
 }
 
+/** 看得到的角色和地圖（設定的「造型包」分頁可以一個一個關；材料、背包、圖鑑的總數照樣算全部的）。 */
+const vMascots = () => (S.visible ? S.visible.mascots : D.MASCOT_ORDER)
+const vRegions = () => (S.visible ? S.visible.regions : D.REGION_ORDER)
+
 /**
  * 倒數（休息、下一隻敵人、下一次挖到）：主程序每 5 秒才送一次狀態，中間這邊自己每秒扣，
  * 數字才會一秒一秒跑，不會一次跳 5 秒。
@@ -442,7 +446,7 @@ function renderChar() {
     </div>`
   }).join('')
 
-  const friends = D.MASCOT_ORDER.map((fid) => {
+  const friends = vMascots().map((fid) => {
     const f = S.mascots[fid]
     return `<div class="mini ${fid === id ? 'on' : ''}" title="${esc(D.REGIONS[D.MASCOTS[fid].region].name)}">
       ${img(mascotThumb(fid, 38), 38)}
@@ -450,7 +454,7 @@ function renderChar() {
       <span class="lvl">Lv.${f.level}${f.rebirths ? ` ★${f.rebirths}` : ''}</span>
     </div>`
   }).join('')
-  const resonance = D.REGION_ORDER.map((r) => `${D.REGIONS[r].name}共鳴 +${S.resonance[r]}%`).join('・')
+  const resonance = vRegions().map((r) => `${D.REGIONS[r].name}共鳴 +${S.resonance[r]}%`).join('・')
 
   const better = betterGear()
   setHTML($('#panel-char'), `
@@ -609,7 +613,7 @@ function renderStageText() {
   else if (S.nextEncounter !== null) wait = `⚔️ 下一隻敵人大約 ${mmss(left(S.nextEncounter))} 後出現`
   else wait = ''
   setHTML($('#stage-head'), `<b>${esc(D.MAPS[S.region][p.layer].name)}</b><span class="note">${wait}</span>`)
-  const out = D.MASCOT_ORDER.filter((id) => S.mascots[id].exped).length
+  const out = vMascots().filter((id) => S.mascots[id].exped).length
   setHTML($('#stage-foot'), `
     <span class="note">⚔️ 打贏 ${m.kills.toLocaleString()} 場・🧭 ${out ? `${out} 隻夥伴在探險` : '沒有夥伴在探險，挖寶要派夥伴去'}</span>
     <button type="button" class="btn small" data-action="replay" ${S.lastBattle ? '' : 'disabled'}>重播上一場</button>`)
@@ -619,7 +623,7 @@ function renderStageText() {
 
 /** 標頭的探險小標籤：幾隻在外面、最快的多久回來；沒人出去就提醒。 */
 function expedChip() {
-  const out = D.MASCOT_ORDER.map((id) => S.mascots[id].exped).filter(Boolean)
+  const out = vMascots().map((id) => S.mascots[id].exped).filter(Boolean)
   if (!out.length) return '<button type="button" class="chip warn" data-action="tab-exped" title="挖寶要派閒著的夥伴去探險">🧭 沒有夥伴在探險</button>'
   const soon = Math.min(...out.map((e) => e.left))
   return `<button type="button" class="chip" data-action="tab-exped" title="點一下看探險">🧭 ${out.length} 隻在探險・最快 ${hms(left(soon))} 回來</button>`
@@ -718,11 +722,14 @@ function exploreLine(region) {
  */
 function renderExped() {
   const panel = $('#panel-exped')
-  if (!panel.querySelector('.ex-grid')) {
+  // 看得到的夥伴變了（設定裡關掉、打開角色）就整個重建
+  const ids = vMascots().join(',')
+  if (!panel.querySelector('.ex-grid') || panel.dataset.ids !== ids) {
+    panel.dataset.ids = ids
     panel._html = null
-    panel.innerHTML = `<div class="ex-top"></div><div class="ex-grid">${D.MASCOT_ORDER.map((id) => `<div class="ex-slot" data-ex="${id}"></div>`).join('')}</div>`
+    panel.innerHTML = `<div class="ex-top"></div><div class="ex-grid">${vMascots().map((id) => `<div class="ex-slot" data-ex="${id}"></div>`).join('')}</div>`
   }
-  const idle = D.MASCOT_ORDER.filter((id) => id !== S.active && !S.mascots[id].exped).length
+  const idle = vMascots().filter((id) => id !== S.active && !S.mascots[id].exped).length
   setHTML(panel.querySelector('.ex-top'), `
     <section class="card">
       <div class="card-head">
@@ -731,13 +738,13 @@ function renderExped() {
       </div>
       <p class="note">挖寶只在探險裡：桌面上那隻在前線打怪，其他夥伴可以派去這張地圖有夥伴到過的任何一層。時間到帶回強化材料、收藏品和一點經驗（前線的 1/4）；挖掘速度越高挖越多，幸運越高越容易挖到收藏品。只算程式開著的時間。</p>
       <h3 class="ex-sub">🗺️ 探路進度 <span class="note">在最遠那一層探險挖滿次數，這張地圖的夥伴就能再往下一層（只能探到這一輪的第 5 層）</span></h3>
-      <div class="ex-explore">${D.REGION_ORDER.map(exploreLine).join('')}</div>
+      <div class="ex-explore">${vRegions().map(exploreLine).join('')}</div>
       <label class="check">
         <input type="checkbox" data-action="autoExped" ${S.settings.autoExped ? 'checked' : ''} />
         <span><strong>回來後自動再出發</strong><small>同樣的時間；選「跟著前線」的會去現在最遠的那一層</small></span>
       </label>
     </section>`)
-  for (const id of D.MASCOT_ORDER) {
+  for (const id of vMascots()) {
     const slot = panel.querySelector(`[data-ex="${id}"]`)
     if (slot.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') continue
     setHTML(slot, expedCard(id))
@@ -1807,9 +1814,9 @@ function renderBag() {
   const full = S.bag.length >= D.BAG_SIZE
   let whoOptions = ''
   if (ui.bagGroup === 'excl') {
-    whoOptions = `<select class="small" data-action="bagWho"><option value="">每一隻</option>${D.MASCOT_ORDER.map((id) => `<option value="${id}" ${ui.bagWho === id ? 'selected' : ''}>${esc(mname(id))}</option>`).join('')}</select>`
+    whoOptions = `<select class="small" data-action="bagWho"><option value="">每一隻</option>${vMascots().map((id) => `<option value="${id}" ${ui.bagWho === id ? 'selected' : ''}>${esc(mname(id))}</option>`).join('')}</select>`
   } else if (ui.bagGroup === 'acc') {
-    whoOptions = `<select class="small" data-action="bagWho"><option value="">每張地圖</option>${D.REGION_ORDER.map((r) => `<option value="${r}" ${ui.bagWho === r ? 'selected' : ''}>${esc(D.REGIONS[r].series)}（${esc(D.REGIONS[r].name)}）</option>`).join('')}</select>`
+    whoOptions = `<select class="small" data-action="bagWho"><option value="">每張地圖</option>${vRegions().map((r) => `<option value="${r}" ${ui.bagWho === r ? 'selected' : ''}>${esc(D.REGIONS[r].series)}（${esc(D.REGIONS[r].name)}）</option>`).join('')}</select>`
   }
   const sorts = [['rarity', '稀有度'], ['plus', '強化等級'], ['score', '強度'], ['slot', '裝備欄位'], ['time', '拿到的時間']]
   const mats = D.REGION_ORDER.flatMap((r) => [D.REGIONS[r].materials.common, D.REGIONS[r].materials.rare])
@@ -1861,7 +1868,7 @@ function renderBag() {
 let bookNew = new Set()
 
 function renderBook() {
-  const region = ui.bookRegion || S.region
+  const region = vRegions().includes(ui.bookRegion) ? ui.bookRegion : S.region
   const reg = D.REGIONS[region]
   const map = D.MAPS[region]
   const have = (tr) => S.collection[tr.id] > 0
@@ -1889,7 +1896,7 @@ function renderBook() {
   setHTML($('#panel-book'), `
     <section class="card">
       <div class="toolbar">
-        <div class="seg">${D.REGION_ORDER.map((r) => `<button type="button" data-action="bookRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
+        <div class="seg">${vRegions().map((r) => `<button type="button" data-action="bookRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
         <span class="note">這張地圖 <b>${got}</b> / 20・困難限定 <b>${gotHard}</b> / ${map.length}・全部 <b>${all}</b> / ${total}</span>
       </div>
       ${got === 20 ? `<p class="note good">🏅 集滿了！得到稱號「${esc(reg.title)}」</p>` : `<p class="note">${esc(reg.name)}的收藏品要派${esc(reg.mascots.map(mname).join('、'))}去探險才挖得到。集滿一層，這張地圖的吉祥物幸運 +2%；集滿整張地圖有稱號。最右邊一排是困難以上的輪次才挖得到的（不算在集滿裡）。同一種多的可以到「兌換」換成點數。</p>`}
@@ -1950,10 +1957,10 @@ function renderTrade() {
   const pts = S.points
   const ti = S.tradeIn
   const can = (cost) => (S.enabled && pts >= cost ? '' : 'disabled')
-  const who = (action, cur) => `<select class="small" data-action="${action}" aria-label="給誰">${D.MASCOT_ORDER.map((id) => `<option value="${id}" ${cur === id ? 'selected' : ''}>${esc(mname(id))}${id === S.active ? '（桌面上）' : ''}</option>`).join('')}</select>`
+  const who = (action, cur) => `<select class="small" data-action="${action}" aria-label="給誰">${vMascots().map((id) => `<option value="${id}" ${cur === id ? 'selected' : ''}>${esc(mname(id))}${id === S.active ? '（桌面上）' : ''}</option>`).join('')}</select>`
 
   // 材料：選一張地圖，普通材料和稀有材料各一列
-  const region = ui.tradeRegion || S.region
+  const region = vRegions().includes(ui.tradeRegion) ? ui.tradeRegion : S.region
   const matRow = (kind) => {
     const mt = D.REGIONS[region].materials[kind]
     const def = sh.mats[kind]
@@ -1968,7 +1975,7 @@ function renderTrade() {
   }
 
   // 裝備：給誰、哪一格，會是那隻的地圖最遠那一層的裝備
-  const owner = D.MASCOTS[ui.tradeWho] ? ui.tradeWho : S.active
+  const owner = vMascots().includes(ui.tradeWho) ? ui.tradeWho : S.active
   const slot = ui.tradeSlot || 'weapon'
   const g = sh.gearLevel[owner]
   const oreg = D.REGIONS[D.MASCOTS[owner].region]
@@ -1977,7 +1984,7 @@ function renderTrade() {
   const gearBtns = [1, 2, 3].map((r) => `<button type="button" class="btn small r${r} rbtn" data-action="buy-gear" data-rarity="${r}" ${bagFull ? 'disabled' : can(sh.gear[r])}>${rname(r)} ${sh.gear[r]} 點</button>`).join('')
 
   // 經驗：升下一級所需的一部分
-  const ex = D.MASCOTS[ui.tradeExpWho] ? ui.tradeExpWho : S.active
+  const ex = vMascots().includes(ui.tradeExpWho) ? ui.tradeExpWho : S.active
   const em = S.mascots[ex]
   const capped = !em.need
   const gain = Math.max(1, Math.round(em.need * sh.exp.part))
@@ -1994,7 +2001,7 @@ function renderTrade() {
     <section class="card">
       <div class="card-head">
         <h2><span class="h-icon" aria-hidden="true">🧱</span>換材料</h2>
-        <div class="seg">${D.REGION_ORDER.map((r) => `<button type="button" data-action="tradeRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
+        <div class="seg">${vRegions().map((r) => `<button type="button" data-action="tradeRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
       </div>
       ${matRow('common')}
       ${matRow('rare')}
@@ -2384,7 +2391,7 @@ document.addEventListener('click', async (e) => {
     case 'exped-all': {
       // 每隻照自己在畫面上選的出發；沒動過的就照上一趟
       let n = 0
-      for (const mid of D.MASCOT_ORDER) {
+      for (const mid of vMascots()) {
         if (mid === S.active || S.mascots[mid].exped) continue
         const c = expedChoice(mid)
         const [cy, ly] = c.dest === 'follow' ? [null, null] : c.dest.split('-').map(Number)
@@ -2402,7 +2409,7 @@ document.addEventListener('click', async (e) => {
     case 'tradeRegion': ui.tradeRegion = el.dataset.value; renderTrade(); break
     case 'tradeSlot': ui.tradeSlot = el.dataset.value; renderTrade(); break
     case 'buy-mat': {
-      const region = ui.tradeRegion || S.region
+      const region = vRegions().includes(ui.tradeRegion) ? ui.tradeRegion : S.region
       const res = await act('buyMaterial', region, el.dataset.kind, Number(el.dataset.times))
       if (res && res.ok) {
         const mt = D.REGIONS[region].materials[el.dataset.kind]
@@ -2411,14 +2418,14 @@ document.addEventListener('click', async (e) => {
       break
     }
     case 'buy-gear': {
-      const owner = D.MASCOTS[ui.tradeWho] ? ui.tradeWho : S.active
+      const owner = vMascots().includes(ui.tradeWho) ? ui.tradeWho : S.active
       const res = await act('buyGear', owner, ui.tradeSlot || 'weapon', Number(el.dataset.rarity))
       const f = res && res.ok && findItem(res.item)
       if (f) openModal({ kind: 'item', id: f.it.id })
       break
     }
     case 'buy-exp': {
-      const id = D.MASCOTS[ui.tradeExpWho] ? ui.tradeExpWho : S.active
+      const id = vMascots().includes(ui.tradeExpWho) ? ui.tradeExpWho : S.active
       const res = await act('buyExp', id)
       if (res && res.ok) toast(`${mname(id)}經驗增加了`)
       break

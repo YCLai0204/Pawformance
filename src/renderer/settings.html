@@ -43,6 +43,7 @@
     <nav class="tabs" role="tablist" aria-label="設定分類">
       <button type="button" role="tab" id="tab-mascot" data-tab="mascot" aria-controls="panel-mascot"><span class="tab-icon" aria-hidden="true">🐾</span>吉祥物</button>
       <button type="button" role="tab" id="tab-fun" data-tab="fun" aria-controls="panel-fun"><span class="tab-icon" aria-hidden="true">✨</span>小動作</button>
+      <button type="button" role="tab" id="tab-skins" data-tab="skins" aria-controls="panel-skins"><span class="tab-icon" aria-hidden="true">📦</span>造型包</button>
       <button type="button" role="tab" id="tab-system" data-tab="system" aria-controls="panel-system"><span class="tab-icon" aria-hidden="true">⚙️</span>系統</button>
       <button type="button" role="tab" id="tab-test" data-tab="test" aria-controls="panel-test" hidden><span class="tab-icon" aria-hidden="true">🧪</span>測試</button>
     </nav>
@@ -138,6 +139,15 @@
           <button type="button" class="btn" id="open-adventure">打開冒險視窗</button>
         </div>
         <p class="hint">打字、玩遊戲時經驗漲比較快，一樣只數按了幾下；程式關著的時候不會成長。</p>
+      </section>
+    </div>
+
+    <!-- 造型包：原本的地圖和角色可以一個一個關（之後還會放匯入的造型包） -->
+    <div class="panel" role="tabpanel" id="panel-skins" aria-labelledby="tab-skins" data-panel="skins" hidden>
+      <section class="card">
+        <h2><span class="h-icon" aria-hidden="true">🗺️</span>原本的地圖和角色</h2>
+        <div class="content-list" id="content-list"></div>
+        <p class="hint">關掉的不會出現在桌面、角色列表、探險、地圖和圖鑑；等級、裝備、圖鑑都留著，打開就回來。關掉地圖，那張地圖的角色也會一起藏起來；至少要留一隻角色。</p>
       </section>
     </div>
 
