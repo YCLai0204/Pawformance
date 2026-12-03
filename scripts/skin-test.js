@@ -90,6 +90,19 @@ fails('empty-variants', (p) => { p.characters[0].anims.walk = [] }, '版本')
 fails('too-many-variants', (p) => { p.characters[0].anims.walk = Array(9).fill(p.characters[0].anims.walk) }, '版本')
 fails('bad-variant', (p) => { p.characters[0].anims.walk = [p.characters[0].anims.walk, { sheet: 'nope' }] }, 'walk[1]')
 fails('bad-ap', (p) => { p.characters[0].ap = { str: -1 } }, 'ap')
+fails('float-ap', (p) => { p.characters[0].ap = { str: 2.5, dex: 5.5 } }, 'ap')
+// ap 是 Lv.1 的 8 點怎麼分：加起來剛好 8 照寫的；舊的比重照比例換成 8 點（不提醒）；都是 0 就平均
+{
+  const r = broken('ap-weights', (p) => { p.characters[0].ap = { str: 100, dex: 50, int: 0, luk: 0 } })
+  assert(r.ok && !r.warnings.some((w) => w.includes('.ap')), 'ap 舊的比重：照比例換，不提醒')
+  assert.deepStrictEqual(r.pack.characters[0].ap, { str: 5, dex: 3, int: 0, luk: 0 })
+  const z = broken('ap-zero', (p) => { p.characters[0].ap = { str: 0 } })
+  assert(z.ok && z.pack.characters[0].ap === null, 'ap 都是 0：平均')
+}
+for (const w of [{ str: 3, dex: 1, int: 2, luk: 1 }, { str: 1, dex: 1, int: 1, luk: 1 }, { str: 9, dex: 9, int: 9, luk: 1 }]) {
+  const a = S.apToStart(w)
+  assert.strictEqual(a.str + a.dex + a.int + a.luk, S.AP_START, `換成 8 點：${JSON.stringify(w)}`)
+}
 fails('not-json', () => {}, '讀不懂', (dir) => fs.writeFileSync(path.join(dir, 'pack.json'), '{ oops'))
 fails('big-json', () => {}, '太大', (dir) => fs.writeFileSync(path.join(dir, 'pack.json'), ' '.repeat(1024 * 1024 + 10)))
 // 資料夾裡的捷徑（junction）指到外面：圖片不能透過它讀到造型包外面的檔案
@@ -159,7 +172,13 @@ let clock = 0
 const rpg = new Rpg({ random, now: () => clock })
 rpg.setActive('sample:swordsman')
 assert.strictEqual(rpg.region(), 'sample:island')
-assert.deepStrictEqual(rpg.mascot().ap, F.defaultAp('sample:swordsman', 1), '造型包的角色照 pack.json 的 ap 比重')
+assert.deepStrictEqual(rpg.mascot().ap, { str: 4, dex: 1, int: 2, luk: 1 }, '造型包的角色 Lv.1 照 pack.json 的 ap')
+{
+  // 重新設定「照預設」：照 Lv.1 的比例把現在的點數全部分完（同原本的吉祥物）
+  const d = F.defaultAp('sample:swordsman', 30)
+  assert.strictEqual(d.str + d.dex + d.int + d.luk, F.apTotal(30), 'Lv.30 的點數全部分完')
+  assert(d.str > d.int && d.int > d.dex, '照 4：1：2：1 的比例')
+}
 rpg.dispatchAll(8)
 assert(rpg.state.mascots['sample:archer'].exped, '同地圖的造型包角色可以派探險')
 let battles = 0

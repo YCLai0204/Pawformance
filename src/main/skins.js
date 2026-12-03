@@ -41,6 +41,25 @@ const ENEMY_ANIMS = ['idle', 'walk', 'hit', 'die', 'attack']
 const SIG_STATS = ['atkP', 'defP', 'hpP', 'spdP', 'crit', 'critDmg', 'eva', 'dig', 'luck', 'regen']
 const ARMOR_MAIN = ['hp', 'def']
 
+// 能力值：Lv.1 一開始有 8 點（同 rpg/formulas.js 的 apTotal(1)）
+const AP_KEYS = ['str', 'dex', 'int', 'luk']
+const AP_START = 8
+
+/** 照比例換成剛好 8 點（最大餘數法：先取整數部分，剩下的給小數部分最大的）。 */
+function apToStart(w) {
+  const sum = AP_KEYS.reduce((n, k) => n + w[k], 0)
+  const exact = AP_KEYS.map((k) => (w[k] / sum) * AP_START)
+  const out = exact.map(Math.floor)
+  let left = AP_START - out.reduce((a, b) => a + b, 0)
+  const order = exact.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1])
+  for (const [, i] of order) {
+    if (left <= 0) break
+    out[i]++
+    left--
+  }
+  return Object.fromEntries(AP_KEYS.map((k, i) => [k, out[i]]))
+}
+
 function skinsDir(userData) {
   return path.join(userData, 'skins')
 }
@@ -443,12 +462,18 @@ function validatePack(dir) {
     // aquatic：一直待在水裡、不上岸（像魚、海豚）；沒寫的話像綠蠵龜，會上岸用 walk 爬
     if (c.aquatic !== undefined && typeof c.aquatic !== 'boolean') err(`${where}.aquatic`, '要是 true 或 false')
     else if (c.aquatic && move !== 'swim') err(`${where}.aquatic`, '只有游的角色（move 是 swim）可以設 aquatic')
+    // ap：Lv.1 的 8 點怎麼分（同原本的吉祥物，之後升級的點數玩家自己加；重新設定「照預設」時照這個比例分完）。
+    // 舊的寫法是 0～100 的比重：照比例換成 8 點
     let ap = null
     if (c.ap !== undefined) {
-      if (!c.ap || typeof c.ap !== 'object' || !['str', 'dex', 'int', 'luk'].every((k) => c.ap[k] === undefined || (typeof c.ap[k] === 'number' && c.ap[k] >= 0 && c.ap[k] <= 100))) {
-        err(`${where}.ap`, '要是 { str, dex, int, luk }，每項 0～100 的比重')
-      } else ap = { str: c.ap.str || 0, dex: c.ap.dex || 0, int: c.ap.int || 0, luk: c.ap.luk || 0 }
-      if (ap && !(ap.str + ap.dex + ap.int + ap.luk > 0)) ap = null
+      if (!c.ap || typeof c.ap !== 'object' || !AP_KEYS.every((k) => c.ap[k] === undefined || (Number.isInteger(c.ap[k]) && c.ap[k] >= 0 && c.ap[k] <= 100))) {
+        err(`${where}.ap`, `要是 { str, dex, int, luk }：Lv.1 的 ${AP_START} 點怎麼分，加起來剛好 ${AP_START}`)
+      } else {
+        ap = { str: c.ap.str || 0, dex: c.ap.dex || 0, int: c.ap.int || 0, luk: c.ap.luk || 0 }
+        const sum = AP_KEYS.reduce((n, k) => n + ap[k], 0)
+        if (!sum) ap = null // 都是 0：平均分
+        else if (sum !== AP_START) ap = apToStart(ap) // 不用提醒（使用者不要），照比例換好就好
+      }
     }
     const gear = (g, kind, w) => {
       g = g || {}
@@ -564,5 +589,5 @@ function sheetDataUrl(userData, packs, packId, sheetId) {
 
 module.exports = {
   validatePack, loadPacks, importPack, removePack, sheetDataUrl, skinsDir, insideFolder, pngSize,
-  LIMITS, CHAR_ANIMS, ENEMY_ANIMS, FORMAT, PACK_ID, LOCAL_ID, LAYERS,
+  LIMITS, CHAR_ANIMS, ENEMY_ANIMS, FORMAT, PACK_ID, LOCAL_ID, LAYERS, AP_START, apToStart,
 }

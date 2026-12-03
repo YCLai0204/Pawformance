@@ -71,7 +71,7 @@ const STAR_WEIGHT = { 1: 1, 2: 4, 3: 8 }
  */
 function defaultAp(mascotId, level) {
   const def = D.MASCOTS[mascotId]
-  // 造型包的角色：照 pack.json 的 ap（比重），沒給就平均
+  // 造型包的角色：pack.json 的 ap 是 Lv.1 那 8 點怎麼分，照這個比例把現在的點數分完（同原本的照 ★ 數）；沒給就平均
   if (!def.stars) {
     const w = def.ap || { str: 1, dex: 1, int: 1, luk: 1 }
     return distributeAp({ str: 0, dex: 0, int: 0, luk: 0 }, apTotal(level), w)

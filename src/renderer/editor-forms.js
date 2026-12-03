@@ -328,18 +328,7 @@ function renderChars() {
     })
     move.append(el('label', { class: 'ed-inline' }, aq, '一直待在水裡、不上岸（像魚）'))
   }
-  if (c.ap !== undefined && !isObj(c.ap)) delete c.ap
-  const apBox = el('div', { class: 'ed-row' })
-  const ap = isObj(c.ap) ? c.ap : {}
-  for (const [k, label] of [['str', '力量 STR'], ['dex', '敏捷 DEX'], ['int', '智力 INT'], ['luk', '幸運 LUK']]) {
-    const i = numIn(ap, k, 0, 100, { placeholder: '0' })
-    i.addEventListener('change', () => {
-      // 四個都空的話整個拿掉（照預設）
-      if (Object.keys(ap).length) c.ap = ap
-      else delete c.ap
-    })
-    apBox.append(el('label', { class: 'ed-inline' }, label, i))
-  }
+  const apBox = apField(c)
   box.append(el('div', { class: 'card' },
     el('h2', { text: '角色' }),
     field('id', idIn(c, () => usedIds('char', c.id)), '存檔裡用 id 記等級、裝備；玩過之後再改的話進度會對不上'),
@@ -347,7 +336,7 @@ function renderChars() {
     field('地圖', selectIn(c, 'map', maps.map((m) => [m.id, `${m.name || m.id}（${m.id}）`]), { none: maps.length ? '（還沒選）' : '（先新增一張地圖）' }), '只有這張地圖的角色進得去，冒險時在這張地圖打怪'),
     field('個性', textIn(c, 'trait', { max: 60, placeholder: '一句話介紹，冒險視窗的角色頁會顯示' })),
     field('大小', numIn(c, 'size', 24, 256, { placeholder: '64' }), '桌面上頭頂離腳底多高（px，大小 100% 時），24～256，沒填是 64'),
-    field('能力比重', apBox, '升級加點的參考比重（0～100，例如力量 3、敏捷 1 就是比較會加力量），四個都空的話照預設'),
+    field('Lv.1 的點數', apBox, `跟原本的吉祥物一樣，Lv.1 有 ${AP_START} 點，這裡決定一開始怎麼分；之後升級的點數玩家自己加，重新設定「恢復原本的加法」時照這個比例把全部點數分完。全部 0 的話平均分`),
     field('移動方式', move, '桌面上怎麼動：走路型有爬牆、倒掛的圖會爬，飛行型、游泳型要有 fly、swim 的圖'),
   ))
   box.append(animsCard(c, CHAR_ACT_GROUPS, ['idle', 'walk'], `c${ci}`, 'characters', back))
@@ -358,6 +347,81 @@ function renderChars() {
     markDirty()
     renderChars()
   } }), el('span', { class: 'ed-note', text: '刪掉之後記得儲存；冒險的進度還留在存檔裡' })))
+}
+
+// ---------------------------------------------------------------- Lv.1 的點數
+
+const AP_START = 8 // Lv.1 一開始有幾點（同 skins.js、rpg/formulas.js）
+const AP_ROWS = [['str', '力量 STR'], ['dex', '敏捷 DEX'], ['int', '智力 INT'], ['luk', '幸運 LUK']]
+
+/** 照比例換成剛好 8 點（同 skins.js 的 apToStart，舊的 0～100 比重打開來看就是換好的樣子）。 */
+function apToStart(w) {
+  const keys = AP_ROWS.map(([k]) => k)
+  const sum = keys.reduce((n, k) => n + (w[k] || 0), 0)
+  if (!sum) return null
+  const exact = keys.map((k) => ((w[k] || 0) / sum) * AP_START)
+  const out = exact.map(Math.floor)
+  let left = AP_START - out.reduce((a, b) => a + b, 0)
+  const order = exact.map((x, i) => [x - Math.floor(x), i]).sort((a, b) => b[0] - a[0] || a[1] - b[1])
+  for (const [, i] of order) {
+    if (left <= 0) break
+    out[i]++
+    left--
+  }
+  return Object.fromEntries(keys.map((k, i) => [k, out[i]]))
+}
+
+/**
+ * Lv.1 的 8 點怎麼分：四格加起來最多 8（打字的當下就擋，不能超過），同一列最後寫還剩幾點。
+ * 打字時版面不能動（使用者要的）：還剩幾點固定寬度、跟輸入框同一列，不會換行把下面的欄位擠上擠下。
+ * 都是 0 的話整個拿掉（平均分）；舊的造型包寫的是 0～100 的比重，打開來直接顯示換成 8 點的樣子，改了才寫回去。
+ */
+function apField(c) {
+  const cur = isObj(c.ap) ? c.ap : null
+  const sum0 = cur ? AP_ROWS.reduce((n, [k]) => n + (Number.isInteger(cur[k]) ? cur[k] : 0), 0) : 0
+  const vals = Object.fromEntries(AP_ROWS.map(([k]) => [k, 0]))
+  const start = cur && sum0 > 0 && sum0 !== AP_START ? apToStart(cur) : cur
+  if (start) for (const [k] of AP_ROWS) vals[k] = Number.isInteger(start[k]) ? start[k] : 0
+  // 點數條：8 格各代表 1 點，照分到哪一項上色（同輸入框前面的小圓點），沒分的是空格；旁邊寫還剩幾點
+  const pips = Array.from({ length: AP_START }, () => el('span', { class: 'ed-pip' }))
+  const left = el('span', { class: 'ed-ap-left' })
+  const meter = el('div', { class: 'ed-ap-meter' }, el('span', { class: 'ed-pips' }, pips), left)
+  const paint = () => {
+    const used = AP_ROWS.reduce((n, [k]) => n + vals[k], 0)
+    // 全部 0 是平均分：點數條照 2／2／2／2 畫淡一點
+    const shown = used ? vals : Object.fromEntries(AP_ROWS.map(([k]) => [k, AP_START / 4]))
+    let i = 0
+    for (const [k] of AP_ROWS) for (let n = 0; n < shown[k]; n++) pips[i++].className = `ed-pip ${k}${used ? '' : ' faint'}`
+    while (i < AP_START) pips[i++].className = 'ed-pip'
+    left.textContent = used ? (used === AP_START ? '剛好 8 點' : `還剩 ${AP_START - used} 點`) : '平均分'
+    left.className = `ed-ap-left${used && used !== AP_START ? ' bad' : used ? ' ok' : ''}`
+  }
+  const commit = () => {
+    const used = AP_ROWS.reduce((n, [k]) => n + vals[k], 0)
+    if (used) c.ap = { ...vals }
+    else delete c.ap
+    markDirty()
+    paint()
+  }
+  const row = el('div', { class: 'ed-row' })
+  for (const [k, label] of AP_ROWS) {
+    const i = el('input', { type: 'number', min: 0, max: AP_START, step: 1 })
+    i.value = vals[k]
+    // 打字的當下就限制：這一格最多是 8 減掉其他三格
+    i.addEventListener('input', () => {
+      const others = AP_ROWS.reduce((n, [o]) => n + (o === k ? 0 : vals[o]), 0)
+      let v = Math.round(Number(i.value))
+      if (!Number.isFinite(v) || v < 0) v = 0
+      if (v > AP_START - others) v = AP_START - others
+      if (String(v) !== i.value && i.value !== '') i.value = v
+      vals[k] = v
+      commit()
+    })
+    i.addEventListener('change', () => { i.value = vals[k] })
+    row.append(el('label', { class: 'ed-inline' }, el('span', { class: `ed-dot ${k}` }), label, i))
+  }
+  paint()
+  return el('div', { class: 'ed-ap' }, meter, row)
 }
 
 const mapName = (id) => {

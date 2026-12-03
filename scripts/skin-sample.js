@@ -504,7 +504,7 @@ function build() {
         map: 'island',
         trait: '像黑熊的替代角色：扒著牆爬、爬到視窗上坐著',
         size: 64,
-        ap: { str: 4, dex: 2, int: 3, luk: 1 },
+        ap: { str: 4, dex: 1, int: 2, luk: 1 }, // Lv.1 的 8 點怎麼分（之後重新設定「照預設」也照這個比例）
         anims: heroAnims('swordsman'),
         weapon: { names: ['木劍', '鐵劍', '鋼劍', '秘銀劍', '黃金劍'], icons: [25, 26, 27, 28, 29].map((f) => ({ sheet: 'icons', frame: f })), sig: 'atkP' },
         armor: { names: ['布衣', '皮甲', '鎖甲', '秘銀甲', '黃金甲'], icons: [35, 36, 37, 38, 39].map((f) => ({ sheet: 'icons', frame: f })), main: 'def' },
@@ -515,7 +515,7 @@ function build() {
         map: 'island',
         trait: '像螃蟹的替代角色：沿著牆爬、倒掛在天花板',
         size: 64,
-        ap: { str: 1, dex: 4, int: 1, luk: 3 },
+        ap: { str: 1, dex: 4, int: 1, luk: 2 },
         anims: heroAnims('archer'),
         weapon: { names: ['木弓', '短弓', '長弓', '複合弓', '黃金弓'], icons: [30, 31, 32, 33, 34].map((f) => ({ sheet: 'icons', frame: f })), sig: 'crit' },
         armor: { names: ['綠布衣', '獵人皮衣', '森林外套', '精靈斗篷', '黃金斗篷'], icons: [40, 41, 42, 43, 44].map((f) => ({ sheet: 'icons', frame: f })), main: 'hp', sig: 'eva' },
@@ -527,7 +527,7 @@ function build() {
         map: 'island',
         trait: '面向左邊的替代角色，會飛',
         size: 56,
-        ap: { str: 1, dex: 3, int: 1, luk: 2 },
+        ap: { str: 1, dex: 3, int: 2, luk: 2 },
         anims: {
           idle: { sheet: 'bird', from: 0, count: 2, fps: 3 },
           walk: { sheet: 'bird', from: 2, count: 2, fps: 6 },

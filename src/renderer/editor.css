@@ -648,3 +648,96 @@ input:disabled {
 .ed-dialog-buttons {
   justify-content: flex-end;
 }
+
+/*
+ * Lv.1 的點數：上面一條 8 格的點數條（照分到哪一項上色）加上還剩幾點，下面四個輸入框。
+ * 點數條固定寬度、固定一列，打字時版面不會動
+ */
+.ed-ap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ed-ap-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-start;
+  padding: 4px 12px 4px 8px;
+  border-radius: 999px;
+  background: var(--control);
+  border: 1.5px solid var(--card-border);
+}
+
+.ed-pips {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.ed-pip {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px dashed var(--muted); /* 還沒分的點：虛線空格 */
+}
+
+/* 四個輸入框窄一點，一列放得下 */
+.ed-ap input[type="number"] {
+  width: 52px;
+}
+
+.ed-pip.str,
+.ed-pip.dex,
+.ed-pip.int,
+.ed-pip.luk {
+  border: none;
+}
+
+.ed-pip.faint {
+  opacity: 0.35;
+}
+
+/* 四項的顏色：力量紅、敏捷綠、智力藍、幸運黃（點數條和輸入框前面的小圓點一樣） */
+.ed-pip.str,
+.ed-dot.str {
+  background: #ff7f8a;
+}
+
+.ed-pip.dex,
+.ed-dot.dex {
+  background: #7fcf5f;
+}
+
+.ed-pip.int,
+.ed-dot.int {
+  background: #6aa8ff;
+}
+
+.ed-pip.luk,
+.ed-dot.luk {
+  background: #ffc23d;
+}
+
+.ed-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.ed-ap-left {
+  min-width: 64px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.ed-ap-left.ok {
+  color: var(--accent);
+}
+
+.ed-ap-left.bad {
+  color: var(--pink);
+}
