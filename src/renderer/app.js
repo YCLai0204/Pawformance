@@ -107,16 +107,22 @@ const MASCOT_DEFS = {
  *   都沒有：只在工具列上走（主程序的 freeRoam 擋掉整個畫面活動）
  * 飛行型（move 是 fly，有 fly 的圖）用小鳥那套（fly）：起飛、繞圈、降落，整個畫面時到處飛、停在標題列；
  * 起飛、降落有 takeoff／land 的圖就用，沒有就用 fly（見 skinFlyAnim）。
+ * 游泳型（move 是 swim，有 swim 的圖）用綠蠵龜那套（swim）：在工具列上爬、下到淺水裡游，整個畫面時把畫面當成海；
+ * aquatic 的一直待在水裡（像魚），有 leap 的圖會偶爾跳出水面、被戳到也會跳（見 skinSwimAnim）。
  * 大小是 pack.json 的 size（scale = 1 時頭頂離腳底多高）。
  */
 function skinMascotDef(c) {
   const pack = c.id.split(':')[0]
   const fly = c.move === 'fly'
+  const swim = c.move === 'swim'
   return {
-    engine: fly ? 'fly' : 'crawl',
+    engine: fly ? 'fly' : swim ? 'swim' : 'crawl',
     pack,
     anims: c.anims,
-    climber: !fly && !!c.anims.climb && !c.anims.hang,
+    climber: c.move === 'walk' && !!c.anims.climb && !c.anims.hang,
+    aquatic: swim && c.aquatic,
+    waterDepth: swim && c.aquatic ? 20 : undefined, // 魚泡在深一點的水裡（同鮭魚、海豚）
+    leap: swim && c.anims.leap ? { height: Math.round(c.size * 2) } : undefined,
     halfW: Math.round(c.size * 0.45),
     top: c.size,
     speed: 0.9,
@@ -137,6 +143,7 @@ const STARTLE_MS = 700
 function drawSkinMascot(c, pack, cx, o) {
   const a = c.anims
   const fly = c.move === 'fly'
+  const swim = c.move === 'swim'
   let anim = a.idle
   let rate = 1
   let clock = null // 不照時間播的（拍翅膀跟著翅膀的速度、起飛降落從頭播一次）
@@ -156,6 +163,8 @@ function drawSkinMascot(c, pack, cx, o) {
     if (anim === a.startle) seed = lastPokeAt // 被戳：每戳一次挑一次版本；站著、走路每播完一輪換一次
   } else if (fly) {
     ({ anim, rate, clock, once, seed } = skinFlyAnim(a, o))
+  } else if (swim) {
+    ({ anim, rate } = skinSwimAnim(a))
   } else switch (o.pose) {
     case 'held': anim = a.held || a.fall || a.idle; break
     case 'fall': anim = a.fall || a.held || a.idle; break
@@ -193,6 +202,18 @@ function drawSkinMascot(c, pack, cx, o) {
   // 扒著牆、倒掛時腳在動才播，停著就停在第一格
   const moving = o.speed > 1 || (o.pose !== 'climb' && o.pose !== 'ceiling')
   const t = clock !== null ? clock : moving ? (o.time / 1000) * rate : 0
+  if (swim) {
+    // 游泳型：跟綠蠵龜一樣身體順著游的方向斜（正的角度不管朝哪邊都是頭朝下，所以乘上方向），繞著身體中間轉
+    cx.save()
+    if (o.tilt) {
+      cx.translate(0, -h * 0.5)
+      cx.rotate(o.tilt * dir)
+      cx.translate(0, h * 0.5)
+    }
+    window.SkinArt.drawAnim(cx, pack, anim, t, 0, 0, h, dir, false, seed)
+    cx.restore()
+    return
+  }
   if (!fly) {
     window.SkinArt.drawAnim(cx, pack, anim, t, 0, 0, h, dir, false, seed)
     return
@@ -244,6 +265,34 @@ function skinFlyAnim(a, o) {
   else if (o.legs === 'walk') {
     r.anim = a.walk
     r.rate = 0.6 + Math.min(2, o.speed / 120)
+  }
+  return r
+}
+
+/**
+ * 游泳型的造型包角色照綠蠵龜的狀態（turtle）挑動作：
+ *   被抓著 held（沒有用 swim）、掉下來 fall（沒有的話魚用 swim、其他用 idle）、跳出水面 leap
+ *   打字 type、睡覺 sleep；岸上走路 walk、停著 idle；水裡、畫面上游 swim（游越快播越快）
+ * 綠蠵龜那套沒有給畫法速度（renderSwimmer），所以直接看 actor.speed。
+ */
+function skinSwimAnim(a) {
+  const r = { anim: a.idle, rate: 1 }
+  const speed = actor.speed
+  if (drag && drag.moved) r.anim = a.held || a.swim
+  else if (turtle.mode === 'fall') r.anim = a.fall || a.held || (mascotDef().aquatic ? a.swim : a.idle)
+  else if (turtle.mode === 'leap') r.anim = a.leap || a.swim
+  else if (typingNow()) r.anim = a.type || a.idle
+  else if (sleepingNow()) {
+    r.anim = a.sleep || a.idle
+    r.rate = a.sleep ? 1 : 0.4
+  } else if (turtle.mode === 'land') {
+    if (speed > 1) {
+      r.anim = a.walk
+      r.rate = 0.6 + Math.min(2, speed / 120)
+    }
+  } else {
+    r.anim = a.swim
+    r.rate = 0.6 + Math.min(1.8, speed / 100)
   }
   return r
 }

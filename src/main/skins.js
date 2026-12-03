@@ -440,6 +440,9 @@ function validatePack(dir) {
       : ['walk', 'fly', 'swim'].includes(c.move) ? c.move : (err(`${where}.move`, '要是 walk、fly 或 swim'), 'walk')
     if (move === 'fly' && !a.fly) err(`${where}.move`, '飛的角色要有 fly 動作')
     if (move === 'swim' && !a.swim) err(`${where}.move`, '游的角色要有 swim 動作')
+    // aquatic：一直待在水裡、不上岸（像魚、海豚）；沒寫的話像綠蠵龜，會上岸用 walk 爬
+    if (c.aquatic !== undefined && typeof c.aquatic !== 'boolean') err(`${where}.aquatic`, '要是 true 或 false')
+    else if (c.aquatic && move !== 'swim') err(`${where}.aquatic`, '只有游的角色（move 是 swim）可以設 aquatic')
     let ap = null
     if (c.ap !== undefined) {
       if (!c.ap || typeof c.ap !== 'object' || !['str', 'dex', 'int', 'luk'].every((k) => c.ap[k] === undefined || (typeof c.ap[k] === 'number' && c.ap[k] >= 0 && c.ap[k] <= 100))) {
@@ -464,6 +467,7 @@ function validatePack(dir) {
       trait: text(c.trait, `${where}.trait`, 60),
       size: int(c.size, `${where}.size`, 24, 256, 64),
       move,
+      aquatic: move === 'swim' && c.aquatic === true,
       ap,
       anims: a,
       weapon: gear(c.weapon, 'weapon', `${where}.weapon`),

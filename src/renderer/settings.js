@@ -114,6 +114,11 @@ function packText(id) {
   const name = (packMascot(id) || {}).name || ''
   const c = packChars.get(id)
   const a = (c && c.anims) || {}
+  if (c && c.move === 'swim') {
+    return c.aquatic
+      ? { ...DEFAULT_TEXT, name, noWindows: true, roamOn: '把整個畫面當成海慢慢游，累了回到工具列的淺水裡', roamOff: a.leap ? '關掉的話在工具列的淺水裡游，偶爾跳出水面' : '關掉的話在工具列的淺水裡游', perchTitle: '到其他視窗上', perch: '這個角色一直待在水裡，不會到其他視窗上' }
+      : { ...DEFAULT_TEXT, name, noWindows: true, roamOn: '把整個畫面當成海慢慢游，累了回到工具列的淺水裡休息', roamOff: '關掉的話在工具列上走，偶爾下到淺水裡游', perchTitle: '到其他視窗上', perch: '游的角色不會到其他視窗上' }
+  }
   if (c && c.move === 'fly') {
     return { ...DEFAULT_TEXT, name, roamOn: '在畫面上飛來飛去，累了就找地方停', roamOff: '關掉的話只在底下的工具列上走走、飛一下', perchTitle: '停在其他視窗的標題列上', perch: '視窗移動時會跟著走，視窗關掉或被蓋住就飛走' }
   }

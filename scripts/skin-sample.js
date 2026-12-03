@@ -271,13 +271,18 @@ function drawBirdLeft(img, i, ox, oy) {
 
 // ---------------------------------------------------------------- 小魚（64 × 48，面向右）
 
-// 動作：idle 0–1、swim 2–5（沒有攻擊、被打的動作）
+// 動作：idle 0–1、swim 2–5、leap 6–7（跳出水面：顏色亮一點、胸鰭張開、尾巴甩很大）（沒有攻擊、被打的動作）
 function drawFish(img, i, ox, oy) {
-  if (i > 5) return
+  if (i > 7) return
   const cx = ox + 30
   const cy = oy + 26
-  const wave = [0, 1, -3, 0, 3, 0][i]
-  ellipse(img, cx, cy, 20, 11, hex('#5aa7ff'))
+  const leap = i >= 6
+  const wave = [0, 1, -3, 0, 3, 0, -7, 7][i]
+  ellipse(img, cx, cy, 20, 11, hex(leap ? '#8cc8ff' : '#5aa7ff'))
+  if (leap) {
+    line(img, cx + 2, cy + 6, cx - 6, cy + 16, 3, hex('#3f7fd6'))
+    line(img, cx + 2, cy - 6, cx - 6, cy - 16, 3, hex('#3f7fd6'))
+  }
   // 尾巴在左邊，游的時候擺
   for (let k = 0; k < 10; k++) line(img, cx - 18, cy, cx - 30, cy - 9 + wave + k * 2, 2, hex('#3f7fd6'))
   ellipse(img, cx + 10, cy - 3, 2.5, 3, INK)
@@ -361,7 +366,7 @@ function build() {
   save('icons.png', icons)
   save('slimeleft.png', sheet(64, 60, 6, 2, drawSlimeLeft))
   save('bird.png', sheet(64, 64, 6, 3, drawBirdLeft))
-  save('fish.png', sheet(64, 48, 6, 1, drawFish))
+  save('fish.png', sheet(64, 48, 8, 1, drawFish))
 
   const heroAnims = (sheetId) => ({
     // 劍士的站著、攻擊有兩個版本（隨機挑一個播）
@@ -534,10 +539,12 @@ function build() {
         trait: '沒有攻擊、被打動作的替代角色，會游',
         size: 48,
         move: 'swim',
+        aquatic: true, // 一直待在水裡、不上岸（像鮭魚）；有 leap 的圖會偶爾跳出水面
         anims: {
           idle: { sheet: 'fish', from: 0, count: 2, fps: 2 },
           walk: { sheet: 'fish', from: 0, count: 2, fps: 4 },
           swim: { sheet: 'fish', from: 2, count: 4, fps: 8 },
+          leap: { sheet: 'fish', from: 6, count: 2, fps: 10 },
         },
       },
     ],
