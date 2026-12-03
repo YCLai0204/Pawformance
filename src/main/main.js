@@ -103,10 +103,10 @@ function packChar(id) {
   return null
 }
 
-/** 造型包的角色能不能在整個畫面活動：走路型要有 climb 的圖（docs/skins.md「解鎖的動作」）。 */
+/** 造型包的角色能不能在整個畫面活動：走路型要有 climb 的圖，飛行型都可以（docs/skins.md「解鎖的動作」）。 */
 function packCanRoam(id) {
   const c = packChar(id)
-  return !!c && c.move === 'walk' && !!c.anims.climb
+  return !!c && (c.move === 'fly' || (c.move === 'walk' && !!c.anims.climb))
 }
 
 /** 可以選的吉祥物：原本的加上造型包的。 */

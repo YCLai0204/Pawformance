@@ -231,15 +231,29 @@ function drawSlimeLeft(img, i, ox, oy) {
 
 // ---------------------------------------------------------------- 小鳥（64 × 64，面向左，腳底下有 4 px 空白）
 
-// 動作：idle 0–1、walk 2–3、fly 4–7、attack 8–9、hit 10
+// 動作：idle 0–1、walk 2–3、fly 4–7、attack 8–9、hit 10、takeoff 11–12、land 13–14
+// 起飛、降落的格子：身體多高、翅膀拍到哪、腳是蹲著（crouch）還是伸直垂在身體下面（dangle）
+const BIRD_SPECIAL = {
+  11: { by: 15, flap: -14, legs: 'crouch' }, // 起飛：蹲下、翅膀舉起來
+  12: { by: 26, flap: 8, legs: 'dangle' },   // 起飛：往上跳、翅膀往下拍
+  13: { by: 24, flap: -16, legs: 'dangle' }, // 降落：腳伸出去、翅膀張開煞車
+  14: { by: 16, flap: -6, legs: 'crouch' },  // 降落：蹲一下站穩
+}
 function drawBirdLeft(img, i, ox, oy) {
-  if (i > 10) return
+  if (i > 14) return
   const foot = oy + 64 - 4
   const cx = ox + 32
   const flying = i >= 4 && i <= 7
-  const by = flying ? foot - 30 : foot - 18 - (i === 1 || i === 3 ? 1 : 0)
+  const sp = BIRD_SPECIAL[i]
+  const by = sp ? foot - sp.by : flying ? foot - 30 : foot - 18 - (i === 1 || i === 3 ? 1 : 0)
   const body = hex('#f2b631')
-  if (!flying) {
+  if (sp && sp.legs === 'crouch') {
+    line(img, cx - 2, foot - 4, cx - 4, foot, 2, INK)
+    line(img, cx + 4, foot - 4, cx + 6, foot, 2, INK)
+  } else if (sp) {
+    line(img, cx - 2, by + 10, cx - 3, by + 18, 2, INK)
+    line(img, cx + 4, by + 10, cx + 5, by + 18, 2, INK)
+  } else if (!flying) {
     line(img, cx - 2 + (i === 2 ? -3 : i === 3 ? 3 : 0), foot - 8, cx - 2, foot, 2, INK)
     line(img, cx + 4, foot - 8, cx + 4 + (i === 2 ? 3 : i === 3 ? -3 : 0), foot, 2, INK)
   }
@@ -250,7 +264,7 @@ function drawBirdLeft(img, i, ox, oy) {
   const peck = i === 8 ? 4 : i === 9 ? 10 : 0
   for (let k = 0; k < 6; k++) line(img, cx - 21 - peck, by - 11, cx - 27 - peck, by - 10, 3, hex('#e8763a'))
   // 翅膀：飛的時候上下拍
-  const flap = flying ? [-14, -4, 8, -4][i - 4] : 2
+  const flap = sp ? sp.flap : flying ? [-14, -4, 8, -4][i - 4] : 2
   line(img, cx + 2, by - 2, cx + 16, by + flap, 6, hex('#d99a1a'))
   if (i === 10) ellipse(img, cx - 15, by - 13, 3, 1, INK) // 被打：瞇眼
 }
@@ -346,7 +360,7 @@ function build() {
   drawIcon('gem', '#ff5a5a')(icons, ...at(51))
   save('icons.png', icons)
   save('slimeleft.png', sheet(64, 60, 6, 2, drawSlimeLeft))
-  save('bird.png', sheet(64, 64, 6, 2, drawBirdLeft))
+  save('bird.png', sheet(64, 64, 6, 3, drawBirdLeft))
   save('fish.png', sheet(64, 48, 6, 1, drawFish))
 
   const heroAnims = (sheetId) => ({
@@ -504,6 +518,8 @@ function build() {
           idle: { sheet: 'bird', from: 0, count: 2, fps: 3 },
           walk: { sheet: 'bird', from: 2, count: 2, fps: 6 },
           fly: { sheet: 'bird', from: 4, count: 4, fps: 10 },
+          takeoff: { sheet: 'bird', from: 11, count: 2, delays: [150, 150] }, // 起飛、降落：桌面上用（docs/skins.md「解鎖的動作」）
+          land: { sheet: 'bird', from: 13, count: 2, delays: [150, 200] },
           attack: { sheet: 'bird', from: 8, count: 2, delays: [120, 220] },
           hit: { sheet: 'bird', from: 10, count: 1 },
         },

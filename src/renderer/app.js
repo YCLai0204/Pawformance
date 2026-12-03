@@ -105,20 +105,26 @@ const MASCOT_DEFS = {
  *   climb + hang：像螃蟹，沿著螢幕四周和視窗爬、倒掛在天花板（圖跟著牆轉）
  *   只有 climb：像黑熊（climber），身體直立扒著牆、從視窗側邊爬上去坐著（sit）
  *   都沒有：只在工具列上走（主程序的 freeRoam 擋掉整個畫面活動）
+ * 飛行型（move 是 fly，有 fly 的圖）用小鳥那套（fly）：起飛、繞圈、降落，整個畫面時到處飛、停在標題列；
+ * 起飛、降落有 takeoff／land 的圖就用，沒有就用 fly（見 skinFlyAnim）。
  * 大小是 pack.json 的 size（scale = 1 時頭頂離腳底多高）。
  */
 function skinMascotDef(c) {
   const pack = c.id.split(':')[0]
+  const fly = c.move === 'fly'
   return {
-    engine: 'crawl',
+    engine: fly ? 'fly' : 'crawl',
     pack,
     anims: c.anims,
-    climber: !!c.anims.climb && !c.anims.hang,
+    climber: !fly && !!c.anims.climb && !c.anims.hang,
     halfW: Math.round(c.size * 0.45),
     top: c.size,
     speed: 0.9,
     stride: Math.max(20, Math.round(c.size * 0.5)),
-    typing: { style: 'front', w: 52, x: Math.round(c.size * 0.45) + 34, pose: 'type' }, // 鍵盤放在面前，有 type 的圖就用
+    // 走路型：鍵盤放在面前；飛行型跟小鳥一樣站上去踩（停在標題列上時面前不一定放得下）。有 type 的圖就用
+    typing: fly
+      ? { style: 'stomp', w: Math.max(60, Math.round(c.size * 1.1)), pose: 'type' }
+      : { style: 'front', w: 52, x: Math.round(c.size * 0.45) + 34, pose: 'type' },
     sleep: { pose: 'sleep' },
     draw: (cx, o) => drawSkinMascot(c, pack, cx, o),
   }
@@ -130,19 +136,27 @@ const STARTLE_MS = 700
 /** 照姿勢挑造型包的動作，沒有的用最接近的代替（docs/skins.md「基本動作」的表）。 */
 function drawSkinMascot(c, pack, cx, o) {
   const a = c.anims
+  const fly = c.move === 'fly'
   let anim = a.idle
   let rate = 1
+  let clock = null // 不照時間播的（拍翅膀跟著翅膀的速度、起飛降落從頭播一次）
+  let once = false
+  let seed = 0
   let dir = o.dir || 1
   const now = performance.now()
   // 先看特別的狀態（有給圖才用；沒給圖的話頭暈、累倒照原本的晃動、倒下效果，這裡畫一般的動作）
-  const special = o.pose === 'held' || o.pose === 'fall' ? null
+  const special = o.pose === 'held' || o.pose === 'fall' || o.legs === 'dangle' ? null
     : egg.faintK > 0.3 && a.faint ? a.faint
       : egg.dizzy > 0 && a.dizzy ? a.dizzy
         : now - lastPokeAt < STARTLE_MS && a.startle ? a.startle
           : play.on && play.phase === 'go' && a.pounce ? a.pounce
             : null
-  if (special) anim = special
-  else switch (o.pose) {
+  if (special) {
+    anim = special
+    if (anim === a.startle) seed = lastPokeAt // 被戳：每戳一次挑一次版本；站著、走路每播完一輪換一次
+  } else if (fly) {
+    ({ anim, rate, clock, once, seed } = skinFlyAnim(a, o))
+  } else switch (o.pose) {
     case 'held': anim = a.held || a.fall || a.idle; break
     case 'fall': anim = a.fall || a.held || a.idle; break
     case 'run':
@@ -178,8 +192,60 @@ function drawSkinMascot(c, pack, cx, o) {
   }
   // 扒著牆、倒掛時腳在動才播，停著就停在第一格
   const moving = o.speed > 1 || (o.pose !== 'climb' && o.pose !== 'ceiling')
-  const seed = anim === a.startle ? lastPokeAt : 0 // 被戳：每戳一次挑一次版本；站著、走路每播完一輪換一次
-  window.SkinArt.drawAnim(cx, pack, anim, moving ? (o.time / 1000) * rate : 0, 0, 0, h, dir, false, seed)
+  const t = clock !== null ? clock : moving ? (o.time / 1000) * rate : 0
+  if (!fly) {
+    window.SkinArt.drawAnim(cx, pack, anim, t, 0, 0, h, dir, false, seed)
+    return
+  }
+  // 飛行型：跟小鳥一樣落地時壓扁一下、飛的時候往前進方向倒、翻跟斗時整圈轉（繞著身體中間）
+  cx.save()
+  if (o.squash > 0) cx.scale(1 + o.squash * 0.14, 1 - o.squash * 0.14)
+  if (o.tilt) {
+    cx.translate(0, -h * 0.45)
+    cx.rotate(o.tilt)
+    cx.translate(0, h * 0.45)
+  }
+  window.SkinArt.drawAnim(cx, pack, anim, t, 0, 0, h, dir, once, seed)
+  cx.restore()
+}
+
+/**
+ * 飛行型的造型包角色照小鳥的狀態（bird）挑動作：
+ *   被抓著 held（沒有用 fly）、被丟出去還沒回神 fall（沒有用 fly）
+ *   剛起飛 takeoff、剛降落 land（各播一次，沒有就跳過；降落比打字、睡覺優先）
+ *   飛行中、停著拍翅膀 fly（播的速度跟著翅膀拍的速度，滑翔時慢下來）
+ *   停著：打字 type、睡覺 sleep、走路 walk、其他 idle
+ */
+function skinFlyAnim(a, o) {
+  const r = { anim: a.idle, rate: 1, clock: null, once: false, seed: 0 }
+  const flapClock = bird.flap / (Math.PI * 2 * 4) // 每秒拍 4 下時照原本的速度播
+  if (o.legs === 'dangle') {
+    if (a.held) r.anim = a.held
+    else Object.assign(r, { anim: a.fly, clock: flapClock })
+    return r
+  }
+  if (bird.mode === 'fly') {
+    const sinceTakeoff = bird.time - bird.takeoffAt
+    if ((bird.thrownT > 0 || fainted()) && a.fall) r.anim = a.fall
+    else if (a.takeoff && sinceTakeoff < window.SkinArt.duration(a.takeoff)) {
+      Object.assign(r, { anim: a.takeoff, clock: sinceTakeoff, once: true, seed: bird.flights })
+    } else Object.assign(r, { anim: a.fly, clock: flapClock })
+    return r
+  }
+  // 降落的圖很短，先播完再打字、睡覺（沒在用電腦時一落地就會想睡）
+  const sinceLanding = bird.time - bird.landAt
+  if (a.land && sinceLanding < window.SkinArt.duration(a.land)) {
+    Object.assign(r, { anim: a.land, clock: sinceLanding, once: true, seed: bird.landings })
+  } else if (typingNow()) r.anim = a.type || a.idle
+  else if (sleepingNow()) {
+    r.anim = a.sleep || a.idle
+    r.rate = a.sleep ? 1 : 0.4
+  } else if (bird.act === 'flutter') Object.assign(r, { anim: a.fly, clock: flapClock })
+  else if (o.legs === 'walk') {
+    r.anim = a.walk
+    r.rate = 0.6 + Math.min(2, o.speed / 120)
+  }
+  return r
 }
 
 // 主程序給的造型包：每個角色登記成一隻吉祥物（還沒載入好之前 mascotDef() 會先用螃蟹頂著）
@@ -283,6 +349,11 @@ const bird = {
   tailSwing: 0,
   seed: Math.random() * 100,
   time: 0,
+  // 造型包的飛行型角色播起飛、降落的圖用：最近一次起飛、降落在什麼時候（bird.time），第幾次（挑版本用）
+  takeoffAt: -Infinity,
+  landAt: -Infinity,
+  flights: 0,
+  landings: 0,
 }
 
 /**
@@ -1709,6 +1780,8 @@ function takeOff(awayX) {
   bird.perch = null
   bird.target = null
   bird.flightT = 0
+  bird.takeoffAt = bird.time
+  bird.flights++
   bird.hopY = 0
   bird.hopV = 0
   bird.peck = 0
@@ -2072,6 +2145,8 @@ function stepFlying(dt, e, hyper) {
   } else if (t.perch && (dist < 8 || (bird.flightT > 12 && dist < 60))) {
     landOn(t.perch, t.x)
     bird.squash = 1
+    bird.landAt = bird.time
+    bird.landings++
     // 拖曳後放開、在工具列模式下落地：視窗縮回這台螢幕的底部
     if (expanded) dropOnDisplay(cur.id)
   } else if (bird.flightT > 20 && !t.play) {
