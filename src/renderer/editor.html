@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:;" />
+  <title>爪印 Pawformance 造型包</title>
+  <!-- 明亮／黑暗模式跟設定視窗一樣（theme.js），顏色、按鈕樣式共用 settings.css -->
+  <script src="theme.js"></script>
+  <link rel="stylesheet" href="settings.css" />
+  <link rel="stylesheet" href="editor.css" />
+</head>
+<body>
+  <div class="titlebar">
+    <span class="titlebar-text"><span aria-hidden="true">🐾</span> 爪印 Pawformance 造型包<span id="title-pack"></span></span>
+  </div>
+
+  <!-- 裝新的、刪掉、啟用停用都要重新啟動才生效 -->
+  <div class="ed-restart" id="restart" hidden>
+    <div class="skin-restart">
+      <span>造型包改過了，重新啟動後生效</span>
+      <button type="button" class="btn small primary" id="relaunch">重新啟動</button>
+    </div>
+  </div>
+
+  <div class="ed-work">
+    <nav class="ed-nav" role="tablist">
+      <div class="ed-nav-group">管理</div>
+      <button type="button" data-view="installed" class="on">📦 已安裝的造型包</button>
+      <button type="button" data-view="builtin">🗺️ 原本的地圖和角色</button>
+      <div class="ed-nav-group">編輯造型包</div>
+      <button type="button" data-view="start" id="nav-start">✏️ 開始編輯</button>
+      <button type="button" data-view="info" data-edit hidden>📋 基本資料</button>
+      <button type="button" data-view="sheets" data-edit hidden>🖼️ 圖片</button>
+      <button type="button" data-view="anims" data-edit hidden>🎞️ 動畫</button>
+    </nav>
+
+    <div class="ed-pane">
+    <!-- 編輯的時候才有的工具列 -->
+    <header class="ed-bar" id="edit-bar" hidden>
+      <button type="button" class="btn small" id="btn-new">新增造型包</button>
+      <button type="button" class="btn small" id="btn-copy" disabled>複製這個造型包</button>
+      <span class="ed-spacer"></span>
+      <span class="ed-status" id="status"></span>
+      <button type="button" class="btn small" id="btn-export" disabled>匯出</button>
+      <button type="button" class="btn small" id="btn-folder" disabled>在檔案總管打開</button>
+      <button type="button" class="btn small primary" id="btn-save" disabled>儲存</button>
+    </header>
+
+    <!-- 管理：裝好的造型包 -->
+    <section class="ed-view" id="view-installed">
+      <div class="card">
+        <h2><span class="h-icon" aria-hidden="true">📦</span>已安裝的造型包</h2>
+        <div class="skin-list" id="skin-list"></div>
+        <div class="buttons">
+          <button type="button" class="btn primary" id="skin-import">匯入造型包</button>
+          <button type="button" class="btn" id="skin-folder">打開造型包資料夾</button>
+        </div>
+        <p class="hint">Pawformance 造型包資料夾裡的每一個資料夾就是一個造型包（pack.json 和圖片），可以加入新的角色、地圖、怪物和收藏品。冒險的進度跟原本的共用；刪掉造型包進度還是留著，再匯入同一個就回來。裝新的、刪掉、啟用停用、改內容都要重新啟動才生效。
+「編輯」直接改這個造型包；「複製」只要取名字，複製出來的一開始是停用的；「匯出」把造型包複製到你選的地方，可以分享給別人。</p>
+        <p class="hint" id="skin-result"></p>
+      </div>
+    </section>
+
+    <!-- 管理：原本的地圖和角色 -->
+    <section class="ed-view" id="view-builtin" hidden>
+      <div class="card">
+        <h2><span class="h-icon" aria-hidden="true">🗺️</span>原本的地圖和角色</h2>
+        <div class="content-list" id="content-list"></div>
+        <p class="hint" id="content-hint"></p>
+      </div>
+    </section>
+
+    <!-- 編輯：還沒打開造型包 -->
+    <section class="ed-view" id="view-start" hidden>
+      <div class="card ed-start">
+        <h2><span class="h-icon" aria-hidden="true">✏️</span>編輯造型包</h2>
+        <p>編輯器直接改 Pawformance 造型包資料夾裡的造型包，儲存之後重新啟動就會用新的。改壞了只會變成「有問題，沒有載入」，冒險的進度都還在；怕改壞的話先「複製」一份，或「匯出」留一份備份。</p>
+        <div class="buttons">
+          <button type="button" class="btn primary" id="start-new">新增造型包</button>
+        </div>
+        <p class="ed-note">或挑一個來編輯：</p>
+        <div class="ed-list" id="start-list"></div>
+        <p class="ed-error" id="welcome-error"></p>
+      </div>
+    </section>
+
+    <!-- 基本資料 -->
+    <section class="ed-view" id="view-info">
+      <div class="card">
+        <h2>基本資料</h2>
+        <label class="ed-field"><span>id</span><input type="text" id="info-id" readonly /><small>存檔裡用 id 分辨造型包，也是資料夾的名稱，建好之後不能改；要換 id 請用「複製這個造型包」</small></label>
+        <label class="ed-field"><span>名字</span><input type="text" id="info-name" maxlength="30" /></label>
+        <label class="ed-field"><span>作者</span><input type="text" id="info-author" maxlength="30" /></label>
+        <p class="hint" id="info-dir"></p>
+        <p class="hint" id="info-counts"></p>
+      </div>
+      <div class="card">
+        <h2>檢查結果（上次儲存時）</h2>
+        <div id="info-check" class="ed-check"></div>
+      </div>
+    </section>
+
+    <!-- 圖片：sprite sheet 切格子 -->
+    <section class="ed-view ed-split" id="view-sheets" hidden>
+      <aside class="ed-side">
+        <div class="buttons">
+          <button type="button" class="btn small primary" id="sheet-add">加一張圖</button>
+          <button type="button" class="btn small" id="sheet-stitch">拼多張圖</button>
+        </div>
+        <p class="hint">「加一張圖」是已經切成一樣大格子的 sprite sheet；一格一張的很多小圖用「拼多張圖」。</p>
+        <div class="ed-list" id="sheet-list"></div>
+      </aside>
+      <div class="ed-main" id="sheet-detail"></div>
+    </section>
+
+    <!-- 動畫：選格子組成動畫、預覽 -->
+    <section class="ed-view ed-split" id="view-anims" hidden>
+      <aside class="ed-side">
+        <div class="ed-list" id="anim-list"></div>
+      </aside>
+      <div class="ed-main" id="anim-detail"></div>
+    </section>
+    </div>
+  </div>
+
+  <!-- 新增造型包 -->
+  <dialog id="dlg-new" class="ed-dialog">
+    <form method="dialog">
+      <h2 id="new-title">新增造型包</h2>
+      <p class="hint" id="new-note"></p>
+      <label class="ed-field"><span>名字</span><input type="text" id="new-name" maxlength="30" placeholder="例如：我的造型包" /></label>
+      <label class="ed-field"><span>id</span><input type="text" id="new-id" maxlength="32" spellcheck="false" placeholder="例如：my-pack（沒填就自動取）" /><small>小寫英文、數字和 -，資料夾也會用這個名字，建好之後不能改</small></label>
+      <label class="ed-field" id="new-author-row"><span>作者</span><input type="text" id="new-author" maxlength="30" /></label>
+      <p class="ed-error" id="new-error"></p>
+      <div class="buttons ed-dialog-buttons">
+        <button type="button" class="btn" value="cancel" id="new-cancel">取消</button>
+        <button type="button" class="btn primary" id="new-ok">建立</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 拼多張圖 -->
+  <dialog id="dlg-stitch" class="ed-dialog wide">
+    <form method="dialog">
+      <h2>拼多張圖</h2>
+      <p class="hint" id="stitch-info"></p>
+      <div class="ed-row">
+        <label class="ed-inline">名字 <input type="text" id="stitch-name" maxlength="36" spellcheck="false" /></label>
+        <label class="ed-inline">每列幾格 <input type="number" id="stitch-cols" min="1" max="64" /></label>
+        <label class="ed-inline">對齊
+          <select id="stitch-align">
+            <option value="bottom">腳底對齊（下緣中間）</option>
+            <option value="center">置中</option>
+          </select>
+        </label>
+        <label class="ed-inline">留白 <input type="number" id="stitch-pad" min="0" max="16" value="2" /> px</label>
+      </div>
+      <div class="ed-canvas-box"><canvas id="stitch-canvas"></canvas></div>
+      <label class="check"><input type="checkbox" id="stitch-anim" checked /><span>拼好之後在「動畫」的試播裡照順序播一次</span></label>
+      <p class="ed-error" id="stitch-error"></p>
+      <div class="buttons ed-dialog-buttons">
+        <button type="button" class="btn" id="stitch-cancel">取消</button>
+        <button type="button" class="btn primary" id="stitch-ok">拼好加進去</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 原本角色的縮圖（同設定視窗） -->
+  <script src="crab.js"></script>
+  <script src="bird.js"></script>
+  <script src="bear.js"></script>
+  <script src="spoonbill.js"></script>
+  <script src="turtle.js"></script>
+  <script src="pangolin.js"></script>
+  <script src="salmon.js"></script>
+  <script src="dolphin.js"></script>
+  <script src="editor.js"></script>
+</body>
+</html>

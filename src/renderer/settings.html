@@ -43,7 +43,6 @@
     <nav class="tabs" role="tablist" aria-label="設定分類">
       <button type="button" role="tab" id="tab-mascot" data-tab="mascot" aria-controls="panel-mascot"><span class="tab-icon" aria-hidden="true">🐾</span>吉祥物</button>
       <button type="button" role="tab" id="tab-fun" data-tab="fun" aria-controls="panel-fun"><span class="tab-icon" aria-hidden="true">✨</span>小動作</button>
-      <button type="button" role="tab" id="tab-skins" data-tab="skins" aria-controls="panel-skins"><span class="tab-icon" aria-hidden="true">📦</span>造型包</button>
       <button type="button" role="tab" id="tab-system" data-tab="system" aria-controls="panel-system"><span class="tab-icon" aria-hidden="true">⚙️</span>系統</button>
       <button type="button" role="tab" id="tab-test" data-tab="test" aria-controls="panel-test" hidden><span class="tab-icon" aria-hidden="true">🧪</span>測試</button>
     </nav>
@@ -57,6 +56,11 @@
         <div class="field">
           <span class="row-label" id="mascot-label">角色</span>
           <div class="mascots" id="mascot" role="radiogroup" aria-labelledby="mascot-label"></div>
+        </div>
+        <!-- 造型包（加新的角色、關掉原本的角色）在另一個視窗 -->
+        <div class="row">
+          <span class="hint">想加新的角色、或關掉原本的角色</span>
+          <button type="button" class="btn small" id="open-skins">打開造型包</button>
         </div>
         <div class="row">
           <label class="row-label" for="scale">大小</label>
@@ -139,30 +143,6 @@
           <button type="button" class="btn" id="open-adventure">打開冒險視窗</button>
         </div>
         <p class="hint">打字、玩遊戲時經驗漲比較快，一樣只數按了幾下；程式關著的時候不會成長。</p>
-      </section>
-    </div>
-
-    <!-- 造型包：原本的地圖和角色可以一個一個關（之後還會放匯入的造型包） -->
-    <div class="panel" role="tabpanel" id="panel-skins" aria-labelledby="tab-skins" data-panel="skins" hidden>
-      <section class="card">
-        <h2><span class="h-icon" aria-hidden="true">📦</span>造型包</h2>
-        <div class="skin-restart" id="skin-restart" hidden>
-          <span>造型包改過了，重新啟動後生效</span>
-          <button type="button" class="btn small primary" id="skin-relaunch">重新啟動</button>
-        </div>
-        <div class="skin-list" id="skin-list"></div>
-        <div class="buttons">
-          <button type="button" class="btn primary" id="skin-import">匯入造型包…</button>
-          <button type="button" class="btn" id="skin-folder">打開造型包資料夾</button>
-        </div>
-        <p class="hint">造型包是一個資料夾，裡面有 pack.json 和圖片，可以加入新的角色、地圖、怪物和收藏品。冒險的進度跟原本的共用；刪掉造型包進度還是留著，再匯入同一個就回來。格式見 docs/skins.md。</p>
-        <p class="hint" id="skin-result"></p>
-      </section>
-
-      <section class="card">
-        <h2><span class="h-icon" aria-hidden="true">🗺️</span>原本的地圖和角色</h2>
-        <div class="content-list" id="content-list"></div>
-        <p class="hint">關掉的不會出現在桌面、角色列表、探險、地圖和圖鑑；等級、裝備、圖鑑都留著，打開就回來。關掉地圖，那張地圖的角色也會一起藏起來；至少要留一隻角色。</p>
       </section>
     </div>
 

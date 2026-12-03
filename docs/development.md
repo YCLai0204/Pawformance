@@ -67,6 +67,8 @@ src/
     key-watcher.js    常駐的 PowerShell，數使用者按了幾下鍵盤（不記錄按了哪些鍵），也每秒看一次前景是哪個程式
     tray-icon.js      備用的點陣系統匣圖示（Canvas 版還沒畫好或畫失敗時才用）
     adventure.js      冒險模式在主程序這邊：每 5 秒推進遊戲、存檔、冒險視窗和它的 IPC、請吉祥物冒提示
+    skins.js          造型包：檢查 pack.json、匯入、刪除、讀圖
+    skin-editor.js    造型包視窗在主程序這邊：管理（裝好的造型包、原本的內容）的 IPC，編輯器選資料夾、讀寫 pack.json 和圖片（只限打開的那個資料夾）
     rpg/
       engine.js       冒險的遊戲邏輯（經驗、遇敵、掉寶、探險挖寶、背包、強化、分解、兌換、轉生、天賦），不碰 Electron
       formulas.js     數值公式（升級經驗、能力值換成數值、敵人的數值、裝備）
@@ -76,6 +78,7 @@ src/
     preload.js          吉祥物視窗的 contextBridge，只開放需要的幾個方法
     settings-preload.js 設定視窗的 contextBridge
     adventure-preload.js 冒險視窗的 contextBridge
+    editor-preload.js 造型包視窗的 contextBridge
   renderer/
     index.html
     style.css
@@ -93,6 +96,8 @@ src/
     app.js         動作邏輯（爬、飛、游三套）、小動作、彩蛋、數值標籤、滑鼠命中判定
     settings.html  設定視窗（settings.css、settings.js、theme.js）
     adventure.html 冒險視窗（adventure.css 疊在 settings.css 上、adventure.js）
+    editor.html    造型包視窗：管理和編輯器（editor.css 疊在 settings.css 上、editor.js）
+    skin-art.js    造型包的 sprite sheet：切格子、播動畫、畫圖示
     rpg-data.js    冒險的遊戲資料：吉祥物成長、三張地圖 15 層的敵人和收藏品（含小知識）、裝備名稱、材料、天賦
     rpg-art.js     冒險的 Q 版圖：敵人、收藏品、裝備、材料
 scripts/
@@ -233,7 +238,7 @@ docs/              說明文件與 README 用的圖片（不會被打包進 exe�
 - **冒險視窗**只負責顯示：主程序有變化時送 `rpg:state`（最多每 0.8 秒一次），按鈕叫 `rpg:act`，主程序只接受 `adventure.js` 的 `ACTIONS` 裡的動作。畫面用字串組出來，跟上次一樣就不動 DOM；CSP 不准 HTML 裡寫 `style="…"`，進度條寬度寫在 `data-w`，放進去之後再用 JS 設
 - **戰鬥是一次算完的**，結果（每一下的紀錄）送給冒險視窗照著播動畫；視窗沒開就只留紀錄
 - **不先爆雷**：主程序 `handle` 先送 `rpg:battle` 再送同一批的掉寶泡泡和新狀態。冒險視窗播新的一場時（`playNew`）把收到的狀態和泡泡壓在 `hold`，畫面停在打之前，最後一擊後 `REVEAL_AFTER`（0.6 秒）由 `reveal` 一次放出來。遇敵和戰鬥由 `runBattle` 照真實時間推進，切到別的分頁、視窗縮小也會在背後繼續打完（縮小時靠每秒的 setInterval 推進），切回來接著播；換角色、自己做別的動作（切分頁自動送的 `markSeen` 不算）或等太久才會直接放出來，結果放出來之前「重播上一場」不理。桌面吉祥物的升級、掉寶、打盹提示在冒險視窗看得到時延後 `battleShowMs` 再冒
-- **關掉角色、地圖**（設定視窗的「造型包」分頁，設計見 [skins.md](skins.md)）：設定存在 `settings.json` 的 `hiddenMascots`、`hiddenRegions`；main.js 的 `hiddenSets()` 算出實際藏起來的（關掉的地圖的角色也算），透過 `adventure.setHidden` 給引擎。引擎的 `visibleMascots()`、`visibleRegions()` 放在 `view().visible`，冒險視窗用 `vMascots()`、`vRegions()` 列清單（材料、背包、圖鑑的總數照樣算全部）。藏起來的不能派探險，探險中的時間停住。桌面上這隻被藏起來就自動換成看得到的第一隻（`applySettings(..., { auto: true })`，不會觸發黑熊吃鮭魚的彩蛋）；至少要留一隻
+- **關掉角色、地圖**（造型包視窗的「原本的地圖和角色」，設計見 [skins.md](skins.md)）：設定存在 `settings.json` 的 `hiddenMascots`、`hiddenRegions`；main.js 的 `hiddenSets()` 算出實際藏起來的（關掉的地圖的角色也算），透過 `adventure.setHidden` 給引擎。引擎的 `visibleMascots()`、`visibleRegions()` 放在 `view().visible`，冒險視窗用 `vMascots()`、`vRegions()` 列清單（材料、背包、圖鑑的總數照樣算全部）。藏起來的不能派探險，探險中的時間停住。桌面上這隻被藏起來就自動換成看得到的第一隻（`applySettings(..., { auto: true })`，不會觸發黑熊吃鮭魚的彩蛋）；至少要留一隻
 - **造型包**（設計見 [skins.md](skins.md)）：`src/main/skins.js` 檢查、匯入、刪除、讀圖，裝好的在 `%APPDATA%\Pawformance\skins\<id>\`；main.js 的 `loadSkins` 在冒險模式讀存檔之前把啟用的造型包用 `D.addPack`（rpg-data.js）加進清單，冒險視窗啟動時用 `rpg:packs` 拿同一份資料自己也 addPack 一次。圖由 `rpg:sheet` 讀成 data URL（CSP 只允許 data: 的圖），`src/renderer/skin-art.js` 切格子、播動畫、畫圖示；adventure.js 的 `drawSkinPuppet`、`drawSkinFoe`、`mascotThumb`、`enemyIcon` 等遇到 `pack` 的就改用它。造型包的地圖借 `base` 的天賦、詞條、背景景色。測試：`node scripts/skin-test.js`；替代圖測試包：`node scripts/skin-sample.js`；開發版不用點選資料夾就匯入：`electron . --dev-import-skin=.tmp/skins/sample`。桌面上：main.js 啟動時先 `loadSkins` 再開吉祥物視窗，造型包的角色（id 是「造型包:角色」）加進 `allMascots()` 可以選，app.js 的 `skinMascotDef` 把每個角色登記成一隻吉祥物，走路型用 crawl 引擎、飛行型（`move` 是 `fly`）用小鳥的 fly 引擎（動作由 `skinFlyAnim` 照 `bird` 的狀態挑，起飛、降落的時間記在 `bird.takeoffAt`、`bird.landAt`）、游泳型（`move` 是 `swim`）用綠蠵龜的 swim 引擎（動作由 `skinSwimAnim` 照 `turtle.mode` 挑，`aquatic`、`leap` 照 pack.json 和有沒有 leap 的圖設），`drawSkinMascot` 照姿勢（walk、run、held、fall、sleep、type、climb、ceiling、sit）和狀態（頭暈 `egg.dizzy`、累倒 `egg.faintK`、被戳 `lastPokeAt`、撲游標 `play.phase`）挑動作；飛行型、游泳型和有 `climb` 的走路型才能在整個畫面活動（main.js 的 `packCanRoam`，`freeRoam()` 對其他的造型包角色一律是 false），游泳型不會到其他視窗上（`goesOnWindows`），只有 climb 的設成 `climber`（像黑熊），climb 加 hang 的像螃蟹；設定視窗的選單多一排「造型包」，縮圖用 `settings:packs`、`settings:sheet` 拿資料和圖。冒險視窗的夥伴列表點一下送 `rpg:set-mascot`，main.js 的 `setMascot` hook 走 `applySettings({ mascot })`，跟設定視窗選角色同一條路
 - **存檔裡認不得的東西**（之後造型包被拿掉的時候）：引擎 `load` 把認不得的角色、地圖的探險進度原封不動留著；屬於認不得的地圖或主人的裝備（包括穿在身上的）收進 `state.stash`，下次讀檔時認得了就放回背包（滿了放「還沒收進背包」）
 - **戰鬥畫面**（`adventure.js` 的「戰鬥畫面」一節）有三種狀態：閒逛（`roam`，吉祥物自由移動）→ 遇敵（`enc`，敵人走進來、「！」、撞在一起、白光和黑條）→ 戰鬥（`play`，照紀錄播），打完回閒逛。吉祥物不是用縮圖，而是直接呼叫桌面上同一支畫法（`CrabArt.drawCrab`、`BirdArt.drawBird`、`MascotArt[id].draw`），動作參數照 app.js 的三種 engine 推進：crawl 照步伐推進 `phase`、fly 拍翅膀（`flap`、`spread`、`tilt`、收腳，降落後走路啄地）、swim 擺尾並依上下游動傾斜；每隻的速度、步伐、大小在 `PUPPET` 表；閒逛和遇敵時再乘 `ROAM_K`（0.7）縮小，戰鬥畫面放大成 1.2 倍。敵人的圖都是朝右畫的，站在右邊的時候左右翻過來。敵人都由 `drawFoe` 畫：照 `FOE_MOTION`（圖的畫法 → float、sway、buzz、hop，其他是呼吸）動，被打的 `knock`、被打倒的 `fall`，眨眼是 `Art.draw` 的 `blink`（`rpg-art.js` 的 `face` 畫成閉眼）。左上角的頭像是 canvas，`drawAvatar` 每秒畫 30 格（縮圖姿勢、眨眼、呼吸），範圍用 `avatarBounds` 量一次記起來
@@ -267,6 +272,8 @@ node_modules\.bin\electron.cmd . --dev-test=rpg-hour     # 快轉一小時（測
 node_modules\.bin\electron.cmd . --dev-shot=map          # 打開冒險視窗（不搶焦點）、切到那一頁，一段一段往下捲截圖：.tmp\shot-map.png、shot-map-2.png……
 node_modules\.bin\electron.cmd . --dev-shot=mascot       # 吉祥物視窗截圖（透明的，桌面提示看得到）
 ```
+
+造型包視窗：`--dev-editor-open=造型包id` 不用點選就在編輯器打開 skins 裡的那個造型包，`--dev-shot=editor-名字` 截造型包視窗（開著不關，可以配 `--dev-js=showView('anims')` 先切頁，頁面有 installed、builtin、start、info、sheets、anims）。
 
 `--dev-jsfile=.tmp/某個.js` 跟 `--dev-js` 一樣，但程式從檔案讀（太長、塞不進命令列的時候用，只讀專案的 `.tmp`）。`--dev-js=…` 可以在截圖前跑一段頁面上的程式，例如 `--dev-js=openModal({kind:'cleanup'})` 或 `--dev-js=api.dev('gear-3-acc')`（看拿到東西的泡泡；經過 cmd 的關係不要用 `=>`）。設定視窗的「測試」分頁也有幾個冒險按鈕。
 

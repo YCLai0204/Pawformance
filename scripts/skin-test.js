@@ -206,4 +206,12 @@ console.log(`引擎 OK（打了 ${battles} 場，Lv.${rpg.mascot().level}，造�
 // 造型包拿掉之後讀檔：進度、裝備都收著，不會壞
 assert(S.removePack('sample', userData))
 assert.strictEqual(S.loadPacks(userData).packs.length, 0)
+
+// 編輯器：檔名換成可以當 id、檔名的樣子（中文、空白、大寫都換掉）
+const { safeName } = require('../src/main/skin-editor')
+assert.strictEqual(safeName('Hero Walk 01.PNG'), 'hero-walk-01')
+assert.strictEqual(safeName('中文.png'), 'image', '全部換掉了就用預設的')
+assert.strictEqual(safeName('_x_'), 'x')
+assert.strictEqual(safeName('../../evil'), 'evil', '不會留下路徑')
+console.log('編輯器 OK')
 console.log('全部通過')

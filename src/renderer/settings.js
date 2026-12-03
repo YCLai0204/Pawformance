@@ -99,7 +99,7 @@ const DEFAULT_TEXT = {
   perch: '視窗移動時會跟著走，視窗關掉或被蓋住就離開',
 }
 
-// 造型包的角色（id 是「造型包:角色」）：目前只在工具列上走、不會到其他視窗上（docs/skins.md 第 5 階段才會更多）
+// 造型包的角色（id 是「造型包:角色」）還沒載入資料、或沒有爬牆的圖時的說明（docs/skins.md「解鎖的動作」）
 const PACK_TEXT = {
   roamOn: '造型包的角色目前只會在工具列上走',
   roamOff: '造型包的角色目前只會在工具列上走',
@@ -162,8 +162,6 @@ function render(next) {
 
   buildPicker()
   renderMascots(c.mascot)
-  renderContent()
-  renderSkins()
   renderHello()
   renderSalmonEgg()
   $('#open-adventure').disabled = !c.rpgEnabled
@@ -432,169 +430,12 @@ function buildPicker() {
 }
 buildPicker()
 
-// ---------------------------------------------------------------- 造型包分頁：原本的地圖和角色
-
-const thumbCache = new Map()
-function cachedThumb(id) {
-  if (!thumbCache.has(id)) thumbCache.set(id, mascotThumb(id, 38))
-  return thumbCache.get(id)
-}
-
-/** 一張地圖一區：地圖的開關，底下是這張地圖的角色（按一下關掉、再按一下打開）。內容沒變就不重畫。 */
-let contentKey = ''
-function renderContent() {
-  const ct = state.content
-  const box = $('#content-list')
-  if (!ct || !box) return
-  const key = JSON.stringify([ct.regions, ct.hidden, state.config.hiddenMascots, state.config.hiddenRegions])
-  if (key === contentKey) return
-  contentKey = key
-  const hidM = state.config.hiddenMascots
-  const hidR = state.config.hiddenRegions
-  const visible = ct.regions.flatMap((r) => r.mascots).filter((id) => !ct.hidden.mascots.includes(id))
-  const nameOf = (id) => (MASCOTS.find((m) => m.id === id) || { name: id }).name
-  const toggle = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id])
-
-  box.replaceChildren(...ct.regions.map((r) => {
-    const regionOff = hidR.includes(r.id)
-    const wrap = document.createElement('div')
-    wrap.className = `content-region${regionOff ? ' off' : ''}`
-
-    const label = document.createElement('label')
-    label.className = 'check'
-    const input = document.createElement('input')
-    input.type = 'checkbox'
-    input.checked = !regionOff
-    // 關掉這張地圖之後一隻都不剩的話不能關
-    input.disabled = !regionOff && visible.every((id) => r.mascots.includes(id))
-    input.addEventListener('change', () => change({ hiddenRegions: toggle(hidR, r.id) }))
-    const text = document.createElement('span')
-    const strong = document.createElement('strong')
-    strong.textContent = r.name
-    const small = document.createElement('small')
-    small.textContent = regionOff ? '關掉了：地圖和角色都藏起來' : `${r.mascots.length} 隻角色・${r.mascots.map(nameOf).join('、')}`
-    text.append(strong, small)
-    label.append(input, text)
-
-    const row = document.createElement('div')
-    row.className = 'content-mascots'
-    for (const id of r.mascots) {
-      const on = !ct.hidden.mascots.includes(id)
-      const b = document.createElement('button')
-      b.type = 'button'
-      b.className = `content-mascot${on ? ' on' : ''}`
-      b.setAttribute('aria-pressed', String(on))
-      b.disabled = regionOff || (on && visible.length === 1) // 最後一隻不能關
-      b.title = regionOff ? '地圖關掉了' : on ? (visible.length === 1 ? '至少要留一隻角色' : '按一下藏起來') : '按一下打開'
-      const url = cachedThumb(id)
-      if (url) {
-        const img = document.createElement('img')
-        img.src = url
-        img.alt = ''
-        img.width = 38
-        img.height = 38
-        b.append(img)
-      }
-      const name = document.createElement('span')
-      name.textContent = nameOf(id)
-      const note = document.createElement('small')
-      note.textContent = on ? '顯示' : '藏起來'
-      b.append(name, note)
-      b.addEventListener('click', () => change({ hiddenMascots: toggle(hidM, id) }))
-      row.append(b)
-    }
-    wrap.append(label, row)
-    return wrap
-  }))
-}
-
-// ---------------------------------------------------------------- 造型包分頁：裝好的造型包
-
-function fmtBytes(n) {
-  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
-}
-
-let skinKey = ''
-function renderSkins() {
-  const sk = state.skins
-  const box = $('#skin-list')
-  if (!sk || !box) return
-  $('#skin-restart').hidden = !sk.changed
-  const key = JSON.stringify(sk.list)
-  if (key === skinKey) return
-  skinKey = key
-  if (!sk.list.length) {
-    const empty = document.createElement('p')
-    empty.className = 'hint'
-    empty.textContent = '還沒有裝任何造型包。'
-    box.replaceChildren(empty)
-    return
-  }
-  box.replaceChildren(...sk.list.map((p) => {
-    const item = document.createElement('div')
-    item.className = `skin-item${p.ok ? '' : ' bad'}${p.enabled ? '' : ' off'}`
-    const label = document.createElement('label')
-    label.className = 'check'
-    const input = document.createElement('input')
-    input.type = 'checkbox'
-    input.checked = p.enabled
-    input.disabled = !p.ok
-    input.addEventListener('change', () => {
-      const list = state.config.disabledPacks.filter((x) => x !== p.id)
-      change({ disabledPacks: input.checked ? list : [...list, p.id] })
-    })
-    const text = document.createElement('span')
-    const strong = document.createElement('strong')
-    strong.textContent = p.name
-    const small = document.createElement('small')
-    const parts = [p.author ? `作者：${p.author}` : '', `${p.maps} 張地圖`, `${p.characters} 個角色`, p.bytes ? fmtBytes(p.bytes) : '']
-    // 狀態：有問題、這次有沒有載入
-    const status = !p.ok ? '⚠️ 有問題，沒有載入' : p.enabled && !p.loaded ? '重新啟動後載入' : !p.enabled && p.loaded ? '重新啟動後停用' : p.enabled ? '使用中' : '停用'
-    small.textContent = `${parts.filter(Boolean).join('・')}・${status}`
-    text.append(strong, small)
-    label.append(input, text)
-    const del = document.createElement('button')
-    del.type = 'button'
-    del.className = 'btn small danger'
-    del.textContent = '刪掉'
-    del.addEventListener('click', async () => {
-      const res = await api.removeSkin(p.id)
-      if (res.state) render(res.state)
-    })
-    const head = document.createElement('div')
-    head.className = 'skin-head'
-    head.append(label, del)
-    item.append(head)
-    // 有問題的列出哪裡不對（最多 6 條）
-    const msgs = (p.ok ? [] : p.errors).concat(p.warnings || []).slice(0, 6)
-    if (msgs.length) {
-      const ul = document.createElement('ul')
-      ul.className = 'skin-errors'
-      for (const m of msgs) {
-        const li = document.createElement('li')
-        li.textContent = m
-        ul.append(li)
-      }
-      item.append(ul)
-    }
-    return item
-  }))
-}
-
-$('#skin-import').addEventListener('click', async () => {
-  const res = await api.importSkin()
-  const out = $('#skin-result')
-  if (res.canceled) out.textContent = ''
-  else if (res.ok) out.textContent = `${res.replaced ? '換成新版的' : '匯入了'}「${(res.info && res.info.name) || res.id}」，重新啟動後生效。`
-  else out.textContent = `沒有匯入：${(res.errors || []).slice(0, 3).join('；')}${(res.errors || []).length > 3 ? '…' : ''}`
-  if (res.state) render(res.state)
-})
-$('#skin-folder').addEventListener('click', () => api.openSkinFolder())
-$('#skin-relaunch').addEventListener('click', () => api.relaunch())
+// 造型包（裝新的、啟用停用、關掉原本的地圖和角色、編輯器）在另一個視窗
+$('#open-skins').addEventListener('click', () => api.openSkinEditor())
 
 /** 角色縮圖：選到的那一格亮起來。 */
 function renderMascots(id) {
-  // 「造型包」分頁關掉的角色不顯示；一排都關掉就整排藏起來
+  // 造型包視窗關掉的角色不顯示；一排都關掉就整排藏起來
   const hidden = (state.content && state.content.hidden.mascots) || []
   for (const b of $$('#mascot .mascot')) b.hidden = hidden.includes(b.dataset.value)
   for (const row of $$('#mascot .mascot-group')) row.hidden = !row.querySelector('.mascot:not([hidden])')

@@ -1,0 +1,467 @@
+/*
+ * 造型包編輯器：顏色、卡片、按鈕跟設定視窗共用（settings.css），這裡只放編輯器自己的版面。
+ * 上面一條工具列，左邊分頁，右邊內容；圖片、動畫兩頁再分成左邊清單、右邊細節。
+ */
+
+body {
+  user-select: auto;
+}
+
+code {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 12px;
+  background: var(--control);
+  border-radius: 6px;
+  padding: 0 4px;
+}
+
+input[type="text"],
+input[type="number"] {
+  background: var(--control);
+  border: 1.5px solid var(--card-border);
+  border-radius: 8px;
+  padding: 4px 8px;
+  min-width: 0;
+}
+
+input[type="number"] {
+  width: 76px;
+}
+
+input.bad {
+  border-color: var(--danger);
+}
+
+input:disabled {
+  opacity: 0.6;
+}
+
+/* ---------------------------------------------------------------- 工具列 */
+
+.ed-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 10px;
+  border-bottom: 1.5px solid var(--card-border);
+}
+
+.ed-spacer {
+  flex: 1;
+}
+
+.ed-status {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ed-status.dirty {
+  color: var(--pink);
+  font-weight: 600;
+}
+
+.ed-error {
+  color: var(--danger);
+  font-size: 12px;
+  white-space: pre-line;
+}
+
+.ed-error:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- 重新啟動、還沒打開 */
+
+.ed-restart {
+  flex: none;
+  padding: 8px 14px 0;
+}
+
+.ed-start {
+  max-width: 620px;
+  gap: 12px;
+}
+
+/* 管理頁的卡片不要拉太寬 */
+#view-installed .card,
+#view-builtin .card {
+  max-width: 760px;
+}
+
+/* ---------------------------------------------------------------- 打開之後 */
+
+.ed-work {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.ed-nav {
+  flex: none;
+  width: 184px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 8px;
+  border-right: 1.5px solid var(--card-border);
+}
+
+.ed-nav button {
+  border: none;
+  background: none;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ed-nav button:hover {
+  background: var(--control);
+}
+
+.ed-nav button.on {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.ed-nav-group {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin: 8px 10px 0;
+  letter-spacing: 0.05em;
+}
+
+.ed-nav-group:first-child {
+  margin-top: 0;
+}
+
+/* 右邊：編輯時上面多一條工具列，底下是目前這一頁 */
+.ed-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ed-view {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ed-view.ed-split {
+  flex-direction: row;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+
+.ed-side {
+  flex: none;
+  width: 250px;
+  overflow: auto;
+  padding: 12px;
+  border-right: 1.5px solid var(--card-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ed-main {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ed-field {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.ed-field > span {
+  font-weight: 600;
+}
+
+.ed-field > small {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.ed-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.ed-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.ed-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ed-empty {
+  color: var(--muted);
+  padding: 30px 10px;
+  text-align: center;
+}
+
+/* 清單：圖片、動畫、已安裝的造型包 */
+.ed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ed-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 1.5px solid transparent;
+  background: none;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.ed-list button:hover {
+  background: var(--control);
+}
+
+.ed-list button.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.ed-list canvas {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--control);
+}
+
+.ed-list .ed-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ed-list .ed-item-text small {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ed-group {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  margin: 8px 4px 0;
+}
+
+/* 裝好的造型包：每一個右邊兩個按鈕 */
+.ed-item-buttons {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+
+/* 圖：棋盤格底色，看得出透明的地方 */
+.ed-canvas-box {
+  overflow: auto;
+  max-height: 460px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 10px;
+  background-color: #cfd3da;
+  background-image:
+    linear-gradient(45deg, #b9bec7 25%, transparent 25%, transparent 75%, #b9bec7 75%),
+    linear-gradient(45deg, #b9bec7 25%, transparent 25%, transparent 75%, #b9bec7 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+
+.ed-canvas-box canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.ed-canvas-box.pick canvas {
+  cursor: pointer;
+}
+
+/* 動畫：格子一格一格排成一條 */
+.ed-frames {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ed-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--control);
+  font-size: 11px;
+}
+
+.ed-frame.now {
+  border-color: var(--pink);
+}
+
+.ed-frame canvas {
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+}
+
+.ed-frame input[type="number"] {
+  width: 58px;
+  padding: 1px 4px;
+  font-size: 11px;
+}
+
+.ed-frame-tools {
+  display: flex;
+  gap: 2px;
+}
+
+.ed-frame-tools button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0 4px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+
+.ed-frame-tools button:hover {
+  background: var(--control-hover);
+  color: var(--text);
+}
+
+.ed-anim-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 12px;
+  align-items: start;
+}
+
+.ed-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: sticky;
+  top: 0;
+}
+
+.ed-preview .ed-canvas-box {
+  max-height: none;
+}
+
+.ed-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ed-tabs button {
+  border: 1.5px solid var(--card-border);
+  background: var(--control);
+  border-radius: 999px;
+  padding: 2px 12px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.ed-tabs button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1f2a17;
+  font-weight: 700;
+}
+
+/* 檢查結果 */
+.ed-check ul {
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.ed-check .ok {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ed-check .bad li {
+  color: var(--danger);
+}
+
+.ed-check .warn li {
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- 對話框 */
+
+.ed-dialog {
+  margin: auto;
+  border: 1.5px solid var(--card-border);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--text);
+  padding: 16px 18px;
+  width: 440px;
+  max-width: calc(100vw - 40px);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+
+.ed-dialog.wide {
+  width: 760px;
+}
+
+.ed-dialog::backdrop {
+  background: rgba(20, 16, 30, 0.45);
+}
+
+.ed-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ed-dialog .ed-canvas-box {
+  max-height: 360px;
+}
+
+.ed-dialog-buttons {
+  justify-content: flex-end;
+}

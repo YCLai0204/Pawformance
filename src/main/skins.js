@@ -562,4 +562,7 @@ function sheetDataUrl(userData, packs, packId, sheetId) {
   }
 }
 
-module.exports = { validatePack, loadPacks, importPack, removePack, sheetDataUrl, skinsDir, LIMITS, CHAR_ANIMS, ENEMY_ANIMS }
+module.exports = {
+  validatePack, loadPacks, importPack, removePack, sheetDataUrl, skinsDir, insideFolder, pngSize,
+  LIMITS, CHAR_ANIMS, ENEMY_ANIMS, FORMAT, PACK_ID, LOCAL_ID, LAYERS,
+}
