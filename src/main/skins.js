@@ -45,6 +45,19 @@ function skinsDir(userData) {
   return path.join(userData, 'skins')
 }
 
+/**
+ * file 真的在 root 資料夾裡面：除了看路徑的文字，也照實際位置（realpath）看，
+ * 資料夾裡放了捷徑（symlink、junction）指到外面的也算在外面。
+ */
+function insideFolder(root, file) {
+  try {
+    const r = fs.realpathSync(root)
+    return fs.realpathSync(file).startsWith(r + path.sep)
+  } catch (_) {
+    return false
+  }
+}
+
 /** PNG 的寬高（讀檔頭的 IHDR），不是 PNG 就回傳 null。 */
 function pngSize(file) {
   let fd
@@ -212,6 +225,10 @@ function validatePack(dir) {
     }
     if (!st.isFile()) {
       err(`${where}.file`, '不是一般的檔案')
+      continue
+    }
+    if (!insideFolder(root, file)) {
+      err(`${where}.file`, '圖片要放在造型包的資料夾裡面（不能透過捷徑放在別的地方）')
       continue
     }
     if (st.size > LIMITS.imageBytes) {
@@ -533,7 +550,7 @@ function sheetDataUrl(userData, packs, packId, sheetId) {
   if (!sh) return null
   const root = path.join(skinsDir(userData), packId)
   const file = path.resolve(root, sh.file)
-  if (!file.startsWith(path.resolve(root) + path.sep)) return null
+  if (!file.startsWith(path.resolve(root) + path.sep) || !insideFolder(root, file)) return null
   try {
     return `data:image/png;base64,${fs.readFileSync(file).toString('base64')}`
   } catch (_) {

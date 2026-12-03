@@ -88,6 +88,11 @@ fails('bad-variant', (p) => { p.characters[0].anims.walk = [p.characters[0].anim
 fails('bad-ap', (p) => { p.characters[0].ap = { str: -1 } }, 'ap')
 fails('not-json', () => {}, '讀不懂', (dir) => fs.writeFileSync(path.join(dir, 'pack.json'), '{ oops'))
 fails('big-json', () => {}, '太大', (dir) => fs.writeFileSync(path.join(dir, 'pack.json'), ' '.repeat(1024 * 1024 + 10)))
+// 資料夾裡的捷徑（junction）指到外面：圖片不能透過它讀到造型包外面的檔案
+const outside = path.join(TMP, 'outside')
+fs.mkdirSync(outside, { recursive: true })
+fs.copyFileSync(path.join(sample, 'images', 'icons.png'), path.join(outside, 'icons.png'))
+fails('junction', (p) => { p.sheets.icons.file = 'link/icons.png' }, '捷徑', (dir) => fs.symlinkSync(outside, path.join(dir, 'link'), 'junction'))
 // 不認得的動作只是警告，不會擋下來
 const warn = broken('extra-anim', (p) => { p.characters[0].anims.dance = p.characters[0].anims.idle })
 assert(warn.ok && warn.warnings.some((w) => w.includes('dance')), '不認得的動作只警告')
@@ -128,6 +133,12 @@ const url = S.sheetDataUrl(userData, loaded.packs, 'sample', 'icons')
 assert(url && url.startsWith('data:image/png;base64,'))
 assert.strictEqual(S.sheetDataUrl(userData, loaded.packs, 'sample', '../pack'), null, '只給登記過的圖')
 assert.strictEqual(S.sheetDataUrl(userData, loaded.packs, 'nope', 'icons'), null)
+// 載入之後有人在資料夾裡放捷徑換掉圖：也讀不到外面的
+const sneaky = JSON.parse(JSON.stringify(loaded.packs))
+sneaky[0].sheets.icons.file = 'link/icons.png'
+fs.symlinkSync(outside, path.join(userData, 'skins', 'sample', 'link'), 'junction')
+assert.strictEqual(S.sheetDataUrl(userData, sneaky, 'sample', 'icons'), null, '透過捷徑的圖讀不到')
+fs.unlinkSync(path.join(userData, 'skins', 'sample', 'link'))
 assert.strictEqual(S.removePack('../..', userData), false, '名字不合法的不刪')
 console.log('匯入 OK')
 
