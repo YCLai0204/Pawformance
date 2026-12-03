@@ -118,7 +118,7 @@ function skinMascotDef(c) {
     top: c.size,
     speed: 0.9,
     stride: Math.max(20, Math.round(c.size * 0.5)),
-    typing: { style: 'front', w: 52, x: Math.round(c.size * 0.45) + 34 }, // 鍵盤放在面前
+    typing: { style: 'front', w: 52, x: Math.round(c.size * 0.45) + 34, pose: 'type' }, // 鍵盤放在面前，有 type 的圖就用
     sleep: { pose: 'sleep' },
     draw: (cx, o) => drawSkinMascot(c, pack, cx, o),
   }
