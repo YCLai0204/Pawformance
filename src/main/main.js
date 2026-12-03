@@ -134,10 +134,29 @@ function hiddenSets(c = config) {
   return { mascots: [...mascots], regions }
 }
 
-/** 看得到的角色（照 MASCOTS 的順序）。 */
+/** 看得到的角色：原本的（照 MASCOTS 的順序）加上這次載入的造型包角色。有造型包的角色的話，原本的可以全部關掉。 */
 function visibleMascots(c = config) {
   const hidden = hiddenSets(c).mascots
-  return MASCOTS.filter((id) => !hidden.includes(id))
+  return MASCOTS.filter((id) => !hidden.includes(id)).concat(packMascots())
+}
+
+/**
+ * 一隻看得到的都沒有（原本的全關了、造型包又都拿掉或停用）：螃蟹回來（只有螃蟹，其他關掉的照舊）。
+ * 桌面上這隻看不到的話換成看得到的第一隻。啟動時讀完造型包才知道，所以在 loadSkins 最後做。
+ */
+function ensureVisibleMascot() {
+  if (!visibleMascots().length) {
+    const region = D.MASCOTS.crab.region
+    if (config.hiddenRegions.includes(region)) {
+      // 整張地圖關掉的：打開地圖，同一張地圖的其他角色改成一隻一隻關，才會只有螃蟹回來
+      config.hiddenRegions = config.hiddenRegions.filter((r) => r !== region)
+      const others = MASCOTS.filter((id) => id !== 'crab' && D.MASCOTS[id] && D.MASCOTS[id].region === region)
+      config.hiddenMascots = [...new Set(config.hiddenMascots.concat(others))]
+    }
+    config.hiddenMascots = config.hiddenMascots.filter((id) => id !== 'crab')
+    saveConfig()
+  }
+  if (!visibleMascots().includes(config.mascot)) config.mascot = firstVisibleMascot()
 }
 
 /** 換成看得到的第一隻（現在這隻被藏起來的時候）；魚卵還沒孵化的鮭魚跳過。 */
@@ -266,11 +285,7 @@ function loadConfig() {
   config.hiddenMascots = Array.isArray(config.hiddenMascots) ? [...new Set(config.hiddenMascots.filter((id) => MASCOTS.includes(id)))] : []
   config.hiddenRegions = Array.isArray(config.hiddenRegions) ? [...new Set(config.hiddenRegions.filter((r) => D.BUILTIN_REGIONS.includes(r)))] : []
   if (!SETTING_RULES.disabledPacks(config.disabledPacks)) config.disabledPacks = []
-  if (!visibleMascots().length) {
-    config.hiddenMascots = []
-    config.hiddenRegions = []
-  }
-  if (hiddenSets().mascots.includes(config.mascot)) config.mascot = firstVisibleMascot()
+  // 一隻都看不到、桌面上這隻被藏起來：等讀完造型包再處理（ensureVisibleMascot）
   const egg = config.salmonEgg
   if (!egg || typeof egg.hatchAt !== 'number' || egg.hatchAt <= Date.now()) config.salmonEgg = null // 關著的時候孵化了
 }
@@ -614,8 +629,8 @@ function loadSkins() {
     console.error('[skins] 讀造型包失敗：', err)
     skinState = { list: [], packs: [] }
   }
-  // 桌面上是造型包的角色、但這次沒載入（停用、刪掉、壞掉）：換成看得到的第一隻
-  if (isPackMascot(config.mascot) && !packMascots().includes(config.mascot)) config.mascot = firstVisibleMascot()
+  // 桌面上是造型包的角色、但這次沒載入（停用、刪掉、壞掉）或被藏起來：換成看得到的第一隻；一隻都沒有就讓螃蟹回來
+  ensureVisibleMascot()
 }
 
 /** 設定視窗列表用：重新看一次資料夾（剛匯入、刪掉的也看得到），但不會改這次已經載入的內容。 */
@@ -1254,6 +1269,7 @@ function skinsWindowState() {
         mascots: D.REGIONS[r].mascots.filter((id) => MASCOTS.includes(id)).map((id) => ({ id, name: D.MASCOTS[id].name })),
       })),
       hidden: hiddenSets(),
+      packMascots: packMascots().length, // 這次載入的造型包角色有幾個（原本的可不可以全部關掉）
     },
     skins: { list: skinList(), changed: skinsChanged },
   }

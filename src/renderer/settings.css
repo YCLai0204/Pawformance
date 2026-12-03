@@ -425,6 +425,12 @@ h2 {
   border-top: 1.5px dashed var(--card-border);
 }
 
+/* 看得到的第一排（前面的都藏起來了）：上面不畫分隔線 */
+.mascot-group.first {
+  padding-top: 0;
+  border-top: none;
+}
+
 .mascot-group-name {
   align-self: center;
   justify-self: center;

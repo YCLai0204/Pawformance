@@ -1009,7 +1009,7 @@ function builtinThumb(id) {
 
 /**
  * 原本的地圖和角色：一張地圖一區，地圖的開關，底下是這張地圖的角色（按一下關掉、再按一下打開）。
- * 至少要留一隻看得到的角色。
+ * 至少要留一隻看得到的角色，造型包的角色也算：有造型包的角色的話原本的可以全部關掉。
  */
 function renderBuiltin() {
   if (!skins) return
@@ -1017,7 +1017,7 @@ function renderBuiltin() {
   const hidM = skins.config.hiddenMascots
   const hidR = skins.config.hiddenRegions
   const shown = ct.regions.flatMap((r) => r.mascots.map((m) => m.id)).filter((id) => !ct.hidden.mascots.includes(id))
-  const total = shown.length // 看得到的角色
+  const total = shown.length + ct.packMascots // 看得到的角色（原本的加上造型包的）
   const toggle = (list, id) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id])
   const send = async (patch) => {
     const res = await api.updateSkins(patch)
@@ -1048,7 +1048,8 @@ function renderBuiltin() {
         el('small', { text: regionOff ? '關掉了：地圖和角色都藏起來' : `${r.mascots.length} 隻角色・${r.mascots.map((m) => m.name).join('、')}` }))),
       row))
   }
-  $('#content-hint').textContent = '關掉的不會出現在桌面、角色列表、探險、地圖和圖鑑；等級、裝備、圖鑑都留著，打開就回來。關掉地圖，那張地圖的角色也會一起藏起來；至少要留一隻角色。'
+  $('#content-hint').textContent = '關掉的不會出現在桌面、角色列表、探險、地圖和圖鑑；等級、裝備、圖鑑都留著，打開就回來。關掉地圖，那張地圖的角色也會一起藏起來。\n' +
+    `至少要留一隻角色，造型包的角色也算${ct.packMascots ? `（現在有 ${ct.packMascots} 個造型包角色，原本的可以全部關掉）` : '（現在沒有造型包的角色，原本的至少要留一隻）'}。原本的全部關掉之後，造型包又都刪掉或停用的話，螃蟹會自己回來。`
 }
 
 api.onSkinsState(setSkins)

@@ -439,6 +439,10 @@ function renderMascots(id) {
   const hidden = (state.content && state.content.hidden.mascots) || []
   for (const b of $$('#mascot .mascot')) b.hidden = hidden.includes(b.dataset.value)
   for (const row of $$('#mascot .mascot-group')) row.hidden = !row.querySelector('.mascot:not([hidden])')
+  // 看得到的第一排上面不畫分隔線（前面幾排都藏起來的時候，例如原本的角色全部關掉）
+  const rows = $$('#mascot .mascot-group')
+  const first = rows.find((r) => !r.hidden)
+  for (const row of rows) row.classList.toggle('first', row === first)
   for (const b of $$('#mascot .mascot')) {
     const on = b.dataset.value === id
     b.classList.toggle('on', on)
