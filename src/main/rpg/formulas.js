@@ -70,7 +70,13 @@ const STAR_WEIGHT = { 1: 1, 2: 4, 3: 8 }
  * 每一項至少有一點比重（+4），不會有哪一項幾乎沒加、整隻變得很脆。
  */
 function defaultAp(mascotId, level) {
-  const s = D.MASCOTS[mascotId].stars
+  const def = D.MASCOTS[mascotId]
+  // 造型包的角色：照 pack.json 的 ap（比重），沒給就平均
+  if (!def.stars) {
+    const w = def.ap || { str: 1, dex: 1, int: 1, luk: 1 }
+    return distributeAp({ str: 0, dex: 0, int: 0, luk: 0 }, apTotal(level), w)
+  }
+  const s = def.stars
   const w = (k) => STAR_WEIGHT[s[k]] || 4
   const weights = { str: 4 + 2 * w('atk'), dex: 4 + w('spd') + w('crit'), int: 4 + w('def') + w('hp'), luk: 4 + (w('crit') + w('dig')) / 2 }
   const zero = { str: 0, dex: 0, int: 0, luk: 0 }

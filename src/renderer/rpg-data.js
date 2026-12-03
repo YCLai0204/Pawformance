@@ -431,7 +431,74 @@
   /** 所有收藏品攤平，方便用 id 找：{ id: { ...treasure, region, layer, rarity, hard } }；hard 是困難以上才挖得到的（算傳說） */
   const TREASURES = {}
   const ENEMIES = {}
-  for (const region of REGION_ORDER) {
+  for (const region of REGION_ORDER) indexMap(region)
+
+  // 原本的內容（造型包加進來之前），設定視窗的「原本的地圖和角色」、桌面上的動物用
+  const BUILTIN_REGIONS = REGION_ORDER.slice()
+  const BUILTIN_MASCOTS = MASCOT_ORDER.slice()
+
+  // ---------------------------------------------------------------- 造型包
+
+  /**
+   * 把一個造型包的內容加進上面的清單（主程序讀完造型包、冒險視窗拿到造型包的資料時各叫一次，見 docs/skins.md）。
+   * pack 是主程序 skins.js 檢查、整理過的格式：id 都已經加上「造型包 id:」，不會跟原本的或別的造型包撞名。
+   * 地圖照 base（sky / land / water）借天賦、飾品的詞條和地區共鳴；名字、圖都是造型包自己的。
+   */
+  function addPack(pack) {
+    for (const m of pack.maps) {
+      if (REGIONS[m.id]) continue
+      const base = REGIONS[m.base]
+      REGIONS[m.id] = {
+        id: m.id,
+        name: m.name,
+        verb: '找到',
+        intro: m.intro || '',
+        mascots: pack.characters.filter((c) => c.map === m.id).map((c) => c.id),
+        series: m.series,
+        seriesStats: base.seriesStats,
+        accNames: m.accNames,
+        materials: {
+          common: { id: `${m.id}:common`, name: m.materials.common.name, icon: m.materials.common.icon || null },
+          rare: { id: `${m.id}:rare`, name: m.materials.rare.name, icon: m.materials.rare.icon || null },
+        },
+        resonance: base.resonance,
+        talents: base.talents,
+        title: `${m.name}收藏家`,
+        base: m.base,
+        colors: m.colors || null,
+        accIcons: m.accIcons || null,
+        pack: pack.id,
+      }
+      REGION_ORDER.push(m.id)
+      MAPS[m.id] = m.layers.map((L) => ({
+        name: L.name,
+        enemies: L.enemies.map((e) => ({ id: e.id, name: e.name, fact: e.fact, art: { pack: pack.id, anims: e.anims, size: e.size } })),
+        boss: { id: L.boss.id, name: L.boss.name, fact: L.boss.fact, art: { pack: pack.id, anims: L.boss.anims, size: L.boss.size } },
+        treasures: L.treasures.map((t) => ({ id: t.id, name: t.name, fact: t.fact, art: { pack: pack.id, icon: t.icon } })),
+        hard: L.hard ? { id: L.hard.id, name: L.hard.name, fact: L.hard.fact, art: { pack: pack.id, icon: L.hard.icon } } : null,
+      }))
+      indexMap(m.id)
+    }
+    for (const c of pack.characters) {
+      if (MASCOTS[c.id] || !REGIONS[c.map]) continue
+      MASCOTS[c.id] = {
+        name: c.name,
+        region: c.map,
+        trait: c.trait || '',
+        ap: c.ap,
+        weapon: { names: c.weapon.names, sig: c.weapon.sig, icons: c.weapon.icons },
+        armor: { names: c.armor.names, main: c.armor.main, sig: c.armor.sig, icons: c.armor.icons },
+        pack: pack.id,
+        size: c.size,
+        move: c.move,
+        anims: c.anims,
+      }
+      MASCOT_ORDER.push(c.id)
+    }
+  }
+
+  /** 收藏品、敵人攤平的索引（原本的地圖在下面建，造型包的地圖在 addPack 裡建）。 */
+  function indexMap(region) {
     MAPS[region].forEach((layer, li) => {
       layer.treasures.forEach((tr, rarity) => { TREASURES[tr.id] = { ...tr, region, layer: li, rarity } })
       if (layer.hard) TREASURES[layer.hard.id] = { ...layer.hard, region, layer: li, rarity: 3, hard: true }
@@ -487,6 +554,9 @@
     TREASURES,
     ENEMIES,
     cycleName,
+    addPack,
+    BUILTIN_REGIONS,
+    BUILTIN_MASCOTS,
     LEVEL_CAP: 60,
     MAX_REBIRTH: 10,
     BAG_SIZE: 100,

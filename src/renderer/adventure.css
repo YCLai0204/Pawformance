@@ -616,6 +616,24 @@ main {
   background: var(--accent-soft);
 }
 
+/* 夥伴是按鈕：點一下換上桌面 */
+button.mini {
+  font: inherit;
+  font-size: 11px;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease, transform 120ms ease;
+}
+
+button.mini:hover:not(.on) {
+  border-color: var(--card-border);
+  transform: translateY(-1px);
+}
+
+button.mini.on {
+  cursor: default;
+}
+
 .mini img {
   width: 38px;
   height: 38px;

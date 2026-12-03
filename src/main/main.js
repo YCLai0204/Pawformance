@@ -11,6 +11,7 @@ const { WindowWatcher } = require('./window-watcher')
 const { KeyWatcher } = require('./key-watcher')
 const { createCrabIcon } = require('./tray-icon')
 const { createAdventure } = require('./adventure')
+const skins = require('./skins')
 
 const APP_NAME = 'Pawformance'       // 設定資料夾、開機啟動的登錄檔項目、單一執行個體鎖都用這個
 const APP_LABEL = '爪印 Pawformance' // 畫面上看到的名字：視窗標題、小圖示的提示、選單
@@ -75,6 +76,7 @@ const DEFAULTS = {
   rpgEnabled: true,       // 冒險模式：桌面上那隻在背景升級、打怪，閒著的去探險挖寶（見 adventure.js）；關掉就完全不跑
   hiddenMascots: [],      // 關掉不顯示的角色（設定視窗的「造型包」分頁）：不出現在桌面、角色列表、探險；進度留著
   hiddenRegions: [],      // 關掉不顯示的地圖：那張地圖的角色也一起藏起來
+  disabledPacks: [],      // 停用的造型包 id（裝好的造型包預設都啟用；改了要重新啟動才生效）
 }
 
 // 有哪些吉祥物。新增動物時加在這裡，畫法與動作寫在 renderer，設定視窗的說明寫在 settings.js 的 MASCOTS
@@ -86,6 +88,19 @@ const STATIC_TRAY_MASCOTS = MASCOTS.filter((id) => id !== 'crab' && id !== 'bird
 
 // 冒險模式的資料（地圖、每隻屬於哪張地圖），關掉角色、地圖的時候要用
 const D = require('../renderer/rpg-data')
+
+/** 造型包的角色（id 是「造型包 id:角色 id」）。 */
+const isPackMascot = (id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}:[a-z0-9][a-z0-9_-]{0,39}$/.test(id)
+
+/** 這次啟動載入的造型包角色。 */
+function packMascots() {
+  return skinState.packs.flatMap((p) => p.characters.map((c) => c.id))
+}
+
+/** 可以選的吉祥物：原本的加上造型包的（造型包的目前只在工具列上走，見 docs/skins.md）。 */
+function allMascots() {
+  return MASCOTS.concat(packMascots())
+}
 
 /** 不重複、都認得的 id 清單。 */
 const idList = (known) => (v) => Array.isArray(v) && v.every((x) => known.includes(x)) && new Set(v).size === v.length
@@ -114,7 +129,7 @@ function firstVisibleMascot(c = config) {
 const isBool = (v) => typeof v === 'boolean'
 const SETTING_RULES = {
   source: (v) => ['cpu', 'gpu', 'max'].includes(v),
-  mascot: (v) => MASCOTS.includes(v) && !(v === 'salmon' && config.salmonEgg) && !hiddenSets().mascots.includes(v), // 魚卵還沒孵化不能選鮭魚；藏起來的不能選
+  mascot: (v) => allMascots().includes(v) && !(v === 'salmon' && config.salmonEgg) && !hiddenSets().mascots.includes(v), // 魚卵還沒孵化不能選鮭魚；藏起來的不能選
   roamScreen: isBool,
   renderMode: (v) => ['auto', 'cpu', 'gpu'].includes(v),
   scale: (v) => typeof v === 'number' && v >= 0.5 && v <= 2,
@@ -129,7 +144,8 @@ const SETTING_RULES = {
   startOnLogin: isBool,
   rpgEnabled: isBool,
   hiddenMascots: idList(MASCOTS),
-  hiddenRegions: idList(D.REGION_ORDER),
+  hiddenRegions: idList(D.BUILTIN_REGIONS),
+  disabledPacks: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(x)) && new Set(v).size === v.length,
 }
 
 // 系統匣圖示每 5% 一種顏色；Windows 在 100% / 150% / 200% 縮放下分別要 16 / 24 / 32px
@@ -223,9 +239,11 @@ function loadConfig() {
   } catch (_) {
     config = { ...DEFAULTS }
   }
-  if (!MASCOTS.includes(config.mascot)) config.mascot = DEFAULTS.mascot
+  // 造型包的角色要等造型包讀進來才知道有沒有（見 loadSkins）
+  if (!MASCOTS.includes(config.mascot) && !isPackMascot(config.mascot)) config.mascot = DEFAULTS.mascot
   config.hiddenMascots = Array.isArray(config.hiddenMascots) ? [...new Set(config.hiddenMascots.filter((id) => MASCOTS.includes(id)))] : []
-  config.hiddenRegions = Array.isArray(config.hiddenRegions) ? [...new Set(config.hiddenRegions.filter((r) => D.REGIONS[r]))] : []
+  config.hiddenRegions = Array.isArray(config.hiddenRegions) ? [...new Set(config.hiddenRegions.filter((r) => D.BUILTIN_REGIONS.includes(r)))] : []
+  if (!SETTING_RULES.disabledPacks(config.disabledPacks)) config.disabledPacks = []
   if (!visibleMascots().length) {
     config.hiddenMascots = []
     config.hiddenRegions = []
@@ -251,7 +269,7 @@ function probeScriptPath() {
 
 /** 可以在整個畫面活動：視窗蓋滿整台螢幕，而不是只有底部一條。每種吉祥物都適用。 */
 function freeRoam() {
-  return !!config.roamScreen
+  return !!config.roamScreen && !isPackMascot(config.mascot) // 造型包的角色目前只在工具列上走
 }
 
 function targetDisplay() {
@@ -331,7 +349,7 @@ function toggleGuests() {
     closeGuests()
     return
   }
-  const others = visibleMascots().filter((id) => id !== config.mascot && !(id === 'salmon' && config.salmonEgg))
+  const others = visibleMascots().filter((id) => id !== config.mascot && !(id === 'salmon' && config.salmonEgg) && !isPackMascot(id))
   others.forEach((id, i) => {
     const g = new BrowserWindow({
       width: 800,
@@ -450,7 +468,7 @@ function createWindow() {
 
 /** 只有在整個螢幕模式、而且開了「到其他視窗上」時才需要盯著其他視窗（水生動物不會到其他視窗上）。 */
 function applyWindowWatcher() {
-  const want = freeRoam() && config.perchWindows && config.showCrab && !NO_WINDOW_MASCOTS.includes(config.mascot)
+  const want = freeRoam() && config.perchWindows && config.showCrab && !NO_WINDOW_MASCOTS.includes(config.mascot) && !isPackMascot(config.mascot)
   if (want && win && !win.isDestroyed()) {
     // 告訴偵測程序吉祥物視窗是哪一個，只排除它（設定視窗要照實際的前後順序算進去）
     const h = win.getNativeWindowHandle()
@@ -559,6 +577,78 @@ function sendRpgFx(fx) {
   win.webContents.send('rpg-fx', fx)
 }
 
+// ---------------------------------------------------------------- 造型包
+
+// 這次啟動載入的造型包（啟用、檢查通過的）；裝新的、刪掉、啟用停用都要重新啟動才生效
+let skinState = { list: [], packs: [] }
+let skinsChanged = false
+
+/** 啟動時讀造型包，把內容加進冒險模式的清單（要在冒險模式讀存檔之前）。 */
+function loadSkins() {
+  try {
+    skinState = skins.loadPacks(app.getPath('userData'), config.disabledPacks)
+    for (const p of skinState.packs) D.addPack(p)
+  } catch (err) {
+    console.error('[skins] 讀造型包失敗：', err)
+    skinState = { list: [], packs: [] }
+  }
+  // 桌面上是造型包的角色、但這次沒載入（停用、刪掉、壞掉）：換成看得到的第一隻
+  if (isPackMascot(config.mascot) && !packMascots().includes(config.mascot)) config.mascot = firstVisibleMascot()
+}
+
+/** 設定視窗列表用：重新看一次資料夾（剛匯入、刪掉的也看得到），但不會改這次已經載入的內容。 */
+function skinList() {
+  try {
+    return skins.loadPacks(app.getPath('userData'), config.disabledPacks).list.map((x) => ({
+      ...x,
+      loaded: skinState.packs.some((p) => p.id === x.id),
+    }))
+  } catch (_) {
+    return []
+  }
+}
+
+/** 匯入造型包：選資料夾 → 檢查 → 複製進來。dir 沒給就跳出選資料夾的視窗。 */
+async function importSkin(dir) {
+  if (!dir) {
+    const res = await dialog.showOpenDialog(settingsWin && !settingsWin.isDestroyed() ? settingsWin : undefined, {
+      title: '選造型包的資料夾（裡面要有 pack.json）',
+      properties: ['openDirectory'],
+    })
+    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true }
+    dir = res.filePaths[0]
+  }
+  const r = skins.importPack(dir, app.getPath('userData'))
+  if (r.ok) {
+    skinsChanged = true
+    // 之前停用過同一個 id 的話，重新匯入就當作要用
+    if (config.disabledPacks.includes(r.id)) update({ disabledPacks: config.disabledPacks.filter((x) => x !== r.id) })
+  }
+  return r
+}
+
+/** 刪掉造型包（先問一次）。 */
+async function removeSkin(id) {
+  const item = skinList().find((x) => x.id === id)
+  if (!item) return { ok: false }
+  const res = await dialog.showMessageBox(settingsWin && !settingsWin.isDestroyed() ? settingsWin : undefined, {
+    type: 'warning',
+    title: '刪掉造型包',
+    message: `要刪掉「${item.name}」嗎？`,
+    detail: '造型包的檔案會刪掉。冒險的進度會留在存檔裡，之後再匯入同一個造型包就會回來。重新啟動後生效。',
+    buttons: ['刪掉', '取消'],
+    defaultId: 1,
+    cancelId: 1,
+  })
+  if (res.response !== 0) return { ok: false, canceled: true }
+  const ok = skins.removePack(id, app.getPath('userData'))
+  if (ok) {
+    skinsChanged = true
+    if (config.disabledPacks.includes(id)) update({ disabledPacks: config.disabledPacks.filter((x) => x !== id) })
+  }
+  return { ok }
+}
+
 function initAdventure() {
   adventure = createAdventure({
     userData: () => app.getPath('userData'),
@@ -572,6 +662,14 @@ function initAdventure() {
     titlebarHeight: TITLEBAR_HEIGHT,
     initialTheme: () => settingsTheme,
     openSettings,
+    packs: () => skinState.packs,
+    sheet: (packId, sheetId) => skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId),
+    // 冒險視窗的夥伴列表點一下：換桌面上的吉祥物（跟設定視窗選角色一樣，彩蛋、藏起來的規則都照舊）
+    setMascot: (id) => {
+      if (id === config.mascot) return { ok: true }
+      if (id === 'salmon' && config.salmonEgg) return { ok: false, reason: '櫻花鉤吻鮭的魚卵還在孵化，等一下才能換' }
+      return applySettings({ mascot: id }) ? { ok: true } : { ok: false, reason: '這隻現在不能換上桌面' }
+    },
   })
   adventure.load()
   adventure.setHidden(hiddenSets())
@@ -983,6 +1081,7 @@ function applySettings(patch, { auto = false } = {}) {
     }
     if (tray) tray.setContextMenu(buildMenu()) // 選單裡的「冒險…」跟著出現、消失
   }
+  if ('disabledPacks' in clean) skinsChanged = true
   if ('hiddenMascots' in clean || 'hiddenRegions' in clean) {
     if (adventure) adventure.setHidden(hiddenSets())
     // 桌面上這隻被藏起來：換成看得到的第一隻
@@ -1104,9 +1203,13 @@ function settingsState() {
     metrics: lastMetrics,
     // 「造型包」分頁：原本的地圖和每張地圖的角色，可以一個一個關
     content: {
-      regions: D.REGION_ORDER.map((r) => ({ id: r, name: D.REGIONS[r].name, mascots: D.REGIONS[r].mascots.filter((id) => MASCOTS.includes(id)) })),
+      regions: D.BUILTIN_REGIONS.map((r) => ({ id: r, name: D.REGIONS[r].name, mascots: D.REGIONS[r].mascots.filter((id) => MASCOTS.includes(id)) })),
       hidden: hiddenSets(),
     },
+    // 造型包：裝好的有哪些、能不能用、這次有沒有載入；changed 是改過了要重新啟動
+    skins: { list: skinList(), changed: skinsChanged },
+    // 吉祥物選單裡的造型包角色（縮圖用 settings:packs 拿到的資料畫）
+    packMascots: skinState.packs.flatMap((p) => p.characters.map((c) => ({ id: c.id, name: c.name, pack: p.name }))),
     // 繪圖方式：active 是這次啟動實際在用的；設定改了但還沒重新啟動的話 pending 是 true
     render: { ...startupRender, next: decideRender(config.renderMode).active },
   }
@@ -1173,6 +1276,7 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     loadConfig()
+    loadSkins()
     scheduleSalmonHatch()
     applyLoginItem()
     createWindow()
@@ -1260,6 +1364,12 @@ if (!app.requestSingleInstanceLock()) {
   })
   ipcMain.on('open-settings', openSettings)
   ipcMain.handle('get-config', () => config)
+  // 造型包：吉祥物視窗啟動時拿到載入了哪些造型包，圖用到才一張一張要
+  ipcMain.handle('mascot:packs', (e) => (fromMascot(e) ? skinState.packs : []))
+  ipcMain.handle('mascot:sheet', (e, packId, sheetId) => {
+    if (!fromMascot(e) || typeof packId !== 'string' || typeof sheetId !== 'string') return null
+    return skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId)
+  })
   ipcMain.handle('get-layout', () => layout)
   ipcMain.on('set-expanded', (e, value) => {
     if (!fromMascot(e) || !!value === expanded) return
@@ -1289,6 +1399,27 @@ if (!app.requestSingleInstanceLock()) {
   })
   // 換了繪圖方式要重新啟動才會生效。portable exe 要重開使用者點的那個 exe，
   // 不能重開暫存資料夾裡那份（結束時會被清掉）。
+  ipcMain.handle('settings:skin-import', async (e) => {
+    if (!settingsWin || e.sender !== settingsWin.webContents) return { ok: false }
+    const r = await importSkin()
+    return { ...r, state: settingsState() }
+  })
+  ipcMain.handle('settings:skin-remove', async (e, id) => {
+    if (!settingsWin || e.sender !== settingsWin.webContents) return { ok: false }
+    const r = await removeSkin(id)
+    return { ...r, state: settingsState() }
+  })
+  ipcMain.handle('settings:packs', (e) => (settingsWin && e.sender === settingsWin.webContents ? skinState.packs : []))
+  ipcMain.handle('settings:sheet', (e, packId, sheetId) => {
+    if (!settingsWin || e.sender !== settingsWin.webContents || typeof packId !== 'string' || typeof sheetId !== 'string') return null
+    return skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId)
+  })
+  ipcMain.on('settings:skin-folder', (e) => {
+    if (!settingsWin || e.sender !== settingsWin.webContents) return
+    const dir = skins.skinsDir(app.getPath('userData'))
+    fs.mkdirSync(dir, { recursive: true })
+    shell.openPath(dir)
+  })
   ipcMain.on('settings:relaunch', () => {
     const portable = process.env.PORTABLE_EXECUTABLE_FILE
     app.relaunch(portable ? { execPath: portable, args: [] } : undefined)
@@ -1345,6 +1476,18 @@ function devCommand(argv) {
   const arg = (name) => {
     const a = argv.find((x) => x.startsWith(`--${name}=`))
     return a ? a.slice(name.length + 3) : null
+  }
+  const imp = arg('dev-import-skin')
+  if (imp) {
+    const p = path.resolve(app.getAppPath(), imp)
+    if (p.startsWith(path.join(app.getAppPath(), '.tmp'))) importSkin(p).then((r) => console.log('[dev-import-skin]', JSON.stringify({ ok: r.ok, id: r.id, errors: r.errors })))
+    return true
+  }
+  const active = arg('dev-rpg-active')
+  if (active && adventure) {
+    // 只換冒險裡的主角（桌面上的吉祥物不變），測造型包角色的戰鬥用；改任何設定就換回桌面上那隻
+    if (D.MASCOTS[active]) adventure.setMascot(active)
+    return true
   }
   const test = arg('dev-test')
   if (test && adventure) {

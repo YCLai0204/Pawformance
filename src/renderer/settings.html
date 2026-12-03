@@ -145,6 +145,21 @@
     <!-- 造型包：原本的地圖和角色可以一個一個關（之後還會放匯入的造型包） -->
     <div class="panel" role="tabpanel" id="panel-skins" aria-labelledby="tab-skins" data-panel="skins" hidden>
       <section class="card">
+        <h2><span class="h-icon" aria-hidden="true">📦</span>造型包</h2>
+        <div class="skin-restart" id="skin-restart" hidden>
+          <span>造型包改過了，重新啟動後生效</span>
+          <button type="button" class="btn small primary" id="skin-relaunch">重新啟動</button>
+        </div>
+        <div class="skin-list" id="skin-list"></div>
+        <div class="buttons">
+          <button type="button" class="btn primary" id="skin-import">匯入造型包…</button>
+          <button type="button" class="btn" id="skin-folder">打開造型包資料夾</button>
+        </div>
+        <p class="hint">造型包是一個資料夾，裡面有 pack.json 和圖片，可以加入新的角色、地圖、怪物和收藏品。冒險的進度跟原本的共用；刪掉造型包進度還是留著，再匯入同一個就回來。格式見 docs/skins.md。</p>
+        <p class="hint" id="skin-result"></p>
+      </section>
+
+      <section class="card">
         <h2><span class="h-icon" aria-hidden="true">🗺️</span>原本的地圖和角色</h2>
         <div class="content-list" id="content-list"></div>
         <p class="hint">關掉的不會出現在桌面、角色列表、探險、地圖和圖鑑；等級、裝備、圖鑑都留著，打開就回來。關掉地圖，那張地圖的角色也會一起藏起來；至少要留一隻角色。</p>
@@ -277,6 +292,7 @@
   <script src="pangolin.js"></script>
   <script src="salmon.js"></script>
   <script src="dolphin.js"></script>
+  <script src="skin-art.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

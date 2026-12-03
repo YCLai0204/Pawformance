@@ -271,6 +271,17 @@ function createAdventure(hooks) {
   const fromAdv = (e) => !!advWin && !advWin.isDestroyed() && e.sender === advWin.webContents
 
   ipcMain.handle('rpg:get', () => view())
+  // 造型包：冒險視窗啟動時拿到載入了哪些造型包（加進自己的清單），圖用到才一張一張要
+  ipcMain.handle('rpg:packs', (e) => (fromAdv(e) && hooks.packs ? hooks.packs() : []))
+  ipcMain.handle('rpg:set-mascot', (e, id) => {
+    if (!fromAdv(e) || typeof id !== 'string' || !hooks.setMascot) return { ok: false }
+    const res = hooks.setMascot(id)
+    return { ...res, state: view() }
+  })
+  ipcMain.handle('rpg:sheet', (e, packId, sheetId) => {
+    if (!fromAdv(e) || !hooks.sheet || typeof packId !== 'string' || typeof sheetId !== 'string') return null
+    return hooks.sheet(packId, sheetId)
+  })
   ipcMain.handle('rpg:act', (e, name, args) => {
     if (!fromAdv(e) || !ACTIONS.includes(name)) return { ok: false }
     // 預覽加點：只算不改，不用存檔、檢查成就、更新畫面

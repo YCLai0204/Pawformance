@@ -98,6 +98,70 @@ const MASCOT_DEFS = {
   },
 }
 
+// ---------------------------------------------------------------- 造型包的角色
+
+/**
+ * 造型包的角色（docs/skins.md）：先用走路型（crawl）的動作，只在工具列上走（主程序的 freeRoam 擋掉整個畫面活動）。
+ * 爬牆、飛、游泳等第 5 階段再照給了哪些圖解鎖。大小是 pack.json 的 size（scale = 1 時頭頂離腳底多高）。
+ */
+function skinMascotDef(c) {
+  const pack = c.id.split(':')[0]
+  return {
+    engine: 'crawl',
+    pack,
+    halfW: Math.round(c.size * 0.45),
+    top: c.size,
+    speed: 0.9,
+    stride: Math.max(20, Math.round(c.size * 0.5)),
+    typing: { style: 'front', w: 52, x: Math.round(c.size * 0.45) + 34 }, // 鍵盤放在面前
+    sleep: { pose: 'sleep' },
+    draw: (cx, o) => drawSkinMascot(c, pack, cx, o),
+  }
+}
+
+/** 照姿勢挑造型包的動作，沒有的用最接近的代替（docs/skins.md「基本動作」的表）。 */
+function drawSkinMascot(c, pack, cx, o) {
+  const a = c.anims
+  let anim = a.idle
+  let rate = 1
+  switch (o.pose) {
+    case 'held': anim = a.held || a.fall || a.idle; break
+    case 'fall': anim = a.fall || a.held || a.idle; break
+    case 'run':
+      anim = a.run || a.walk
+      rate = a.run ? 1 : 1.8
+      break
+    case 'sleep':
+      anim = a.sleep || a.idle
+      rate = a.sleep ? 1 : 0.4
+      break
+    case 'type': anim = a.type || a.idle; break
+    default:
+      if (o.speed > 1) {
+        anim = a.walk
+        rate = 0.6 + Math.min(2, o.speed / 120) // 負載越高走越快，腳也擺越快
+      }
+  }
+  const h = c.size * o.scale
+  if (o.shadow) {
+    cx.save()
+    cx.fillStyle = 'rgba(0, 0, 0, 0.18)'
+    cx.beginPath()
+    cx.ellipse(0, 0, h * 0.3, h * 0.06, 0, 0, Math.PI * 2)
+    cx.fill()
+    cx.restore()
+  }
+  window.SkinArt.drawAnim(cx, pack, anim, (o.time / 1000) * rate, 0, 0, h, o.dir || 1)
+}
+
+// 主程序給的造型包：每個角色登記成一隻吉祥物（還沒載入好之前 mascotDef() 會先用螃蟹頂著）
+if (window.crabAPI.packs) {
+  window.crabAPI.packs().then((packs) => {
+    window.SkinArt.setPacks(packs || [], window.crabAPI.skinSheet)
+    for (const p of packs || []) for (const c of p.characters) MASCOT_DEFS[c.id] = skinMascotDef(c)
+  }).catch(() => {})
+}
+
 const canvas = document.getElementById('stage')
 const ctx = canvas.getContext('2d')
 const label = document.getElementById('label')

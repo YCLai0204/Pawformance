@@ -1,0 +1,532 @@
+'use strict'
+
+/**
+ * 造型包（設計見 docs/skins.md）：讀取、檢查、匯入、刪除、讀圖。
+ *
+ * 造型包是一個資料夾：pack.json 加上圖片。裝好的放在 %APPDATA%\Pawformance\skins\<造型包 id>\。
+ * pack.json 是不可信任的資料：每一欄都檢查型別和長度，圖片只能是造型包資料夾裡面的 PNG，
+ * 尺寸和檔案大小有上限；讀不懂的整包不載入（設定視窗會列出哪裡不對），不會讓程式掛掉。
+ *
+ * 檢查過的造型包整理成固定的格式（normalize），所有 id 都加上「造型包 id:」，
+ * 主程序和冒險視窗都用 rpg-data.js 的 addPack 把它加進清單。
+ */
+
+const fs = require('fs')
+const path = require('path')
+
+const FORMAT = 1
+const LIMITS = {
+  packJson: 1024 * 1024,      // pack.json 1 MB
+  imageBytes: 8 * 1024 * 1024, // 每張圖 8 MB
+  imageSide: 4096,             // 每張圖 4096 × 4096 px
+  packBytes: 50 * 1024 * 1024, // 整個造型包 50 MB
+  files: 500,
+  maps: 10,
+  characters: 20,
+  sheets: 200,
+  enemiesPerLayer: 5,
+  framesPerAnim: 64,
+}
+const LAYERS = 5
+const BASES = ['sky', 'land', 'water']
+const PACK_ID = /^[a-z0-9][a-z0-9-]{0,31}$/
+const LOCAL_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/
+const HEX = /^#[0-9a-fA-F]{6}$/
+// 角色可以給的動作（docs/skins.md「桌面上的造型包角色」和冒險視窗的戰鬥）
+const CHAR_ANIMS = ['idle', 'walk', 'run', 'sleep', 'held', 'fall', 'startle', 'dizzy', 'faint', 'type', 'pounce',
+  'climb', 'hang', 'sit', 'fly', 'takeoff', 'land', 'swim', 'leap', 'attack', 'hit']
+const ENEMY_ANIMS = ['idle', 'walk', 'hit', 'die', 'attack']
+// 專屬裝備固定多給的數值、護身的主要數值可以選哪些（同 rpg-data.js 原本的吉祥物）
+const SIG_STATS = ['atkP', 'defP', 'hpP', 'spdP', 'crit', 'critDmg', 'eva', 'dig', 'luck', 'regen']
+const ARMOR_MAIN = ['hp', 'def']
+
+function skinsDir(userData) {
+  return path.join(userData, 'skins')
+}
+
+/** PNG 的寬高（讀檔頭的 IHDR），不是 PNG 就回傳 null。 */
+function pngSize(file) {
+  let fd
+  try {
+    fd = fs.openSync(file, 'r')
+    const head = Buffer.alloc(24)
+    if (fs.readSync(fd, head, 0, 24, 0) < 24) return null
+    const sig = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    if (!sig.every((b, i) => head[i] === b) || head.toString('ascii', 12, 16) !== 'IHDR') return null
+    return { w: head.readUInt32BE(16), h: head.readUInt32BE(20) }
+  } catch (_) {
+    return null
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+}
+
+/** 資料夾裡所有檔案的總大小和數量（不跟著捷徑走）。 */
+function folderSize(dir) {
+  let bytes = 0
+  let files = 0
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (e.isSymbolicLink()) continue
+      const p = path.join(d, e.name)
+      if (e.isDirectory()) walk(p)
+      else if (e.isFile()) {
+        bytes += fs.statSync(p).size
+        files++
+      }
+      if (files > LIMITS.files) return
+    }
+  }
+  walk(dir)
+  return { bytes, files }
+}
+
+/**
+ * 檢查一個造型包資料夾。回傳 { ok, pack（整理好的）, errors, warnings, info }。
+ * info 是設定視窗列表用的：名字、作者、幾張地圖、幾個角色、多大。
+ */
+function validatePack(dir) {
+  const errors = []
+  const warnings = []
+  const err = (where, msg) => {
+    if (errors.length < 30) errors.push(where ? `${where}：${msg}` : msg)
+  }
+  const result = (pack, info) => ({ ok: !errors.length && !!pack, pack: errors.length ? null : pack, errors, warnings, info })
+
+  let raw
+  const jsonPath = path.join(dir, 'pack.json')
+  try {
+    const st = fs.statSync(jsonPath)
+    if (st.size > LIMITS.packJson) {
+      err('pack.json', `太大了（${Math.round(st.size / 1024)} KB，上限 1 MB）`)
+      return result(null, {})
+    }
+    raw = JSON.parse(fs.readFileSync(jsonPath, 'utf8').replace(/^﻿/, ''))
+  } catch (e) {
+    err('pack.json', e.code === 'ENOENT' ? '找不到（造型包資料夾裡要有 pack.json）' : `讀不懂（${e.message}）`)
+    return result(null, {})
+  }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    err('pack.json', '內容要是一個物件 { … }')
+    return result(null, {})
+  }
+
+  // ---- 小工具
+  const text = (v, where, max, { required = false, fallback = '' } = {}) => {
+    if (v === undefined || v === null || v === '') {
+      if (required) err(where, '一定要填')
+      return fallback
+    }
+    if (typeof v !== 'string') {
+      err(where, '要是文字')
+      return fallback
+    }
+    // 拿掉控制字元，保留一般的換行
+    const t = v.replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, '').trim()
+    if (t.length > max) {
+      err(where, `太長了（${t.length} 個字，上限 ${max}）`)
+      return t.slice(0, max)
+    }
+    if (required && !t) err(where, '一定要填')
+    return t
+  }
+  const int = (v, where, min, max, fallback) => {
+    if (v === undefined) return fallback
+    if (!Number.isInteger(v) || v < min || v > max) {
+      err(where, `要是 ${min}～${max} 的整數`)
+      return fallback
+    }
+    return v
+  }
+  const localId = (v, where, used) => {
+    if (typeof v !== 'string' || !LOCAL_ID.test(v)) {
+      err(where, 'id 只能用小寫英文、數字、- 和 _（最多 40 個字，第一個字是英文或數字）')
+      return null
+    }
+    if (used) {
+      if (used.has(v)) err(where, `id「${v}」重複了`)
+      used.add(v)
+    }
+    return v
+  }
+  const list = (v, where, min, max) => {
+    if (!Array.isArray(v)) {
+      err(where, '要是清單 [ … ]')
+      return []
+    }
+    if (v.length < min || v.length > max) err(where, min === max ? `要剛好 ${min} 個` : `要 ${min}～${max} 個`)
+    return v.slice(0, max)
+  }
+
+  // ---- 基本資料
+  const id = raw.id
+  if (typeof id !== 'string' || !PACK_ID.test(id)) {
+    err('id', '只能用小寫英文、數字和 -（最多 32 個字，第一個字是英文或數字）')
+    return result(null, {})
+  }
+  if (raw.format !== FORMAT) err('format', `要是 ${FORMAT}（目前只看得懂第 ${FORMAT} 版）`)
+  const name = text(raw.name, 'name', 30, { required: true, fallback: id })
+  const author = text(raw.author, 'author', 30)
+  const info = { id, name, author, maps: 0, characters: 0 }
+  try {
+    const sz = folderSize(dir)
+    info.bytes = sz.bytes
+    if (sz.files > LIMITS.files) err('', `檔案太多了（上限 ${LIMITS.files} 個）`)
+    if (sz.bytes > LIMITS.packBytes) err('', `整個造型包太大了（${(sz.bytes / 1048576).toFixed(1)} MB，上限 50 MB）`)
+  } catch (e) {
+    err('', `讀不到資料夾（${e.message}）`)
+  }
+
+  // ---- sheet：每張圖切成一樣大的格子
+  const sheets = {}
+  const rawSheets = raw.sheets && typeof raw.sheets === 'object' && !Array.isArray(raw.sheets) ? raw.sheets : null
+  if (!rawSheets) err('sheets', '要有 sheets { 名字: { file, frameW, frameH } }')
+  const root = path.resolve(dir)
+  for (const [sid, sh] of Object.entries(rawSheets || {}).slice(0, LIMITS.sheets)) {
+    const where = `sheets.${sid}`
+    if (!localId(sid, where)) continue
+    if (!sh || typeof sh !== 'object') {
+      err(where, '格式不對')
+      continue
+    }
+    if (typeof sh.file !== 'string' || !sh.file) {
+      err(`${where}.file`, '要寫圖片的路徑（例如 images/hero.png）')
+      continue
+    }
+    const file = path.resolve(root, sh.file)
+    if (!file.startsWith(root + path.sep)) {
+      err(`${where}.file`, '圖片要放在造型包的資料夾裡面')
+      continue
+    }
+    if (path.extname(file).toLowerCase() !== '.png') {
+      err(`${where}.file`, '目前只支援 PNG')
+      continue
+    }
+    let st
+    try {
+      st = fs.lstatSync(file)
+    } catch (_) {
+      err(`${where}.file`, `找不到「${sh.file}」`)
+      continue
+    }
+    if (!st.isFile()) {
+      err(`${where}.file`, '不是一般的檔案')
+      continue
+    }
+    if (st.size > LIMITS.imageBytes) {
+      err(`${where}.file`, `圖片太大了（${(st.size / 1048576).toFixed(1)} MB，上限 8 MB）`)
+      continue
+    }
+    const size = pngSize(file)
+    if (!size) {
+      err(`${where}.file`, '不是 PNG 圖片，或檔案壞掉了')
+      continue
+    }
+    if (size.w > LIMITS.imageSide || size.h > LIMITS.imageSide || !size.w || !size.h) {
+      err(`${where}.file`, `圖片太大了（${size.w}×${size.h}，上限 4096×4096）`)
+      continue
+    }
+    const frameW = int(sh.frameW, `${where}.frameW`, 1, size.w, size.w)
+    const frameH = int(sh.frameH, `${where}.frameH`, 1, size.h, size.h)
+    const cols = Math.floor(size.w / frameW)
+    const rows = Math.floor(size.h / frameH)
+    sheets[sid] = {
+      file: path.relative(root, file),
+      w: size.w,
+      h: size.h,
+      frameW,
+      frameH,
+      cols,
+      count: cols * rows,
+      faceLeft: sh.faceLeft === true,
+      anchorY: int(sh.anchorY, `${where}.anchorY`, 0, frameH, 0),
+    }
+  }
+
+  // ---- 動畫、圖示
+  const anim = (v, where) => {
+    if (!v || typeof v !== 'object') {
+      err(where, '要寫 { sheet, from, count } 或 { sheet, frames: [ … ] }')
+      return null
+    }
+    const sh = sheets[v.sheet]
+    if (!sh) {
+      err(where, `找不到 sheet「${v.sheet}」`)
+      return null
+    }
+    let frames
+    if (Array.isArray(v.frames)) frames = v.frames
+    else {
+      const from = Number.isInteger(v.from) ? v.from : 0
+      const count = Number.isInteger(v.count) ? v.count : 1
+      frames = Array.from({ length: Math.max(0, Math.min(count, LIMITS.framesPerAnim)) }, (_, i) => from + i)
+    }
+    if (!frames.length || frames.length > LIMITS.framesPerAnim) {
+      err(where, `要有 1～${LIMITS.framesPerAnim} 格`)
+      return null
+    }
+    if (!frames.every((f) => Number.isInteger(f) && f >= 0 && f < sh.count)) {
+      err(where, `格子編號要是 0～${sh.count - 1}（這張圖切出來有 ${sh.count} 格）`)
+      return null
+    }
+    const fps = v.fps === undefined ? 8 : v.fps
+    if (typeof fps !== 'number' || !(fps >= 1 && fps <= 30)) err(`${where}.fps`, '要是 1～30')
+    const out = { sheet: v.sheet, frames, fps: Math.max(1, Math.min(30, Number(fps) || 8)) }
+    // 每一格各停幾毫秒（很多遊戲的動畫每格不一樣長）；有給的話蓋過 fps
+    if (v.delays !== undefined) {
+      if (!Array.isArray(v.delays) || v.delays.length !== frames.length || !v.delays.every((d) => Number.isInteger(d) && d >= 10 && d <= 5000)) {
+        err(`${where}.delays`, `要跟格子一樣多（${frames.length} 個），每個是 10～5000 的整數（毫秒）`)
+      } else out.delays = v.delays.slice()
+    }
+    return out
+  }
+  const icon = (v, where) => {
+    if (v === undefined || v === null) return null
+    if (!v || typeof v !== 'object' || !sheets[v.sheet]) {
+      err(where, `找不到 sheet「${v && v.sheet}」`)
+      return null
+    }
+    const f = Number.isInteger(v.frame) ? v.frame : Array.isArray(v.frames) ? v.frames[0] : 0
+    if (!Number.isInteger(f) || f < 0 || f >= sheets[v.sheet].count) {
+      err(where, `格子編號要是 0～${sheets[v.sheet].count - 1}`)
+      return null
+    }
+    return { sheet: v.sheet, frame: f }
+  }
+  const anims = (v, where, allowed, required) => {
+    const out = {}
+    if (!v || typeof v !== 'object') {
+      err(where, `要有動作 { ${required.join(', ')} }`)
+      return out
+    }
+    for (const k of required) if (!v[k]) err(`${where}.${k}`, '一定要有')
+    for (const [k, a] of Object.entries(v)) {
+      if (!allowed.includes(k)) {
+        warnings.push(`${where}.${k}：不認得的動作，略過（可以用的：${allowed.join('、')}）`)
+        continue
+      }
+      const n = anim(a, `${where}.${k}`)
+      if (n) out[k] = n
+    }
+    return out
+  }
+  const scale = (v, where) => {
+    if (v === undefined) return 1
+    if (typeof v !== 'number' || !(v >= 0.3 && v <= 3)) {
+      err(where, '要是 0.3～3')
+      return 1
+    }
+    return v
+  }
+
+  // ---- 地圖
+  const enemyIds = new Set()
+  const treasureIds = new Set()
+  const mapIds = new Set()
+  const gid = (local) => `${id}:${local}`
+  const maps = list(raw.maps, 'maps', 1, LIMITS.maps).map((m, mi) => {
+    const where = `maps[${mi}]`
+    if (!m || typeof m !== 'object') {
+      err(where, '格式不對')
+      return null
+    }
+    const lid = localId(m.id, `${where}.id`, mapIds)
+    const mname = text(m.name, `${where}.name`, 12, { required: true })
+    const base = BASES.includes(m.base) ? m.base : (err(`${where}.base`, '要是 sky（天空）、land（大地）或 water（水域）'), 'land')
+    const colors = m.colors === undefined ? null
+      : Array.isArray(m.colors) && m.colors.length === 3 && m.colors.every((c) => typeof c === 'string' && HEX.test(c)) ? m.colors
+        : (err(`${where}.colors`, '要是 3 個顏色，例如 ["#cfe8b0", "#f4fbe9", "#8cbf5e"]'), null)
+    const mats = m.materials || {}
+    const mat = (k, label) => ({
+      name: text((mats[k] || {}).name, `${where}.materials.${k}.name`, 12, { required: true, fallback: label }),
+      icon: icon((mats[k] || {}).icon, `${where}.materials.${k}.icon`),
+    })
+    let accNames = Array.from({ length: LAYERS }, (_, i) => `${mname}飾品 ${i + 1}`)
+    if (m.accNames !== undefined) accNames = list(m.accNames, `${where}.accNames`, LAYERS, LAYERS).map((n, i) => text(n, `${where}.accNames[${i}]`, 16, { required: true, fallback: accNames[i] }))
+    const accIcons = m.accIcons === undefined ? null : list(m.accIcons, `${where}.accIcons`, LAYERS, LAYERS).map((v, i) => icon(v, `${where}.accIcons[${i}]`))
+    const foe = (e, w) => {
+      if (!e || typeof e !== 'object') {
+        err(w, '格式不對')
+        return null
+      }
+      const eid = localId(e.id, `${w}.id`, enemyIds)
+      return {
+        id: gid(eid),
+        name: text(e.name, `${w}.name`, 16, { required: true }),
+        fact: text(e.fact, `${w}.fact`, 200),
+        anims: anims(e.anims, `${w}.anims`, ENEMY_ANIMS, ['idle']),
+        size: scale(e.scale, `${w}.scale`),
+      }
+    }
+    const treasure = (t, w) => {
+      if (!t || typeof t !== 'object') {
+        err(w, '格式不對')
+        return null
+      }
+      const tid = localId(t.id, `${w}.id`, treasureIds)
+      return { id: gid(tid), name: text(t.name, `${w}.name`, 16, { required: true }), fact: text(t.fact, `${w}.fact`, 200), icon: icon(t.icon, `${w}.icon`) }
+    }
+    const layers = list(m.layers, `${where}.layers`, LAYERS, LAYERS).map((L, li) => {
+      const w = `${where}.layers[${li}]`
+      if (!L || typeof L !== 'object') {
+        err(w, '格式不對')
+        return null
+      }
+      return {
+        name: text(L.name, `${w}.name`, 16, { required: true }),
+        enemies: list(L.enemies, `${w}.enemies`, 1, LIMITS.enemiesPerLayer).map((e, ei) => foe(e, `${w}.enemies[${ei}]`)),
+        boss: foe(L.boss, `${w}.boss`),
+        treasures: list(L.treasures, `${w}.treasures`, 4, 4).map((t, ti) => treasure(t, `${w}.treasures[${ti}]`)),
+        hard: L.hard === undefined ? null : treasure(L.hard, `${w}.hard`),
+      }
+    })
+    return {
+      id: gid(lid),
+      localId: lid,
+      name: mname,
+      base,
+      intro: text(m.intro, `${where}.intro`, 200),
+      series: text(m.series, `${where}.series`, 12, { fallback: `${mname}飾品` }) || `${mname}飾品`,
+      colors,
+      materials: { common: mat('common', `${mname}的材料`), rare: mat('rare', `${mname}的稀有材料`) },
+      accNames,
+      accIcons,
+      layers,
+    }
+  })
+
+  // ---- 角色
+  const charIds = new Set()
+  const characters = (raw.characters === undefined ? [] : list(raw.characters, 'characters', 0, LIMITS.characters)).map((c, ci) => {
+    const where = `characters[${ci}]`
+    if (!c || typeof c !== 'object') {
+      err(where, '格式不對')
+      return null
+    }
+    const cid = localId(c.id, `${where}.id`, charIds)
+    const cname = text(c.name, `${where}.name`, 12, { required: true })
+    if (!mapIds.has(c.map)) err(`${where}.map`, `找不到地圖「${c.map}」（要是這個造型包 maps 裡的 id）`)
+    const a = anims(c.anims, `${where}.anims`, CHAR_ANIMS, ['idle', 'walk'])
+    const move = c.move === undefined ? (a.fly ? 'fly' : a.swim ? 'swim' : 'walk')
+      : ['walk', 'fly', 'swim'].includes(c.move) ? c.move : (err(`${where}.move`, '要是 walk、fly 或 swim'), 'walk')
+    if (move === 'fly' && !a.fly) err(`${where}.move`, '飛的角色要有 fly 動作')
+    if (move === 'swim' && !a.swim) err(`${where}.move`, '游的角色要有 swim 動作')
+    let ap = null
+    if (c.ap !== undefined) {
+      if (!c.ap || typeof c.ap !== 'object' || !['str', 'dex', 'int', 'luk'].every((k) => c.ap[k] === undefined || (typeof c.ap[k] === 'number' && c.ap[k] >= 0 && c.ap[k] <= 100))) {
+        err(`${where}.ap`, '要是 { str, dex, int, luk }，每項 0～100 的比重')
+      } else ap = { str: c.ap.str || 0, dex: c.ap.dex || 0, int: c.ap.int || 0, luk: c.ap.luk || 0 }
+      if (ap && !(ap.str + ap.dex + ap.int + ap.luk > 0)) ap = null
+    }
+    const gear = (g, kind, w) => {
+      g = g || {}
+      let names = Array.from({ length: LAYERS }, (_, i) => `${cname}的${kind === 'weapon' ? '武器' : '護身'} ${i + 1}`)
+      if (g.names !== undefined) names = list(g.names, `${w}.names`, LAYERS, LAYERS).map((n, i) => text(n, `${w}.names[${i}]`, 16, { required: true, fallback: names[i] }))
+      const icons = g.icons === undefined ? null : list(g.icons, `${w}.icons`, LAYERS, LAYERS).map((v, i) => icon(v, `${w}.icons[${i}]`))
+      const sig = g.sig === undefined ? (kind === 'weapon' ? 'atkP' : null) : SIG_STATS.includes(g.sig) ? g.sig : (err(`${w}.sig`, `要是 ${SIG_STATS.join('、')} 其中一個`), null)
+      const out = { names, icons, sig }
+      if (kind === 'armor') out.main = g.main === undefined ? 'hp' : ARMOR_MAIN.includes(g.main) ? g.main : (err(`${w}.main`, '要是 hp 或 def'), 'hp')
+      return out
+    }
+    return {
+      id: gid(cid),
+      name: cname,
+      map: gid(c.map),
+      trait: text(c.trait, `${where}.trait`, 60),
+      size: int(c.size, `${where}.size`, 24, 256, 64),
+      move,
+      ap,
+      anims: a,
+      weapon: gear(c.weapon, 'weapon', `${where}.weapon`),
+      armor: gear(c.armor, 'armor', `${where}.armor`),
+    }
+  })
+  for (const m of maps) {
+    if (m && !characters.some((c) => c && c.map === m.id)) warnings.push(`地圖「${m.name}」沒有角色：只有這張地圖的角色進得去，所以打不到這張地圖`)
+  }
+  info.maps = maps.length
+  info.characters = characters.length
+  if (errors.length) return result(null, info)
+  return result({ format: FORMAT, id, name, author, sheets, maps, characters }, info)
+}
+
+/**
+ * 讀所有裝好的造型包。disabled 是設定裡停用的造型包 id。
+ * 回傳 { list: 設定視窗列表用的, packs: 檢查過、有啟用的（照名字排） }。
+ */
+function loadPacks(userData, disabled = []) {
+  const dir = skinsDir(userData)
+  const list = []
+  const packs = []
+  let entries = []
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && PACK_ID.test(e.name))
+  } catch (_) {
+    return { list, packs } // 還沒有任何造型包
+  }
+  for (const e of entries) {
+    const res = validatePack(path.join(dir, e.name))
+    if (res.ok && res.pack.id !== e.name) {
+      res.ok = false
+      res.errors.push(`資料夾名稱（${e.name}）跟 pack.json 的 id（${res.pack.id}）不一樣`)
+      res.pack = null
+    }
+    const enabled = !disabled.includes(e.name)
+    list.push({ ...res.info, id: e.name, ok: res.ok, enabled, errors: res.errors, warnings: res.warnings })
+    if (res.ok && enabled) packs.push(res.pack)
+  }
+  list.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'))
+  packs.sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'))
+  return { list, packs }
+}
+
+/**
+ * 匯入一個造型包資料夾：先檢查，沒問題才複製到 skins\<id>\（同一個 id 的舊版會被換掉）。
+ * 先複製到暫存的資料夾再換名字，複製到一半失敗也不會弄壞原本裝好的。
+ */
+function importPack(src, userData) {
+  const res = validatePack(src)
+  if (!res.ok) return { ok: false, errors: res.errors, warnings: res.warnings, info: res.info }
+  const id = res.pack.id
+  const dir = skinsDir(userData)
+  const dst = path.join(dir, id)
+  if (path.resolve(src) === path.resolve(dst)) return { ok: true, id, replaced: false, warnings: res.warnings, info: res.info }
+  const tmp = path.join(dir, `.${id}-${Date.now()}`)
+  try {
+    fs.mkdirSync(dir, { recursive: true })
+    fs.cpSync(src, tmp, { recursive: true, filter: (p) => !fs.lstatSync(p).isSymbolicLink() })
+    const replaced = fs.existsSync(dst)
+    if (replaced) fs.rmSync(dst, { recursive: true, force: true })
+    fs.renameSync(tmp, dst)
+    return { ok: true, id, replaced, warnings: res.warnings, info: res.info }
+  } catch (e) {
+    try { fs.rmSync(tmp, { recursive: true, force: true }) } catch (_) { /* 清不掉就算了 */ }
+    return { ok: false, errors: [`複製失敗（${e.message}）`] }
+  }
+}
+
+/** 刪掉一個裝好的造型包（只刪 skins 資料夾底下、名字合法的）。 */
+function removePack(id, userData) {
+  if (typeof id !== 'string' || !PACK_ID.test(id)) return false
+  const dst = path.join(skinsDir(userData), id)
+  if (!fs.existsSync(dst)) return false
+  fs.rmSync(dst, { recursive: true, force: true })
+  return true
+}
+
+/** 造型包裡一張 sheet 的圖，轉成 data URL 給畫面用（只讀檢查過、有啟用的造型包裡登記的圖）。 */
+function sheetDataUrl(userData, packs, packId, sheetId) {
+  const pack = packs.find((p) => p.id === packId)
+  const sh = pack && Object.prototype.hasOwnProperty.call(pack.sheets, sheetId) ? pack.sheets[sheetId] : null
+  if (!sh) return null
+  const root = path.join(skinsDir(userData), packId)
+  const file = path.resolve(root, sh.file)
+  if (!file.startsWith(path.resolve(root) + path.sep)) return null
+  try {
+    return `data:image/png;base64,${fs.readFileSync(file).toString('base64')}`
+  } catch (_) {
+    return null
+  }
+}
+
+module.exports = { validatePack, loadPacks, importPack, removePack, sheetDataUrl, skinsDir, LIMITS, CHAR_ANIMS, ENEMY_ANIMS }

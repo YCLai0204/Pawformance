@@ -99,7 +99,20 @@ const DEFAULT_TEXT = {
   perch: '視窗移動時會跟著走，視窗關掉或被蓋住就離開',
 }
 
-const mascotText = (id) => ({ ...DEFAULT_TEXT, ...(MASCOTS.find((m) => m.id === id) || {}) })
+// 造型包的角色（id 是「造型包:角色」）：目前只在工具列上走、不會到其他視窗上（docs/skins.md 第 5 階段才會更多）
+const PACK_TEXT = {
+  roamOn: '造型包的角色目前只會在工具列上走',
+  roamOff: '造型包的角色目前只會在工具列上走',
+  noWindows: true,
+  perchTitle: '到其他視窗上',
+  perch: '造型包的角色目前不會到其他視窗上',
+}
+const isPack = (id) => typeof id === 'string' && id.includes(':')
+const packMascot = (id) => (state && state.packMascots || []).find((m) => m.id === id)
+const mascotText = (id) => (isPack(id) ? { ...DEFAULT_TEXT, ...PACK_TEXT, name: (packMascot(id) || {}).name || '' } : { ...DEFAULT_TEXT, ...(MASCOTS.find((m) => m.id === id) || {}) })
+
+// 造型包的資料（畫縮圖用）：id → 角色（含動作）
+const packChars = new Map()
 
 const $ = (sel) => document.querySelector(sel)
 const $$ = (sel) => Array.from(document.querySelectorAll(sel))
@@ -129,8 +142,10 @@ function render(next) {
 
   for (const box of $$('input[type=checkbox][data-key]')) box.checked = !!c[box.dataset.key]
 
+  buildPicker()
   renderMascots(c.mascot)
   renderContent()
+  renderSkins()
   renderHello()
   renderSalmonEgg()
   $('#open-adventure').disabled = !c.rpgEnabled
@@ -234,14 +249,15 @@ let helloId = null
 function renderHello() {
   if (!state) return
   const id = state.config.mascot
-  if (id !== helloId) {
-    helloId = id
+  const thumbKey = `${id}|${isPack(id) ? !!mascotThumb(id, 46) : ''}`
+  if (thumbKey !== helloId) {
+    helloId = thumbKey
     const url = mascotThumb(id, 46)
     const img = $('#hello-img')
     img.hidden = !url
     if (url) img.src = url
   }
-  const name = (MASCOTS.find((m) => m.id === id) || {}).name || ''
+  const name = mascotText(id).name || ''
   const load = state.metrics && state.metrics.load
   const mood = !(load >= 0) ? '今天也一起加油！'
     : load < 25 ? '電腦很悠閒，我也慢慢晃～'
@@ -328,6 +344,12 @@ $('.tabs').addEventListener('keydown', (e) => {
 const THUMB = 46
 function mascotThumb(id, size = THUMB) {
   const px = Math.round(size * Math.max(1, window.devicePixelRatio || 1))
+  if (isPack(id)) {
+    const c = packChars.get(id)
+    if (!c) return null
+    const a = c.anims.idle
+    return window.SkinArt.icon(id.split(':')[0], a.sheet, a.frames[0], px) || null
+  }
   try {
     if (id === 'crab') return window.CrabArt.renderIcon(px)
     if (id === 'bird') return window.BirdArt.renderIcon(px)
@@ -365,10 +387,16 @@ function mascotTile(m) {
   return b
 }
 
-// 一類一排：左邊是分類名稱（空中、水裡、地上），右邊是這一類的角色
-$('#mascot').replaceChildren(
-  ...GROUPS.map((g) => {
-    const list = MASCOTS.filter((m) => m.group === g.id)
+// 一類一排：左邊是分類名稱（空中、水裡、地上、造型包），右邊是這一類的角色
+let pickerKey = ''
+function buildPicker() {
+  const packs = (state && state.packMascots) || []
+  const key = JSON.stringify(packs) + '|' + packs.map((m) => !!mascotThumb(m.id)).join('')
+  if (key === pickerKey) return
+  pickerKey = key
+  const groups = GROUPS.concat(packs.length ? [{ id: 'pack', name: '造型包' }] : [])
+  $('#mascot').replaceChildren(...groups.map((g) => {
+    const list = g.id === 'pack' ? packs.map((m) => ({ id: m.id, name: m.name })) : MASCOTS.filter((m) => m.group === g.id)
     if (!list.length) return null
     const row = document.createElement('div')
     row.className = 'mascot-group'
@@ -377,10 +405,14 @@ $('#mascot').replaceChildren(
     const label = document.createElement('span')
     label.className = 'mascot-group-name'
     label.textContent = g.name
+    // 一排超過三隻（造型包可能很多個角色）：左邊的分類名稱跨過每一列，多的換到下一列右邊
+    label.style.gridRow = `span ${Math.max(1, Math.ceil(list.length / 3))}`
     row.append(label, ...list.map(mascotTile))
     return row
-  }).filter(Boolean)
-)
+  }).filter(Boolean))
+  if (state) renderMascots(state.config.mascot)
+}
+buildPicker()
 
 // ---------------------------------------------------------------- 造型包分頁：原本的地圖和角色
 
@@ -458,6 +490,90 @@ function renderContent() {
   }))
 }
 
+// ---------------------------------------------------------------- 造型包分頁：裝好的造型包
+
+function fmtBytes(n) {
+  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`
+}
+
+let skinKey = ''
+function renderSkins() {
+  const sk = state.skins
+  const box = $('#skin-list')
+  if (!sk || !box) return
+  $('#skin-restart').hidden = !sk.changed
+  const key = JSON.stringify(sk.list)
+  if (key === skinKey) return
+  skinKey = key
+  if (!sk.list.length) {
+    const empty = document.createElement('p')
+    empty.className = 'hint'
+    empty.textContent = '還沒有裝任何造型包。'
+    box.replaceChildren(empty)
+    return
+  }
+  box.replaceChildren(...sk.list.map((p) => {
+    const item = document.createElement('div')
+    item.className = `skin-item${p.ok ? '' : ' bad'}${p.enabled ? '' : ' off'}`
+    const label = document.createElement('label')
+    label.className = 'check'
+    const input = document.createElement('input')
+    input.type = 'checkbox'
+    input.checked = p.enabled
+    input.disabled = !p.ok
+    input.addEventListener('change', () => {
+      const list = state.config.disabledPacks.filter((x) => x !== p.id)
+      change({ disabledPacks: input.checked ? list : [...list, p.id] })
+    })
+    const text = document.createElement('span')
+    const strong = document.createElement('strong')
+    strong.textContent = p.name
+    const small = document.createElement('small')
+    const parts = [p.author ? `作者：${p.author}` : '', `${p.maps} 張地圖`, `${p.characters} 個角色`, p.bytes ? fmtBytes(p.bytes) : '']
+    // 狀態：有問題、這次有沒有載入
+    const status = !p.ok ? '⚠️ 有問題，沒有載入' : p.enabled && !p.loaded ? '重新啟動後載入' : !p.enabled && p.loaded ? '重新啟動後停用' : p.enabled ? '使用中' : '停用'
+    small.textContent = `${parts.filter(Boolean).join('・')}・${status}`
+    text.append(strong, small)
+    label.append(input, text)
+    const del = document.createElement('button')
+    del.type = 'button'
+    del.className = 'btn small danger'
+    del.textContent = '刪掉'
+    del.addEventListener('click', async () => {
+      const res = await api.removeSkin(p.id)
+      if (res.state) render(res.state)
+    })
+    const head = document.createElement('div')
+    head.className = 'skin-head'
+    head.append(label, del)
+    item.append(head)
+    // 有問題的列出哪裡不對（最多 6 條）
+    const msgs = (p.ok ? [] : p.errors).concat(p.warnings || []).slice(0, 6)
+    if (msgs.length) {
+      const ul = document.createElement('ul')
+      ul.className = 'skin-errors'
+      for (const m of msgs) {
+        const li = document.createElement('li')
+        li.textContent = m
+        ul.append(li)
+      }
+      item.append(ul)
+    }
+    return item
+  }))
+}
+
+$('#skin-import').addEventListener('click', async () => {
+  const res = await api.importSkin()
+  const out = $('#skin-result')
+  if (res.canceled) out.textContent = ''
+  else if (res.ok) out.textContent = `${res.replaced ? '換成新版的' : '匯入了'}「${(res.info && res.info.name) || res.id}」，重新啟動後生效。`
+  else out.textContent = `沒有匯入：${(res.errors || []).slice(0, 3).join('；')}${(res.errors || []).length > 3 ? '…' : ''}`
+  if (res.state) render(res.state)
+})
+$('#skin-folder').addEventListener('click', () => api.openSkinFolder())
+$('#skin-relaunch').addEventListener('click', () => api.relaunch())
+
 /** 角色縮圖：選到的那一格亮起來。 */
 function renderMascots(id) {
   // 「造型包」分頁關掉的角色不顯示；一排都關掉就整排藏起來
@@ -524,6 +640,18 @@ $('#relaunch').addEventListener('click', () => api.relaunch())
 
 api.onState(render)
 api.onMetrics(renderMetrics)
+if (api.packs) {
+  api.packs().then((packs) => {
+    for (const p of packs || []) for (const c of p.characters) packChars.set(c.id, c)
+    window.SkinArt.setPacks(packs || [], api.skinSheet, () => {
+      if (!state) return
+      buildPicker()
+      renderHello()
+    })
+    if (state) render(state)
+  }).catch(() => {})
+}
+
 api.get().then((s) => {
   render(s)
   let saved = 'mascot'
