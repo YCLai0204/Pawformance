@@ -1148,9 +1148,9 @@ function buildMenu() {
   return Menu.buildFromTemplate([
     { label: APP_LABEL, enabled: false },
     { type: 'separator' },
-    ...(config.rpgEnabled ? [{ label: '冒險…', click: openAdventure }] : []),
+    ...(config.rpgEnabled ? [{ label: '冒險', click: openAdventure }] : []),
     { label: '造型包', click: () => skinEditor && skinEditor.open() },
-    { label: '設定…', click: () => openSettings() },
+    { label: '設定', click: () => openSettings() },
     { type: 'separator' },
     { label: '離開', click: () => { app.quit() } },
   ])
