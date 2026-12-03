@@ -350,13 +350,32 @@ function build() {
   save('fish.png', sheet(64, 48, 6, 1, drawFish))
 
   const heroAnims = (sheetId) => ({
-    idle: { sheet: sheetId, from: 0, count: 2, fps: 3 },
+    // 劍士的站著、攻擊有兩個版本（隨機挑一個播）
+    idle: sheetId === 'swordsman'
+      ? [{ sheet: sheetId, from: 0, count: 2, fps: 3 }, { sheet: sheetId, frames: [0, 0, 9, 0], fps: 3 }]
+      : { sheet: sheetId, from: 0, count: 2, fps: 3 },
     walk: { sheet: sheetId, from: 2, count: 4, fps: 8 },
-    attack: { sheet: sheetId, from: 6, count: 3, fps: 10 },
+    attack: sheetId === 'swordsman'
+      ? [{ sheet: sheetId, from: 6, count: 3, fps: 10 }, { sheet: sheetId, frames: [8, 7, 6], fps: 10 }]
+      : { sheet: sheetId, from: 6, count: 3, fps: 10 },
     hit: { sheet: sheetId, from: 9, count: 1 },
     sleep: { sheet: sheetId, from: 10, count: 2, fps: 2 },
     climb: { sheet: sheetId, from: 12, count: 2, fps: 4 },
-    ...(sheetId === 'swordsman' ? { run: { sheet: sheetId, frames: [2, 3, 4, 5], fps: 14 } } : {}),
+    ...(sheetId === 'swordsman' ? {
+      // 像黑熊：只有 climb（扒著牆、爬到視窗上坐著）；基本動作都給
+      run: { sheet: sheetId, frames: [2, 3, 4, 5], fps: 14 },
+      sit: { sheet: sheetId, frames: [0] },
+      held: { sheet: sheetId, frames: [9] },
+      fall: { sheet: sheetId, frames: [9, 6], fps: 6 },
+      startle: { sheet: sheetId, frames: [9, 0], fps: 8 },
+      dizzy: { sheet: sheetId, frames: [9, 0, 9, 1], fps: 5 },
+      faint: { sheet: sheetId, from: 10, count: 2, fps: 1 },
+      pounce: { sheet: sheetId, from: 6, count: 3, fps: 10 },
+      type: { sheet: sheetId, frames: [6, 7], fps: 6 },
+    } : {
+      // 像螃蟹：climb + hang（沿著牆爬、倒掛）；基本動作都沒給，用代替的
+      hang: { sheet: sheetId, from: 2, count: 4, fps: 8 },
+    }),
   })
   const mob = (sheetId, k, id, name, fact, scale) => ({
     id,
@@ -378,7 +397,10 @@ function build() {
     anims: {
       idle: { sheet: 'slimeleft', frames: [0, 1, 2, 1], fps: 4 },
       walk: { sheet: 'slimeleft', from: 3, count: 2, fps: 6 },
-      attack: { sheet: 'slimeleft', from: 5, count: 3, delays: [150, 80, 250] },
+      attack: [
+        { sheet: 'slimeleft', from: 5, count: 3, delays: [150, 80, 250] },
+        { sheet: 'slimeleft', frames: [5, 7, 7, 5], delays: [100, 120, 120, 150] },
+      ],
       hit: { sheet: 'slimeleft', from: 8, count: 1 },
       die: { sheet: 'slimeleft', from: 9, count: 3, delays: [100, 100, 400] },
     },
@@ -452,7 +474,7 @@ function build() {
         id: 'swordsman',
         name: '測試劍士',
         map: 'island',
-        trait: '拿著劍的替代角色，會爬牆',
+        trait: '像黑熊的替代角色：扒著牆爬、爬到視窗上坐著',
         size: 64,
         ap: { str: 4, dex: 2, int: 3, luk: 1 },
         anims: heroAnims('swordsman'),
@@ -463,7 +485,7 @@ function build() {
         id: 'archer',
         name: '測試弓手',
         map: 'island',
-        trait: '拿著弓的替代角色',
+        trait: '像螃蟹的替代角色：沿著牆爬、倒掛在天花板',
         size: 64,
         ap: { str: 1, dex: 4, int: 1, luk: 3 },
         anims: heroAnims('archer'),

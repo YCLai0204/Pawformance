@@ -67,6 +67,30 @@
     return anim.frames[i]
   }
 
+  /** 把數字打散成 0～1（同一個 seed 每次都一樣），挑版本用。 */
+  function hash01(n) {
+    let x = Math.floor(n) | 0
+    x = Math.imul(x ^ (x >>> 16), 0x45d9f3b)
+    x = Math.imul(x ^ (x >>> 16), 0x45d9f3b)
+    x ^= x >>> 16
+    return (x >>> 0) / 4294967296
+  }
+
+  /**
+   * 有好幾個版本的動作（pack.json 寫成清單，alts 是第二個以後的）挑一個：
+   * 一次性的（once，攻擊、被打、倒下）照 seed 挑，同一次出手中途不會換；
+   * 一直循環的（站著、走路）每播完一輪換一次。回傳 { anim, t }：挑到的版本、在這個版本裡播到幾秒。
+   */
+  function variant(anim, t, once, seed = 0) {
+    if (!anim || !anim.alts || !anim.alts.length) return { anim, t }
+    const all = [anim].concat(anim.alts)
+    if (once) return { anim: all[Math.floor(hash01(seed * 7919 + 13) * all.length)], t }
+    const cycle = Math.max(...all.map(duration))
+    const n = Math.floor(Math.max(0, t) / cycle)
+    const pick = all[Math.floor(hash01(n * 104729 + seed) * all.length)]
+    return { anim: pick, t: Math.min(Math.max(0, t) - n * cycle, duration(pick) - 1e-6) }
+  }
+
   /** 動畫播完一次要幾秒。 */
   function duration(anim) {
     if (anim.delays) return anim.delays.reduce((a, b) => a + b, 0) / 1000
@@ -94,10 +118,11 @@
     return { w, h }
   }
 
-  /** 照動畫畫：t 是這個動畫開始播了幾秒。 */
-  function drawAnim(c, pack, anim, t, x, y, h, dir = 1, once = false) {
+  /** 照動畫畫：t 是這個動畫開始播了幾秒；seed 決定有好幾個版本的動作挑哪一個（見 variant）。 */
+  function drawAnim(c, pack, anim, t, x, y, h, dir = 1, once = false, seed = 0) {
     if (!anim) return null
-    return drawFrame(c, pack, anim.sheet, frameAt(anim, t, once), x, y, h, dir)
+    const v = variant(anim, t, once, seed)
+    return drawFrame(c, pack, v.anim.sheet, frameAt(v.anim, v.t, once), x, y, h, dir)
   }
 
   /** 一格的長寬比（寬 ÷ 高）。 */
@@ -138,5 +163,5 @@
     return url
   }
 
-  window.SkinArt = { setPacks, drawFrame, drawAnim, frameAt, duration, aspect, icon, sheetDef }
+  window.SkinArt = { setPacks, drawFrame, drawAnim, frameAt, duration, variant, aspect, icon, sheetDef }
 })()

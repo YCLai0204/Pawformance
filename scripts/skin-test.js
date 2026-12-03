@@ -41,6 +41,12 @@ const sea = good.pack.maps.find((m) => m.id === 'sample:sea')
 assert(sea.base === 'water' && !sea.colors && !sea.accIcons && !sea.materials.common.icon, '什麼都沒給的地圖')
 assert(sea.layers[0].treasures[0].icon && !sea.layers[0].treasures[3].icon, '一半收藏品沒給圖示')
 assert(!pc['sample:fish'].weapon.icons, '裝備沒給圖示')
+// 好幾個版本（清單）：第一個是主要的，其他的在 alts
+const swAttack = pc['sample:swordsman'].anims.attack
+assert(swAttack.frames && swAttack.alts && swAttack.alts.length === 1, '劍士的攻擊有兩個版本')
+assert.deepStrictEqual(swAttack.alts[0].frames, [8, 7, 6])
+assert(pc['sample:swordsman'].anims.idle.alts, '劍士的站著有兩個版本')
+assert(slime.anims.attack.alts && slime.anims.attack.alts[0].delays, '怪物的攻擊也可以有好幾個版本')
 
 /** 複製一份測試包，改 pack.json 之後檢查，回傳錯誤訊息。 */
 function broken(name, edit, extra) {
@@ -75,7 +81,10 @@ fails('bad-map', (p) => { p.characters[0].map = 'nowhere' }, 'nowhere')
 fails('long-name', (p) => { p.maps[0].name = '很'.repeat(50) }, '太長')
 fails('fly-no-anim', (p) => { p.characters[0].move = 'fly' }, 'fly')
 fails('bad-delays', (p) => { p.characters[0].anims.walk.delays = [100, 100] }, 'delays')
-fails('tiny-delay', (p) => { p.characters[0].anims.idle.delays = [1, 100] }, 'delays')
+fails('tiny-delay', (p) => { p.characters[1].anims.idle.delays = [1, 100] }, 'delays')
+fails('empty-variants', (p) => { p.characters[0].anims.walk = [] }, '版本')
+fails('too-many-variants', (p) => { p.characters[0].anims.walk = Array(9).fill(p.characters[0].anims.walk) }, '版本')
+fails('bad-variant', (p) => { p.characters[0].anims.walk = [p.characters[0].anims.walk, { sheet: 'nope' }] }, 'walk[1]')
 fails('bad-ap', (p) => { p.characters[0].ap = { str: -1 } }, 'ap')
 fails('not-json', () => {}, '讀不懂', (dir) => fs.writeFileSync(path.join(dir, 'pack.json'), '{ oops'))
 fails('big-json', () => {}, '太大', (dir) => fs.writeFileSync(path.join(dir, 'pack.json'), ' '.repeat(1024 * 1024 + 10)))
@@ -85,6 +94,20 @@ assert(warn.ok && warn.warnings.some((w) => w.includes('dance')), '不認得的�
 // 文字裡的控制字元拿掉
 const ctrl = broken('ctrl', (p) => { p.name = '測試\u0007包' })
 assert(ctrl.ok && ctrl.pack.name === '測試包')
+// 挑版本（skin-art.js 在瀏覽器裡跑，這裡給它一個假的 window）
+global.window = {}
+require(path.join(ROOT, 'src', 'renderer', 'skin-art.js'))
+const SA = global.window.SkinArt
+const twoAttacks = { frames: [0, 1, 2], fps: 10, alts: [{ frames: [5, 6], fps: 10 }] }
+const picked = new Set()
+for (let seed = 0; seed < 40; seed++) picked.add(SA.variant(twoAttacks, 0.05, true, seed).anim.frames[0])
+assert.deepStrictEqual([...picked].sort(), [0, 5], '一次性的動作照 seed 挑，兩個版本都挑得到')
+assert.strictEqual(SA.variant(twoAttacks, 0.05, true, 3).anim, SA.variant(twoAttacks, 0.25, true, 3).anim, '同一次出手中途不換版本')
+const loopPicks = new Set()
+for (let t = 0; t < 30; t += 0.3) loopPicks.add(SA.variant(twoAttacks, t, false).anim.frames[0])
+assert.strictEqual(loopPicks.size, 2, '一直循環的動作每播完一輪換一次，兩個版本都會輪到')
+const single = { frames: [0], fps: 8 }
+assert.strictEqual(SA.variant(single, 1, true, 5).anim, single, '只有一個版本就是它')
 console.log('檢查 OK')
 
 // ---------------------------------------------------------------- 匯入、列表、刪除

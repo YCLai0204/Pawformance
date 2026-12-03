@@ -26,6 +26,7 @@ const LIMITS = {
   sheets: 200,
   enemiesPerLayer: 5,
   framesPerAnim: 64,
+  variants: 8,                 // 一個動作最多幾個版本（隨機挑一個播）
 }
 const LAYERS = 5
 const BASES = ['sky', 'land', 'water']
@@ -303,6 +304,17 @@ function validatePack(dir) {
     for (const [k, a] of Object.entries(v)) {
       if (!allowed.includes(k)) {
         warnings.push(`${where}.${k}：不認得的動作，略過（可以用的：${allowed.join('、')}）`)
+        continue
+      }
+      // 好幾個版本（清單）：第一個當主要的，其他的放在 alts，播的時候隨機挑一個
+      if (Array.isArray(a)) {
+        if (!a.length || a.length > LIMITS.variants) {
+          err(`${where}.${k}`, `版本要 1～${LIMITS.variants} 個`)
+          continue
+        }
+        const list = a.map((x, i) => anim(x, `${where}.${k}[${i}]`))
+        if (list.some((x) => !x)) continue
+        out[k] = list.length > 1 ? { ...list[0], alts: list.slice(1) } : list[0]
         continue
       }
       const n = anim(a, `${where}.${k}`)

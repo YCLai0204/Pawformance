@@ -929,6 +929,7 @@ function drawSkinPuppet(def, x, y, k, o) {
   let t = performance.now() / 1000
   let once = false
   const hitBy = play && play.i >= 0 ? play.b.turns[play.i] : null
+  const seed = play ? play.b.t / 1000 + play.i * 31 : 0 // 每一下挑一次版本
   if (play && play.lunge === 'a' && play.t < TURN * 0.6 && a.attack) {
     anim = a.attack
     t = play.t
@@ -952,7 +953,7 @@ function drawSkinPuppet(def, x, y, k, o) {
     sc.fill()
     sc.restore()
   }
-  SkinArt.drawAnim(sc, def.pack, anim, t, x, y, h, dir, once)
+  SkinArt.drawAnim(sc, def.pack, anim, t, x, y, h, dir, once, seed)
 }
 
 // 閒逛（和接在後面的遇敵）時再縮小一點，場景看起來比較寬；戰鬥畫面另外放大（drawBattle 的 1.2）
@@ -1404,6 +1405,7 @@ function drawSkinFoe(art, cx, by, size, flip, a = {}) {
   } else if (a.walking && A.walk) anim = A.walk
   const asp = SkinArt.aspect(art.pack, anim.sheet)
   const h = Math.min(170, (size * (art.size || 1)) / Math.max(1, asp))
+  const seed = play ? play.b.t / 1000 + play.i * 31 + 7 : enc ? enc.b.t / 1000 : 0 // 每一下挑一次版本
   const back = a.back || 1
   sc.save()
   sc.translate(cx, by)
@@ -1412,7 +1414,7 @@ function drawSkinFoe(art, cx, by, size, flip, a = {}) {
     sc.rotate(back * 0.9 * a.fall)
     sc.translate(back * 10 * a.fall, 0)
   }
-  SkinArt.drawAnim(sc, art.pack, anim, t, 0, 0, h, flip ? -1 : 1, once)
+  SkinArt.drawAnim(sc, art.pack, anim, t, 0, 0, h, flip ? -1 : 1, once, seed)
   sc.restore()
 }
 

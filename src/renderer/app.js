@@ -101,14 +101,19 @@ const MASCOT_DEFS = {
 // ---------------------------------------------------------------- 造型包的角色
 
 /**
- * 造型包的角色（docs/skins.md）：先用走路型（crawl）的動作，只在工具列上走（主程序的 freeRoam 擋掉整個畫面活動）。
- * 爬牆、飛、游泳等第 5 階段再照給了哪些圖解鎖。大小是 pack.json 的 size（scale = 1 時頭頂離腳底多高）。
+ * 造型包的角色（docs/skins.md「桌面上的造型包角色」）：走路型（crawl）的動作。有給圖的動作才會做：
+ *   climb + hang：像螃蟹，沿著螢幕四周和視窗爬、倒掛在天花板（圖跟著牆轉）
+ *   只有 climb：像黑熊（climber），身體直立扒著牆、從視窗側邊爬上去坐著（sit）
+ *   都沒有：只在工具列上走（主程序的 freeRoam 擋掉整個畫面活動）
+ * 大小是 pack.json 的 size（scale = 1 時頭頂離腳底多高）。
  */
 function skinMascotDef(c) {
   const pack = c.id.split(':')[0]
   return {
     engine: 'crawl',
     pack,
+    anims: c.anims,
+    climber: !!c.anims.climb && !c.anims.hang,
     halfW: Math.round(c.size * 0.45),
     top: c.size,
     speed: 0.9,
@@ -119,12 +124,25 @@ function skinMascotDef(c) {
   }
 }
 
+let lastPokeAt = -Infinity // 上一次被戳的時間（造型包的角色播 startle 用）
+const STARTLE_MS = 700
+
 /** 照姿勢挑造型包的動作，沒有的用最接近的代替（docs/skins.md「基本動作」的表）。 */
 function drawSkinMascot(c, pack, cx, o) {
   const a = c.anims
   let anim = a.idle
   let rate = 1
-  switch (o.pose) {
+  let dir = o.dir || 1
+  const now = performance.now()
+  // 先看特別的狀態（有給圖才用；沒給圖的話頭暈、累倒照原本的晃動、倒下效果，這裡畫一般的動作）
+  const special = o.pose === 'held' || o.pose === 'fall' ? null
+    : egg.faintK > 0.3 && a.faint ? a.faint
+      : egg.dizzy > 0 && a.dizzy ? a.dizzy
+        : now - lastPokeAt < STARTLE_MS && a.startle ? a.startle
+          : play.on && play.phase === 'go' && a.pounce ? a.pounce
+            : null
+  if (special) anim = special
+  else switch (o.pose) {
     case 'held': anim = a.held || a.fall || a.idle; break
     case 'fall': anim = a.fall || a.held || a.idle; break
     case 'run':
@@ -136,6 +154,12 @@ function drawSkinMascot(c, pack, cx, o) {
       rate = a.sleep ? 1 : 0.4
       break
     case 'type': anim = a.type || a.idle; break
+    case 'climb':
+      anim = a.climb || a.walk
+      if (mascotDef().climber && o.wall) dir = o.wall // 扒著牆：臉朝牆
+      break
+    case 'ceiling': anim = a.hang || a.climb || a.walk; break
+    case 'sit': anim = a.sit || a.idle; break
     default:
       if (o.speed > 1) {
         anim = a.walk
@@ -143,7 +167,8 @@ function drawSkinMascot(c, pack, cx, o) {
       }
   }
   const h = c.size * o.scale
-  if (o.shadow) {
+  // 影子只在地面、視窗頂上（扒著牆、倒掛、在空中時不畫）
+  if (o.shadow && o.pose !== 'climb' && o.pose !== 'ceiling') {
     cx.save()
     cx.fillStyle = 'rgba(0, 0, 0, 0.18)'
     cx.beginPath()
@@ -151,7 +176,10 @@ function drawSkinMascot(c, pack, cx, o) {
     cx.fill()
     cx.restore()
   }
-  window.SkinArt.drawAnim(cx, pack, anim, (o.time / 1000) * rate, 0, 0, h, o.dir || 1)
+  // 扒著牆、倒掛時腳在動才播，停著就停在第一格
+  const moving = o.speed > 1 || (o.pose !== 'climb' && o.pose !== 'ceiling')
+  const seed = anim === a.startle ? lastPokeAt : 0 // 被戳：每戳一次挑一次版本；站著、走路每播完一輪換一次
+  window.SkinArt.drawAnim(cx, pack, anim, moving ? (o.time / 1000) * rate : 0, 0, 0, h, dir, false, seed)
 }
 
 // 主程序給的造型包：每個角色登記成一隻吉祥物（還沒載入好之前 mascotDef() 會先用螃蟹頂著）
@@ -3102,6 +3130,7 @@ function faintAngle() {
 function applyFaint(c) {
   const a = faintAngle()
   if (!a) return
+  if (mascotDef().pack && mascotDef().anims && mascotDef().anims.faint) return // 造型包有倒下的圖
   // 側躺的話，身體的厚度比站著的高度矮：中心要跟著往下移，才會貼著地面躺，不會浮在半空中
   if (!isSwimmer() && !mascotDef().faintFlip) c.translate(0, Math.max(0, topH() * 0.5 - halfW() * 0.65) * egg.faintK)
   c.translate(0, -topH() * 0.5)
@@ -5014,6 +5043,7 @@ window.addEventListener('click', (e) => {
     return
   }
   pinned = !pinned
+  lastPokeAt = performance.now()
   if (isFlyer()) {
     // 被戳到會嚇一跳飛走
     takeOff(e.clientX)

@@ -109,7 +109,17 @@ const PACK_TEXT = {
 }
 const isPack = (id) => typeof id === 'string' && id.includes(':')
 const packMascot = (id) => (state && state.packMascots || []).find((m) => m.id === id)
-const mascotText = (id) => (isPack(id) ? { ...DEFAULT_TEXT, ...PACK_TEXT, name: (packMascot(id) || {}).name || '' } : { ...DEFAULT_TEXT, ...(MASCOTS.find((m) => m.id === id) || {}) })
+/** 造型包角色的說明：照給了哪些圖（climb、hang、sit）說會做什麼。 */
+function packText(id) {
+  const name = (packMascot(id) || {}).name || ''
+  const c = packChars.get(id)
+  const a = (c && c.anims) || {}
+  if (!c || c.move !== 'walk' || !a.climb) return { ...DEFAULT_TEXT, ...PACK_TEXT, name, roamOn: '這個角色沒有爬牆的圖，只會在工具列上走', roamOff: '這個角色沒有爬牆的圖，只會在工具列上走' }
+  return a.hang
+    ? { ...DEFAULT_TEXT, name, roamOn: '沿著螢幕四周爬：爬上牆壁、倒掛在天花板上', roamOff: '關掉的話只在底下的工具列上走', perchTitle: '爬到其他視窗上', perch: '爬到視窗正上方再跳下去，之後沿著視窗四周爬' }
+    : { ...DEFAULT_TEXT, name, roamOn: '沿著螢幕四周走：扒著牆往上爬，但不會倒掛', roamOff: '關掉的話只在底下的工具列上走', perchTitle: '爬到其他視窗上', perch: `從視窗側邊爬上去${a.sit ? '坐著' : '待著'}` }
+}
+const mascotText = (id) => (isPack(id) ? packText(id) : { ...DEFAULT_TEXT, ...(MASCOTS.find((m) => m.id === id) || {}) })
 
 // 造型包的資料（畫縮圖用）：id → 角色（含動作）
 const packChars = new Map()

@@ -97,7 +97,19 @@ function packMascots() {
   return skinState.packs.flatMap((p) => p.characters.map((c) => c.id))
 }
 
-/** 可以選的吉祥物：原本的加上造型包的（造型包的目前只在工具列上走，見 docs/skins.md）。 */
+/** 造型包的角色（這次有載入的）。 */
+function packChar(id) {
+  for (const p of skinState.packs) for (const c of p.characters) if (c.id === id) return c
+  return null
+}
+
+/** 造型包的角色能不能在整個畫面活動：走路型要有 climb 的圖（docs/skins.md「解鎖的動作」）。 */
+function packCanRoam(id) {
+  const c = packChar(id)
+  return !!c && c.move === 'walk' && !!c.anims.climb
+}
+
+/** 可以選的吉祥物：原本的加上造型包的。 */
 function allMascots() {
   return MASCOTS.concat(packMascots())
 }
@@ -269,7 +281,7 @@ function probeScriptPath() {
 
 /** 可以在整個畫面活動：視窗蓋滿整台螢幕，而不是只有底部一條。每種吉祥物都適用。 */
 function freeRoam() {
-  return !!config.roamScreen && !isPackMascot(config.mascot) // 造型包的角色目前只在工具列上走
+  return !!config.roamScreen && (!isPackMascot(config.mascot) || packCanRoam(config.mascot)) // 造型包的角色要有爬牆的圖
 }
 
 function targetDisplay() {
@@ -468,7 +480,7 @@ function createWindow() {
 
 /** 只有在整個螢幕模式、而且開了「到其他視窗上」時才需要盯著其他視窗（水生動物不會到其他視窗上）。 */
 function applyWindowWatcher() {
-  const want = freeRoam() && config.perchWindows && config.showCrab && !NO_WINDOW_MASCOTS.includes(config.mascot) && !isPackMascot(config.mascot)
+  const want = freeRoam() && config.perchWindows && config.showCrab && !NO_WINDOW_MASCOTS.includes(config.mascot) && (!isPackMascot(config.mascot) || packCanRoam(config.mascot))
   if (want && win && !win.isDestroyed()) {
     // 告訴偵測程序吉祥物視窗是哪一個，只排除它（設定視窗要照實際的前後順序算進去）
     const h = win.getNativeWindowHandle()
@@ -1530,8 +1542,9 @@ function devCommand(argv) {
     }
     if (close && !w.isDestroyed()) w.close()
   }, 1500)
-  if (shot === 'mascot') {
-    if (win && !win.isDestroyed()) capture(win)
+  if (shot.startsWith('mascot')) {
+    // 桌面上的吉祥物：--dev-shot=mascot-名字，可以配 --dev-js 先擺好姿勢（例如放到牆上）
+    if (win && !win.isDestroyed()) capture(win, devJs())
   } else if (shot.startsWith('settings')) {
     // 設定視窗：--dev-shot=settings-skins 打開設定視窗（不搶焦點）、切到那一頁，截完就關掉
     const tab = shot.split('-')[1] || 'mascot'
