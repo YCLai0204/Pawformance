@@ -384,7 +384,7 @@ function createWindow() {
 
   win.setAlwaysOnTop(true, 'screen-saver') // 這個層級才會蓋在 Windows 工具列上
   win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true })
-  win.setIgnoreMouseEvents(true, { forward: true }) // 預設整片穿透，工具列照常可用
+  win.setIgnoreMouseEvents(true) // 預設整片穿透，工具列照常可用；游標靠近吉祥物才轉送滑鼠移動（見 applyPassThrough）
 
   // 畫面是透明且點不到的，出問題時看起來就只是「什麼都沒有」，
   // 所以把 renderer 的錯誤轉印到終端機，不然很難查。
@@ -801,7 +801,7 @@ function refreshMouse() {
   lastMouseRefresh = Date.now()
   interactive = false
   win.setIgnoreMouseEvents(true)
-  win.setIgnoreMouseEvents(true, { forward: true })
+  if (forwarding) win.setIgnoreMouseEvents(true, { forward: true })
   if (win.isVisible()) {
     win.setAlwaysOnTop(false)
     win.setAlwaysOnTop(true, 'screen-saver')
@@ -812,7 +812,29 @@ function refreshMouse() {
 function setInteractive(next) {
   if (!win || win.isDestroyed() || next === interactive) return
   interactive = next
-  win.setIgnoreMouseEvents(!next, { forward: true })
+  applyPassThrough()
+}
+
+/**
+ * 穿透的時候要不要把滑鼠移動轉送給吉祥物視窗（forward）。
+ * Windows 上轉送中的透明視窗每收到一次移動就會把游標設回箭頭，底下的程式又設回手指，
+ * 結果游標在其他程式的按鈕上一直箭頭、手指來回閃，停下來才固定。所以只在游標靠近吉祥物
+ * （吉祥物視窗回報的 hotZone）時才轉送，其他地方完全不轉送，游標交給底下的程式。
+ * 游標在不在附近由 startCursorPoll 定期讀游標位置判斷。
+ */
+let forwarding = false
+let hotZone = null // 吉祥物附近的範圍（螢幕座標）{ x1, y1, x2, y2 }，吉祥物視窗定期回報
+function applyPassThrough() {
+  if (!win || win.isDestroyed()) return
+  if (interactive) win.setIgnoreMouseEvents(false)
+  else win.setIgnoreMouseEvents(true, forwarding ? { forward: true } : undefined)
+}
+
+function updateForwarding(p) {
+  const near = !!hotZone && p.x >= hotZone.x1 && p.x <= hotZone.x2 && p.y >= hotZone.y1 && p.y <= hotZone.y2
+  if (near === forwarding) return
+  forwarding = near
+  if (!interactive) applyPassThrough()
 }
 
 /**
@@ -833,6 +855,7 @@ function startCursorPoll() {
     }
     const p = screen.getCursorScreenPoint()
     sendPointer(p)
+    updateForwarding(p)
     const b = win.getContentBounds()
     const x = p.x - b.x
     const y = p.y - b.y
@@ -1174,6 +1197,11 @@ if (!app.requestSingleInstanceLock()) {
   // 「呼叫所有生物」叫出來的客人跑的是同一份 renderer，但不接滑鼠、不能拖，牠們送來的這些都不理
   const fromMascot = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents
   ipcMain.on('set-interactive', (e, value) => { if (fromMascot(e)) setInteractive(!!value) })
+  // 吉祥物附近的範圍（螢幕座標）：游標在裡面才轉送滑鼠移動，見 applyPassThrough
+  ipcMain.on('hot-zone', (e, z) => {
+    if (!fromMascot(e)) return
+    hotZone = z && [z.x1, z.y1, z.x2, z.y2].every(Number.isFinite) ? { x1: z.x1, y1: z.y1, x2: z.x2, y2: z.y2 } : null
+  })
   // 吉祥物視窗發現游標一直在動、卻收不到滑鼠事件（鉤子被拿掉了）：重新接好，最多 10 秒一次
   ipcMain.on('refresh-mouse', (e) => {
     if (fromMascot(e) && !interactive && Date.now() - lastMouseRefresh > 10000) refreshMouse()

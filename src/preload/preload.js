@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('crabAPI', {
   getLayout: () => ipcRenderer.invoke('get-layout'),
   getConfig: () => ipcRenderer.invoke('get-config'),
   setInteractive: (value) => ipcRenderer.send('set-interactive', value),
+  setHotZone: (zone) => ipcRenderer.send('hot-zone', zone),
   showMenu: () => ipcRenderer.send('show-menu'),
   openSettings: () => ipcRenderer.send('open-settings'),
 })

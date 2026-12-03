@@ -448,6 +448,48 @@ function frame(now) {
   }
   // 吉祥物從靜止的游標底下走開時不會有 mousemove，要自己檢查，不然整片視窗會一直擋著滑鼠
   if (hovering && !drag && lastMouse) setHover(overMascot(lastMouse.x, lastMouse.y))
+  reportHotZone(now)
+}
+
+// ---------------------------------------------------------------- 吉祥物附近的範圍
+
+// 主程序只在游標靠近吉祥物時才轉送滑鼠移動（不然其他程式按鈕上的游標會箭頭、手指一直閃，見 main.js 的
+// applyPassThrough），所以要定期告訴它吉祥物在螢幕上的哪裡。NEAR 是往外多留多少（乘上 scale），
+// 主程序 0.1 秒讀一次游標，留寬一點才來得及在游標碰到吉祥物前開始轉送。
+const NEAR = 90
+let hotZoneSent = ''
+let hotZoneAt = 0
+
+/** 吉祥物附近的範圍（視窗座標）。 */
+function hotZoneLocal() {
+  const m = NEAR * config.scale
+  if (crawlFree()) {
+    const c = crawlCenter()
+    const r = Math.max(halfW(), topH()) + m
+    return { x1: c.x - r, y1: c.y - r, x2: c.x + r, y2: c.y + r }
+  }
+  const feet = feetY() - (isFlyer() ? bird.hopY : 0)
+  return { x1: actor.x - halfW() - m, y1: feet - topH() - m, x2: actor.x + halfW() + m, y2: feet + m * 0.5 }
+}
+
+function inHotZone(p) {
+  const z = hotZoneLocal()
+  return p.x >= z.x1 && p.x <= z.x2 && p.y >= z.y1 && p.y <= z.y2
+}
+
+/** 有變（移動超過幾 px）才送，最多 0.1 秒一次；客人（測試用的其他動物）不用。 */
+function reportHotZone(now) {
+  if (GUEST || !window.crabAPI.setHotZone || now - hotZoneAt < 100) return
+  hotZoneAt = now
+  const z = hotZoneLocal()
+  const s = {
+    x1: Math.round(winOrigin.x + z.x1), y1: Math.round(winOrigin.y + z.y1),
+    x2: Math.round(winOrigin.x + z.x2), y2: Math.round(winOrigin.y + z.y2),
+  }
+  const key = `${s.x1 >> 3},${s.y1 >> 3},${s.x2 >> 3},${s.y2 >> 3}`
+  if (key === hotZoneSent) return
+  hotZoneSent = key
+  window.crabAPI.setHotZone(s)
 }
 
 /** 現在有沒有明顯的動作（移動、飛行、掉落、跟著時間動的動畫）；沒有的話用閒置的格數就好。 */
@@ -5017,7 +5059,8 @@ window.crabAPI.onCursor((pos) => {
   const now = performance.now()
   // 游標在視窗裡一直動、卻好一陣子沒收到真的滑鼠事件：滑鼠鉤子大概被 Windows 拿掉了（例如睡眠恢復後），
   // 請主程序重新接好（系統管理員權限的視窗在前景時也會這樣，重新接一次無害，主程序會限制頻率）
-  if (pos && !hovering && now - lastRealMove > 1500) {
+  // 游標離吉祥物很遠時本來就不轉送滑鼠移動（見 reportHotZone），收不到是正常的，不用重接
+  if (pos && !hovering && inHotZone(pos) && now - lastRealMove > 1500) {
     if (++pollOnly >= 8) {
       pollOnly = 0
       window.crabAPI.refreshMouse()
