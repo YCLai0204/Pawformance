@@ -19,6 +19,14 @@ const zlib = require('zlib')
 
 const out = path.resolve(process.argv[2] || path.join(__dirname, '..', '.tmp', 'skins', 'sample'))
 
+// 每張圖放哪一類資料夾（docs/skins.md「圖片的資料夾」）：角色、怪物、道具（裝備、收藏品、材料的圖示）
+const FOLDER = {
+  swordsman: 'characters', archer: 'characters', bird: 'characters', fish: 'characters',
+  mobs1: 'monsters', mobs2: 'monsters', mobs3: 'monsters', mobs4: 'monsters', mobs5: 'monsters', bosses: 'monsters', slimeleft: 'monsters',
+  icons: 'items',
+}
+const img = (name) => `images/${FOLDER[name]}/${name}.png`
+
 // ---------------------------------------------------------------- PNG
 
 const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
@@ -338,8 +346,9 @@ const BOSS_COLORS = ['#3fa34d', '#b5542c', '#5d6d7e', '#c0392b', '#7d5fff']
 
 function build() {
   fs.rmSync(out, { recursive: true, force: true })
-  fs.mkdirSync(path.join(out, 'images'), { recursive: true })
-  const save = (name, img) => fs.writeFileSync(path.join(out, 'images', name), encodePng(img))
+  // 圖照用途分資料夾（docs/skins.md「圖片的資料夾」）：角色、怪物、道具（圖示）、其他
+  for (const cat of ['characters', 'monsters', 'items']) fs.mkdirSync(path.join(out, 'images', cat), { recursive: true })
+  const save = (name, img) => fs.writeFileSync(path.join(out, 'images', FOLDER[name.replace(/\.png$/, '')], name), encodePng(img))
 
   save('swordsman.png', sheet(64, 80, 7, 2, drawHero('#4d7bd6', '#d8dde6')))
   save('archer.png', sheet(64, 80, 7, 2, drawHero('#3fa36b', '#a0703c')))
@@ -454,15 +463,15 @@ function build() {
     name: '替代圖測試包',
     author: 'Pawformance',
     sheets: {
-      swordsman: { file: 'images/swordsman.png', frameW: 64, frameH: 80 },
-      archer: { file: 'images/archer.png', frameW: 64, frameH: 80 },
-      ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`mobs${n}`, { file: `images/mobs${n}.png`, frameW: 56, frameH: 48 }])),
-      bosses: { file: 'images/bosses.png', frameW: 112, frameH: 96 },
-      icons: { file: 'images/icons.png', frameW: 32, frameH: 32 },
+      swordsman: { file: img('swordsman'), frameW: 64, frameH: 80 },
+      archer: { file: img('archer'), frameW: 64, frameH: 80 },
+      ...Object.fromEntries([1, 2, 3, 4, 5].map((n) => [`mobs${n}`, { file: img(`mobs${n}`), frameW: 56, frameH: 48 }])),
+      bosses: { file: img('bosses'), frameW: 112, frameH: 96 },
+      icons: { file: img('icons'), frameW: 32, frameH: 32 },
       // 面向左、腳底下有空白（跟很多遊戲素材的圖一樣）
-      slimeleft: { file: 'images/slimeleft.png', frameW: 64, frameH: 60, faceLeft: true, anchorY: 6 },
-      bird: { file: 'images/bird.png', frameW: 64, frameH: 64, faceLeft: true, anchorY: 4 },
-      fish: { file: 'images/fish.png', frameW: 64, frameH: 48 },
+      slimeleft: { file: img('slimeleft'), frameW: 64, frameH: 60, faceLeft: true, anchorY: 6 },
+      bird: { file: img('bird'), frameW: 64, frameH: 64, faceLeft: true, anchorY: 4 },
+      fish: { file: img('fish'), frameW: 64, frameH: 48 },
     },
     maps: [SEA, {
       id: 'island',
@@ -551,7 +560,10 @@ function build() {
   }
   fs.writeFileSync(path.join(out, 'pack.json'), JSON.stringify(pack, null, 2))
   let bytes = 0
-  for (const f of fs.readdirSync(path.join(out, 'images'))) bytes += fs.statSync(path.join(out, 'images', f)).size
+  for (const f of fs.readdirSync(path.join(out, 'images'), { recursive: true })) {
+    const st = fs.statSync(path.join(out, 'images', f))
+    if (st.isFile()) bytes += st.size
+  }
   console.log(`替代圖測試包：${out}（圖片共 ${(bytes / 1024).toFixed(1)} KB）`)
 }
 

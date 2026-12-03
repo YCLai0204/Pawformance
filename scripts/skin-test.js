@@ -95,7 +95,7 @@ fails('big-json', () => {}, '太大', (dir) => fs.writeFileSync(path.join(dir, '
 // 資料夾裡的捷徑（junction）指到外面：圖片不能透過它讀到造型包外面的檔案
 const outside = path.join(TMP, 'outside')
 fs.mkdirSync(outside, { recursive: true })
-fs.copyFileSync(path.join(sample, 'images', 'icons.png'), path.join(outside, 'icons.png'))
+fs.copyFileSync(path.join(sample, 'images', 'items', 'icons.png'), path.join(outside, 'icons.png'))
 fails('junction', (p) => { p.sheets.icons.file = 'link/icons.png' }, '捷徑', (dir) => fs.symlinkSync(outside, path.join(dir, 'link'), 'junction'))
 // 不認得的動作只是警告，不會擋下來
 const warn = broken('extra-anim', (p) => { p.characters[0].anims.dance = p.characters[0].anims.idle })
@@ -124,7 +124,7 @@ console.log('檢查 OK')
 const userData = path.join(TMP, 'userData')
 const imp = S.importPack(sample, userData)
 assert(imp.ok && imp.id === 'sample' && !imp.replaced)
-assert(fs.existsSync(path.join(userData, 'skins', 'sample', 'images', 'icons.png')))
+assert(fs.existsSync(path.join(userData, 'skins', 'sample', 'images', 'items', 'icons.png')))
 const imp2 = S.importPack(sample, userData)
 assert(imp2.ok && imp2.replaced, '同一個 id 再匯入一次是換掉')
 const badImp = S.importPack(path.join(TMP, 'src', 'escape'), userData)
