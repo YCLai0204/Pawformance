@@ -3943,6 +3943,13 @@ function stepTyping(dt) {
     stopTyping(true)
   }
   typing.k = approach(typing.k, typing.on ? 1 : 0, dt / (typing.on ? 0.35 : 0.25))
+  if (typing.on && typingDef().style === 'front') {
+    const side = typingSide()
+    if (side !== (actor.dir >= 0 ? 1 : -1)) {
+      actor.dir = side
+      crawl.move *= -1 // 沿著環爬的方向也要跟著換，不然下一格又轉回來
+    }
+  }
 
   if (typing.on) {
     typing.nextHit -= dt
@@ -4018,10 +4025,22 @@ function typingFloat() {
   return waterDepth() - (typingDef().style === 'front' ? 6 : 3) * config.scale
 }
 
+/**
+ * 放在面前的鍵盤要放在哪一邊（1 右、-1 左）：照面向的那一邊，但那一邊放不下（會超出這台螢幕）就放另一邊。
+ * 只在拿出鍵盤那一下檢查不夠：打字途中可能轉身、被移到螢幕邊邊，所以每次畫都重新算。
+ */
+function typingSide() {
+  const def = typingDef()
+  const d = actor.dir >= 0 ? 1 : -1
+  const reach = (def.x + def.w / 2) * config.scale
+  const fits = (side) => (side > 0 ? actor.x + reach <= cur.right : actor.x - reach >= cur.left)
+  return fits(d) || !fits(-d) ? d : -d
+}
+
 /** 鍵盤底部中心在哪裡（視窗座標）。 */
 function keyboardOrigin() {
   const def = typingDef()
-  const x = actor.x + (def.style === 'front' ? actor.dir * def.x * config.scale : 0)
+  const x = actor.x + (def.style === 'front' ? typingSide() * def.x * config.scale : 0)
   return { x, y: feetY() - typingFloat() }
 }
 
@@ -4067,7 +4086,7 @@ function drawTypingProp(c) {
   const s = config.scale
   const o = keyboardOpts()
   c.save()
-  c.translate(def.style === 'front' ? actor.dir * def.x * s : 0, -typingFloat())
+  c.translate(def.style === 'front' ? typingSide() * def.x * s : 0, -typingFloat())
   c.scale(s, s)
   KB.draw(c, o)
   KB.drawPoof(c, { w: o.w, t: 1 - typing.poof })

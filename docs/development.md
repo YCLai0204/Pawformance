@@ -114,7 +114,7 @@ docs/              說明文件與 README 用的圖片（不會被打包進 exe�
    - 選用哪一套動作：`crawl` 像螃蟹爬、`fly` 像小鳥飛、`swim` 像綠蠵龜游
    - 爬行類的選項：`climber`（不倒掛、從視窗側邊爬上去）、`food`（偷偷放食物）、`foodReach`（站在食物旁邊吃，食物留在原地）、`run`（負載高時衝刺）、`curl`（被戳到捲成球）
    - 游泳類的選項：`aquatic`（一直待在水裡、不上岸）、`waterDepth`（淺水多深）、`leap`（跳出水面）、`spout`（噴氣孔噴水）
-   - `typing` 決定打字時怎麼拍鍵盤（`hands` 用手拍、`stomp` 站上去踩、`front` 放在面前），沒寫的話站上去踩
+   - `typing` 決定打字時怎麼拍鍵盤（`hands` 用手拍、`stomp` 站上去踩、`front` 放在面前），沒寫的話站上去踩；`front` 的鍵盤放哪一邊由 `typingSide()` 決定，面向的那一邊放不下（會超出螢幕）就放另一邊，打字途中每一格都重新算，吉祥物也跟著轉過去面向鍵盤
    - `sleep` 決定睡姿（`pose` 睡覺的姿勢、`bed` 變出小床），沒寫的話原地閉眼睛睡
 3. 在 `src/main/main.js` 與 `src/renderer/settings.js` 的 `MASCOTS` 各加一筆；settings.js 那筆的 `group` 決定牠的縮圖排在設定視窗角色的哪一排（`sky` 空中、`water` 水裡、`land` 地上）
 
