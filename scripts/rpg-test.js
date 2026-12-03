@@ -455,5 +455,20 @@ try {
 } finally {
   delete D.REGIONS.ghost
 }
+// 認得了但背包、暫存區都滿：放不下的繼續收著，不會超過暫存區的上限
+D.REGIONS.ghost = { id: 'ghost', name: '幽靈地圖', mascots: [] }
+try {
+  const full = JSON.parse(JSON.stringify(ghSave))
+  const filler = (id) => ({ id, kind: 'acc', owner: null, region: 'sky', layer: 0, cycle: 0, power: 1, rarity: 0, name: '填', main: { stat: 'luck', value: 1 }, subs: [], plus: 0 })
+  full.bag = Array.from({ length: D.BAG_SIZE }, (_, i) => filler(2000 + i))
+  full.pending = Array.from({ length: D.PENDING_SIZE - 1 }, (_, i) => filler(3000 + i))
+  const gh3 = new Rpg({ random, now: () => 1 })
+  gh3.load(full)
+  assert.strictEqual(gh3.state.bag.length, D.BAG_SIZE)
+  assert.strictEqual(gh3.state.pending.length, D.PENDING_SIZE, '暫存區放到滿為止')
+  assert.strictEqual(gh3.state.stash.length, 3, '放不下的繼續收著（3 件認得的 + 1 件主人還認不得的 - 放進暫存區的 1 件）')
+} finally {
+  delete D.REGIONS.ghost
+}
 console.log('關掉角色、地圖、認不得的存檔 OK')
 console.log('全部通過')

@@ -169,9 +169,12 @@ class Rpg {
         }
       }
     }
+    // 放不下（背包和暫存區都滿了）的繼續收著，下次讀檔有空位再放回來
     s.stash = s.stash.filter((it) => {
       if (!knownItem(it)) return true
-      ;(s.bag.length < D.BAG_SIZE ? s.bag : s.pending).push(it)
+      if (s.bag.length < D.BAG_SIZE) s.bag.push(it)
+      else if (s.pending.length < D.PENDING_SIZE) s.pending.push(it)
+      else return true
       return false
     })
     s.collection = raw.collection && typeof raw.collection === 'object' ? { ...raw.collection } : {}
