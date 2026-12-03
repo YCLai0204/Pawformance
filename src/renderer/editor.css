@@ -16,7 +16,8 @@ code {
 }
 
 input[type="text"],
-input[type="number"] {
+input[type="number"],
+textarea {
   background: var(--control);
   border: 1.5px solid var(--card-border);
   border-radius: 8px;
@@ -26,6 +27,163 @@ input[type="number"] {
 
 input[type="number"] {
   width: 76px;
+}
+
+textarea {
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  width: 100%;
+}
+
+input[type="color"] {
+  width: 40px;
+  height: 26px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 6px;
+  background: var(--control);
+  padding: 1px;
+}
+
+/* 表單：一隻怪物、頭目、收藏品的小區塊 */
+.ed-sub {
+  border: 1.5px dashed var(--card-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ed-sub h3 {
+  font-size: 13px;
+}
+
+.ed-sub .card {
+  box-shadow: none;
+}
+
+.ed-layer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ed-id {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 動作列表：一列一個動作 */
+.ed-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ed-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 10px;
+}
+
+.ed-slot .ed-item-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ed-slot .ed-item-text small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ed-slot canvas {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--control);
+}
+
+.ed-slot.empty .ed-item-text > span {
+  color: var(--muted);
+}
+
+.ed-slot.bad .ed-item-text small {
+  color: var(--danger);
+}
+
+/* 裝備、飾品：第幾層、名字、圖示排成三欄 */
+.ed-gear {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.ed-icon-btn {
+  width: 42px;
+  height: 42px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--control);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex: none;
+}
+
+.ed-icon-btn:hover {
+  background: var(--control-hover);
+}
+
+.ed-icon-btn canvas {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+
+.ed-icon-btn small {
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.1;
+}
+
+/* 收藏品：稀有度、圖示、欄位 */
+.ed-treasure {
+  display: grid;
+  grid-template-columns: 40px 44px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.ed-treasure-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ed-rarity {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  padding-top: 10px;
+}
+
+/* 地圖清單左邊的小色塊（自己選的顏色） */
+.ed-swatch {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--control);
 }
 
 input.bad {
@@ -193,7 +351,7 @@ input:disabled {
   gap: 4px 10px;
 }
 
-.ed-field > span {
+.ed-field > :first-child {
   font-weight: 600;
 }
 
@@ -201,6 +359,31 @@ input:disabled {
   grid-column: 2;
   color: var(--muted);
   font-size: 12px;
+}
+
+/*
+ * 有說明的欄位：說明放在輸入框的上面（使用者要的，先看到這一欄是做什麼的再填），
+ * 欄位名稱跟輸入框對齊在同一列
+ */
+.ed-field:has(> small) > small {
+  grid-row: 1;
+  margin-bottom: -2px; /* 說明貼近底下的輸入框 */
+}
+
+/* 有說明的欄位跟上一欄多空一點，看得出說明是下面這一欄的 */
+.ed-field:has(> small) {
+  margin-top: 6px;
+}
+
+/* 欄位名稱一定是第一個（輸入框也可能是 span，例如 id 欄位，所以照位置分） */
+.ed-field:has(> small) > :first-child {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.ed-field:has(> small) > :not(:first-child):not(small) {
+  grid-column: 2;
+  grid-row: 2;
 }
 
 .ed-row {

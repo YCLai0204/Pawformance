@@ -14,9 +14,10 @@ contextBridge.exposeInMainWorld('editorAPI', {
   save: (raw) => ipcRenderer.invoke('editor:save', raw),
   setDirty: (v) => ipcRenderer.send('editor:dirty', v),
   image: (file) => ipcRenderer.invoke('editor:image', file),
-  addImage: () => ipcRenderer.invoke('editor:add-image'),
+  addImage: (folder) => ipcRenderer.invoke('editor:add-image', folder),
+  moveImage: (file, folder) => ipcRenderer.invoke('editor:move-image', file, folder),
   pickFrames: () => ipcRenderer.invoke('editor:pick-frames'),
-  writeImage: (name, dataUrl) => ipcRenderer.invoke('editor:write-image', name, dataUrl),
+  writeImage: (name, dataUrl, folder) => ipcRenderer.invoke('editor:write-image', name, dataUrl, folder),
   showFolder: () => ipcRenderer.send('editor:show-folder'),
   setTitleBarTheme: (theme) => ipcRenderer.send('editor:titlebar', theme),
   // 管理：裝好的造型包、原本的地圖和角色

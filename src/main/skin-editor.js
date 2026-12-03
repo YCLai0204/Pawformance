@@ -41,13 +41,22 @@ function safeName(name, fallback = 'image') {
   return /^[a-z0-9]/.test(s) ? s : fallback
 }
 
-/** images 資料夾裡還沒用過的檔名（hero.png、hero-2.png……），回傳相對路徑。 */
-function freeImagePath(dir, base) {
+/**
+ * 圖片的資料夾（docs/skins.md「圖片的資料夾」）：照用途分成 images 底下的四類。
+ * 不認得的類別當成 other。舊的造型包直接放在 images 底下的也讀得到（編輯器顯示成「還沒分類」）。
+ */
+const FOLDERS = ['characters', 'monsters', 'items', 'other']
+const folderOf = (f) => (FOLDERS.includes(f) ? f : 'other')
+
+/** images/類別 資料夾裡還沒用過的檔名（hero.png、hero-2.png……），回傳相對路徑。 */
+function freeImagePath(dir, base, folder) {
+  const sub = `images/${folderOf(folder)}`
+  fs.mkdirSync(path.join(dir, sub), { recursive: true })
   for (let i = 1; i < 1000; i++) {
-    const rel = `images/${base}${i > 1 ? `-${i}` : ''}.png`
+    const rel = `${sub}/${base}${i > 1 ? `-${i}` : ''}.png`
     if (!fs.existsSync(path.join(dir, rel))) return rel
   }
-  return `images/${base}-${Date.now()}.png`
+  return `${sub}/${base}-${Date.now()}.png`
 }
 
 /**
@@ -341,8 +350,8 @@ function createSkinEditor(opts) {
     }
   })
 
-  // 加一張已經切好格子的圖：資料夾外面的複製進 images/
-  ipcMain.handle('editor:add-image', async (e) => {
+  // 加一張已經切好格子的圖：資料夾外面的複製進 images/類別/
+  ipcMain.handle('editor:add-image', async (e, folder) => {
     if (!owns(e) || !dir) return { ok: false }
     const res = await dialog.showOpenDialog(parent(), {
       title: '選一張 sprite sheet（PNG）',
@@ -358,8 +367,7 @@ function createSkinEditor(opts) {
       let file
       if (skins.insideFolder(dir, src)) file = rel(src)
       else {
-        file = freeImagePath(dir, safeName(path.basename(src)))
-        fs.mkdirSync(path.join(dir, 'images'), { recursive: true })
+        file = freeImagePath(dir, safeName(path.basename(src)), folder)
         fs.writeFileSync(path.join(dir, file), buf)
       }
       return { ok: true, file, name: safeName(path.basename(src)), w: c.w, h: c.h, dataUrl: dataUrl(buf) }
@@ -394,19 +402,45 @@ function createSkinEditor(opts) {
     return { ok: true, frames: out, bad, base: safeName(path.basename(files[0]).replace(/[-_ ]*\d+\.png$/i, ''), 'frames') }
   })
 
-  // 存一張畫面那邊做好的圖（拼圖的結果）到 images/
-  ipcMain.handle('editor:write-image', (e, name, url) => {
+  // 存一張畫面那邊做好的圖（拼圖的結果）到 images/類別/
+  ipcMain.handle('editor:write-image', (e, name, url, folder) => {
     if (!owns(e) || !dir || typeof url !== 'string' || !url.startsWith('data:image/png;base64,')) return { ok: false }
     const buf = Buffer.from(url.slice('data:image/png;base64,'.length), 'base64')
     const c = checkPng(buf)
     if (c.error) return { ok: false, error: c.error }
     try {
-      const file = freeImagePath(dir, safeName(name, 'frames'))
-      fs.mkdirSync(path.join(dir, 'images'), { recursive: true })
+      const file = freeImagePath(dir, safeName(name, 'frames'), folder)
       fs.writeFileSync(path.join(dir, file), buf)
       return { ok: true, file, w: c.w, h: c.h }
     } catch (err) {
       return { ok: false, error: `存不了（${err.message}）` }
+    }
+  })
+
+  // 把一張圖移到別的類別資料夾：檔案搬過去，磁碟上的 pack.json 裡用到它的也一起改
+  // （畫面那邊記憶體裡的也會改，所以沒存的修改不會不見，存不存檔圖都找得到）
+  ipcMain.handle('editor:move-image', (e, file, folder) => {
+    if (!owns(e) || !dir || !FOLDERS.includes(folder)) return { ok: false }
+    const abs = insidePng(file)
+    if (!abs) return { ok: false, error: '找不到這張圖' }
+    try {
+      const target = freeImagePath(dir, path.basename(abs, path.extname(abs)), folder)
+      fs.renameSync(abs, path.join(dir, target))
+      try {
+        const raw = readPack(dir)
+        let n = 0
+        for (const sh of Object.values(raw.sheets || {})) {
+          if (sh && typeof sh === 'object' && typeof sh.file === 'string' && path.resolve(dir, sh.file) === abs) {
+            sh.file = target
+            n++
+          }
+        }
+        if (n) writeJson(path.join(dir, 'pack.json'), raw)
+      } catch (_) { /* pack.json 讀不懂的話只搬檔案，畫面那邊存檔時會寫上新的路徑 */ }
+      opts.changed()
+      return { ok: true, file: target }
+    } catch (err) {
+      return { ok: false, error: `搬不了（${err.message}）` }
     }
   })
 

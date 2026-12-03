@@ -96,7 +96,7 @@ src/
     app.js         動作邏輯（爬、飛、游三套）、小動作、彩蛋、數值標籤、滑鼠命中判定
     settings.html  設定視窗（settings.css、settings.js、theme.js）
     adventure.html 冒險視窗（adventure.css 疊在 settings.css 上、adventure.js）
-    editor.html    造型包視窗：管理和編輯器（editor.css 疊在 settings.css 上、editor.js）
+    editor.html    造型包視窗：管理和編輯器（editor.css 疊在 settings.css 上、editor.js；角色、地圖的表單在 editor-forms.js）
     skin-art.js    造型包的 sprite sheet：切格子、播動畫、畫圖示
     rpg-data.js    冒險的遊戲資料：吉祥物成長、三張地圖 15 層的敵人和收藏品（含小知識）、裝備名稱、材料、天賦
     rpg-art.js     冒險的 Q 版圖：敵人、收藏品、裝備、材料

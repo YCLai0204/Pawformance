@@ -22,6 +22,27 @@ const INSET = 0.5        // 切格子時往內縮半格像素，避免混到旁�
 const LOCAL_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/
 const PACK_ID = /^[a-z0-9][a-z0-9-]{0,31}$/
 
+/** 圖片的資料夾（docs/skins.md「圖片的資料夾」）：images 底下照用途分四類。 */
+const FOLDERS = [
+  { id: 'characters', name: '角色' },
+  { id: 'monsters', name: '怪物' },
+  { id: 'items', name: '道具' },
+  { id: 'other', name: '其他' },
+]
+const folderName = (f) => (FOLDERS.find((x) => x.id === f) || { name: '還沒分類' }).name
+
+/** 這張 sheet 的圖放在哪一類資料夾；直接放在 images 底下或別的地方的是 null（還沒分類）。 */
+function sheetFolder(sid) {
+  const sh = pack && pack.sheets[sid]
+  const m = sh && typeof sh.file === 'string' && /^images\/(characters|monsters|items|other)\/[^/]+$/.exec(sh.file)
+  return m ? m[1] : null
+}
+
+/** 這一類資料夾裡的 sheet（照 pack.json 的順序）。 */
+function sheetsIn(folder) {
+  return Object.keys(pack.sheets).filter((sid) => sheetFolder(sid) === folder)
+}
+
 /** 動作的中文名字（docs/skins.md 的表）。 */
 const ACT_NAMES = {
   idle: '站著', walk: '走路', run: '跑', sleep: '睡覺', held: '被抓著', fall: '掉下來', startle: '被戳',
@@ -35,7 +56,7 @@ let packDir = ''
 let lastCheck = null     // 上次儲存（或打開）時的檢查結果
 let dirty = false
 let view = 'installed'
-const EDIT_VIEWS = ['start', 'info', 'sheets', 'anims'] // 編輯器的頁面（上面多一條工具列）
+const EDIT_VIEWS = ['start', 'info', 'chars', 'maps', 'sheets', 'anims'] // 編輯器的頁面（上面多一條工具列）
 let curSheet = null      // 「圖片」選到的 sheet id
 let curSlot = 'scratch'  // 「動畫」選到的動作（animSlots 的 key）
 let curVariant = 0       // 有好幾個版本的動作：正在編第幾個
@@ -43,6 +64,11 @@ let scratch = null       // 試播用的動畫（不會存）
 const images = new Map() // 圖片的相對路徑 → { img, w, h, ready, error }
 let preview = { dir: 1, zoom: 2, playing: true, start: performance.now(), pausedAt: 0 }
 let sheetZoom = 'auto'
+let addFolder = 'characters' // 「圖片」頁加圖、拼圖放到哪一類（從表單過來的話照表單的類別）
+let animReturn = null        // 從地圖、角色的表單跳到「動畫」頁：{ view, label }，上面有按鈕回去
+let curMap = 0               // 「地圖」頁選到第幾張地圖、第幾層（表單在 editor-forms.js）
+let curLayer = 0
+let curChar = 0              // 「角色」頁選到第幾個
 
 // ---------------------------------------------------------------- 小工具
 
@@ -390,7 +416,11 @@ function load(res) {
   curSheet = Object.keys(pack.sheets)[0] || null
   curSlot = 'scratch'
   curVariant = 0
-  // 打開了：左邊換成基本資料、圖片、動畫三頁
+  curMap = 0
+  curLayer = 0
+  curChar = 0
+  animReturn = null
+  // 打開了：左邊換成基本資料、角色、地圖、圖片、動畫
   $('#nav-start').hidden = true
   for (const b of $$('[data-edit]')) b.hidden = false
   setStatus('已打開')
@@ -464,6 +494,8 @@ function renderView() {
   else if (view === 'start') renderStart()
   if (!pack) return
   if (view === 'info') renderInfo()
+  else if (view === 'chars') renderChars()
+  else if (view === 'maps') renderMaps()
   else if (view === 'sheets') renderSheets()
   else if (view === 'anims') renderAnims()
 }
@@ -479,7 +511,7 @@ function renderInfo() {
   const nSheets = Object.keys(pack.sheets).length
   const nMaps = Array.isArray(pack.maps) ? pack.maps.length : 0
   const nChars = Array.isArray(pack.characters) ? pack.characters.length : 0
-  $('#info-counts').textContent = `圖片 ${nSheets} 張、地圖 ${nMaps} 張、角色 ${nChars} 個。地圖、怪物、收藏品、角色的資料在下一步（第 6b 步）才能在這裡編，打開的 pack.json 裡已經有的都會原樣留著。`
+  $('#info-counts').textContent = `圖片 ${nSheets} 張、地圖 ${nMaps} 張、角色 ${nChars} 個。地圖（每層的怪物、頭目、收藏品）在「地圖」頁，角色在「角色」頁，圖在「圖片」頁切格子，動畫在「動畫」頁組。`
   const box = $('#info-check')
   box.textContent = ''
   if (!lastCheck) return
@@ -505,12 +537,21 @@ function renderSheets() {
   const ids = Object.keys(pack.sheets)
   if (curSheet && !pack.sheets[curSheet]) curSheet = ids[0] || null
   if (!ids.length) list.append(el('p', { class: 'ed-empty', text: '還沒有圖片' }))
-  for (const sid of ids) {
-    const info = sheetInfo(sid)
-    const sub = !info ? '格式不對' : info.im && info.im.error ? info.im.error : info.ready ? `${info.w}×${info.h}，${info.count} 格` : '載入中…'
-    list.append(el('button', { type: 'button', class: sid === curSheet ? 'on' : '', onclick: () => { curSheet = sid; renderSheets() } },
-      info && info.ready ? thumb(info, 0, 36) : el('canvas', { width: 36, height: 36 }),
-      el('span', { class: 'ed-item-text' }, el('span', { text: sid }), el('small', { text: sub }))))
+  const sel = $('#sheet-folder')
+  sel.textContent = ''
+  for (const f of FOLDERS) sel.append(el('option', { value: f.id, text: f.name, selected: f.id === addFolder }))
+  // 照資料夾分組：角色、怪物、道具、其他，最後是還沒分類的
+  for (const f of FOLDERS.map((x) => x.id).concat([null])) {
+    const group = ids.filter((sid) => sheetFolder(sid) === f)
+    if (!group.length) continue
+    list.append(el('div', { class: 'ed-group', text: `${folderName(f)}${f ? `（images/${f}）` : ''}` }))
+    for (const sid of group) {
+      const info = sheetInfo(sid)
+      const sub = !info ? '格式不對' : info.im && info.im.error ? info.im.error : info.ready ? `${info.w}×${info.h}，${info.count} 格` : '載入中'
+      list.append(el('button', { type: 'button', class: sid === curSheet ? 'on' : '', onclick: () => { curSheet = sid; renderSheets() } },
+        info && info.ready ? thumb(info, 0, 36) : el('canvas', { width: 36, height: 36 }),
+        el('span', { class: 'ed-item-text' }, el('span', { text: sid }), el('small', { text: sub }))))
+    }
   }
   renderSheetDetail()
 }
@@ -544,7 +585,9 @@ function renderSheetDetail() {
   })
   card.append(el('h2', { text: '這張圖' }),
     el('div', { class: 'ed-row' }, el('label', { class: 'ed-inline' }, 'id', idIn), idErr),
-    el('p', { class: 'ed-note', text: `檔案：${sh.file || '（沒有）'}${info && info.ready ? `，${info.w}×${info.h} px` : ''}` }))
+    el('p', { class: 'ed-note', text: `檔案：${sh.file || '（沒有）'}${info && info.ready ? `，${info.w}×${info.h} px` : ''}` }),
+    el('div', { class: 'ed-row' }, el('label', { class: 'ed-inline' }, '放在', folderSelect(sid)),
+      el('span', { class: 'ed-note', text: '換一類的話圖片檔案會搬到那個資料夾（images/角色 characters、怪物 monsters、道具 items、其他 other）' })))
   if (!info || !info.ready) {
     card.append(el('p', { class: 'ed-error', text: (info && info.im && info.im.error) || '圖片載入中…' }))
     return
@@ -603,6 +646,43 @@ function renderSheetDetail() {
   })
 }
 
+/** 這張圖放在哪一類：換了就把檔案搬過去（主程序也改磁碟上的 pack.json，不會有找不到圖的時候）。 */
+function folderSelect(sid) {
+  const cur = sheetFolder(sid)
+  const sel = el('select', {},
+    cur ? null : el('option', { value: '', text: '還沒分類', selected: true }),
+    FOLDERS.map((f) => el('option', { value: f.id, text: f.name, selected: f.id === cur })))
+  sel.addEventListener('change', async () => {
+    const old = pack.sheets[sid].file
+    const res = await api.moveImage(old, sel.value)
+    if (!res || !res.ok) {
+      showError(res || { error: '搬不了' })
+      renderSheets()
+      return
+    }
+    // 同一個檔案可能好幾張 sheet 在用（例如同一張圖切成不同大小的格子）
+    for (const sh of Object.values(pack.sheets)) if (sh && sh.file === old) sh.file = res.file
+    if (images.has(old)) {
+      images.set(res.file, images.get(old))
+      images.delete(old)
+    }
+    addFolder = sel.value
+    setStatus(`搬到 ${res.file}`)
+    renderSheets()
+  })
+  return sel
+}
+
+/** 選圖片的下拉選單內容：照資料夾分組（optgroup）。 */
+function sheetOptions(selected) {
+  const out = []
+  for (const f of FOLDERS.map((x) => x.id).concat([null])) {
+    const ids = Object.keys(pack.sheets).filter((sid) => sheetFolder(sid) === f)
+    if (ids.length) out.push(el('optgroup', { label: folderName(f) }, ids.map((id) => el('option', { value: id, text: id, selected: id === selected }))))
+  }
+  return out
+}
+
 /** sheet 改名字：pack.sheets 照原本的順序換掉 key，用到它的動畫、圖示一起改。 */
 function renameSheet(from, to) {
   const next = {}
@@ -611,23 +691,41 @@ function renameSheet(from, to) {
   sheetRefs(from, (o) => { o.sheet = to })
 }
 
-$('#sheet-add').addEventListener('click', async () => {
-  const res = await api.addImage()
-  if (!res || !res.ok) return showError(res)
+/** 加一張已經切好格子的圖到 folder 這一類，回傳新的 sheet id（取消、失敗是 null）。 */
+async function addSheetImage(folder) {
+  const res = await api.addImage(folder)
+  if (!res || !res.ok) {
+    showError(res)
+    return null
+  }
   const id = uniqueSheetId(res.name)
   pack.sheets[id] = { file: res.file, frameW: res.w, frameH: res.h }
   image(res.file, res)
   curSheet = id
   markDirty()
-  setStatus(`加了「${id}」，記得設定每格多大`)
-  renderSheets()
+  setStatus(`加了「${id}」（${res.file}），記得到「圖片」設定每格多大`)
+  return id
+}
+
+$('#sheet-folder').addEventListener('change', (e) => { addFolder = e.target.value })
+$('#sheet-add').addEventListener('click', async () => {
+  if (await addSheetImage(addFolder)) renderSheets()
 })
 
 // ---- 拼多張圖
 
 let stitchFrames = [] // [{ name, img, w, h }]
 
-$('#sheet-stitch').addEventListener('click', async () => {
+let stitchFolder = 'characters'
+let stitchDone = null // 拼好之後要做的事（表單用：拼好直接當成某個動作的動畫）
+
+$('#sheet-stitch').addEventListener('click', () => startStitch(addFolder))
+
+/** 拼多張圖到 folder 這一類；done(sheet id, 格數) 是拼好之後要做的事，沒給的話照對話框的勾選去試播。 */
+async function startStitch(folder, done) {
+  stitchFolder = folder
+  stitchDone = done || null
+  $('#stitch-anim').closest('label').hidden = !!done
   const res = await api.pickFrames()
   if (!res || !res.ok) return showError(res)
   if (!res.frames.length) {
@@ -647,7 +745,7 @@ $('#sheet-stitch').addEventListener('click', async () => {
   $('#stitch-error').textContent = res.bad.length ? `這幾張不能用，略過：\n${res.bad.join('\n')}` : ''
   drawStitch()
   $('#dlg-stitch').showModal()
-})
+}
 
 /** 照目前的設定排好；回傳 { cellW, cellH, w, h }，太大的話回傳 error。 */
 function stitchLayout() {
@@ -695,7 +793,7 @@ $('#stitch-ok').addEventListener('click', async () => {
   // 預覽的 canvas 只畫拼好的圖，格線另外畫在編輯畫面上，所以直接存它
   const url = $('#stitch-canvas').toDataURL('image/png')
   const name = safeId($('#stitch-name').value, 'frames')
-  const res = await api.writeImage(name, url)
+  const res = await api.writeImage(name, url, stitchFolder)
   if (!res || !res.ok) {
     $('#stitch-error').textContent = (res && res.error) || '存不了'
     return
@@ -708,7 +806,8 @@ $('#stitch-ok').addEventListener('click', async () => {
   markDirty()
   $('#dlg-stitch').close()
   setStatus(`拼好了「${id}」（${res.file}）`)
-  if ($('#stitch-anim').checked) {
+  if (stitchDone) stitchDone(id, Math.min(L.n, MAX_FRAMES))
+  else if ($('#stitch-anim').checked) {
     scratch = { sheet: id, from: 0, count: Math.min(L.n, MAX_FRAMES), fps: 8 }
     curSlot = 'scratch'
     showView('anims')
@@ -736,7 +835,7 @@ function renderAnims() {
       info && info.ready && m.frames.length ? thumb(info, m.frames[0], 36) : el('canvas', { width: 36, height: 36 }),
       el('span', { class: 'ed-item-text' }, el('span', { text: s.label }), el('small', { text: v ? `${m.frames.length} 格${n > 1 ? `，${n} 個版本` : ''}` : '還沒有' }))))
   }
-  if (slots.length === 1) list.append(el('p', { class: 'hint', text: '角色、怪物的動作在下一步（第 6b 步）可以新增；現在可以先用試播組動畫看看，打開現有造型包的話也可以改裡面的動畫。' }))
+  if (slots.length === 1) list.append(el('p', { class: 'hint', text: '角色、怪物的動作在「角色」「地圖」頁按「加上」新增；現在可以先用試播組動畫看看。' }))
   renderAnimDetail()
 }
 
@@ -745,6 +844,10 @@ function renderAnimDetail() {
   box.textContent = ''
   const slot = animSlots().find((s) => s.key === curSlot)
   if (!slot) return
+  if (animReturn && slot.key !== 'scratch') {
+    const back = animReturn
+    box.append(el('div', { class: 'ed-row' }, el('button', { type: 'button', class: 'btn small', text: `回到${back.label}`, onclick: () => { animReturn = null; showView(back.view) } })))
+  }
   const sheetIds = Object.keys(pack.sheets)
   if (!sheetIds.length) {
     box.append(el('p', { class: 'ed-empty', text: '先到「圖片」加一張圖，才能組動畫' }))
@@ -790,7 +893,7 @@ function renderAnimDetail() {
 
   // 圖片、時間
   const sheetSel = el('select', { onchange: (e) => { m.sheet = e.target.value; m.frames = []; m.delays = m.delays ? [] : null; commit() } },
-    sheetIds.map((id) => el('option', { value: id, text: id, selected: id === m.sheet })))
+    sheetOptions(m.sheet))
   const fpsIn = el('input', { type: 'number', value: m.fps, min: 1, max: 30, disabled: !!m.delays })
   fpsIn.addEventListener('change', () => {
     m.fps = Math.max(1, Math.min(30, Math.round(Number(fpsIn.value)) || 8))
@@ -1162,8 +1265,11 @@ function sendTheme() {
 systemDark.addEventListener('change', sendTheme)
 sendTheme()
 
-// 開發時用 --dev-editor-open 打開的、或視窗重新整理：主程序記得正在編哪一個
-api.onOpened(load)
-api.onClosed(unload)
-api.current().then((res) => { if (res && res.ok) load(res) })
-showView('installed')
+// 開發時用 --dev-editor-open 打開的、或視窗重新整理：主程序記得正在編哪一個。
+// 等頁面上的 script 都載入（editor-forms.js 在後面）才開始，不然主程序回得太快時表單的東西還不存在
+document.addEventListener('DOMContentLoaded', () => {
+  api.onOpened(load)
+  api.onClosed(unload)
+  api.current().then((res) => { if (res && res.ok) load(res) })
+  showView('installed')
+})

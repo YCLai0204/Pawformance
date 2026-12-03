@@ -30,6 +30,8 @@
       <div class="ed-nav-group">編輯造型包</div>
       <button type="button" data-view="start" id="nav-start">✏️ 開始編輯</button>
       <button type="button" data-view="info" data-edit hidden>📋 基本資料</button>
+      <button type="button" data-view="chars" data-edit hidden>🧑 角色</button>
+      <button type="button" data-view="maps" data-edit hidden>🗺️ 地圖</button>
       <button type="button" data-view="sheets" data-edit hidden>🖼️ 圖片</button>
       <button type="button" data-view="anims" data-edit hidden>🎞️ 動畫</button>
     </nav>
@@ -100,14 +102,33 @@
       </div>
     </section>
 
+    <!-- 角色：名字、地圖、大小、能力比重、移動方式、動作、專屬裝備 -->
+    <section class="ed-view ed-split" id="view-chars" hidden>
+      <aside class="ed-side">
+        <div class="buttons"><button type="button" class="btn small primary" id="char-add">新增角色</button></div>
+        <div class="ed-list" id="char-list"></div>
+      </aside>
+      <div class="ed-main" id="char-detail"></div>
+    </section>
+
+    <!-- 地圖：5 層，每層的怪物、頭目、收藏品；材料、飾品 -->
+    <section class="ed-view ed-split" id="view-maps" hidden>
+      <aside class="ed-side">
+        <div class="buttons"><button type="button" class="btn small primary" id="map-add">新增地圖</button></div>
+        <div class="ed-list" id="map-list"></div>
+      </aside>
+      <div class="ed-main" id="map-detail"></div>
+    </section>
+
     <!-- 圖片：sprite sheet 切格子 -->
     <section class="ed-view ed-split" id="view-sheets" hidden>
       <aside class="ed-side">
+        <label class="ed-inline">放到 <select id="sheet-folder"></select></label>
         <div class="buttons">
           <button type="button" class="btn small primary" id="sheet-add">加一張圖</button>
           <button type="button" class="btn small" id="sheet-stitch">拼多張圖</button>
         </div>
-        <p class="hint">「加一張圖」是已經切成一樣大格子的 sprite sheet；一格一張的很多小圖用「拼多張圖」。</p>
+        <p class="hint">「加一張圖」是已經切成一樣大格子的 sprite sheet；一格一張的很多小圖用「拼多張圖」。圖會照「放到」的類別存進 images 底下的資料夾。</p>
         <div class="ed-list" id="sheet-list"></div>
       </aside>
       <div class="ed-main" id="sheet-detail"></div>
@@ -135,6 +156,24 @@
       <div class="buttons ed-dialog-buttons">
         <button type="button" class="btn" value="cancel" id="new-cancel">取消</button>
         <button type="button" class="btn primary" id="new-ok">建立</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 選圖示：點一格 -->
+  <dialog id="dlg-icon" class="ed-dialog wide">
+    <form method="dialog">
+      <h2>選圖示</h2>
+      <div class="ed-row">
+        <label class="ed-inline">圖片 <select id="icon-sheet"></select></label>
+        <span class="ed-note">點一格就選好了</span>
+      </div>
+      <div class="ed-canvas-box pick" id="icon-grid"></div>
+      <p class="ed-error" id="icon-error"></p>
+      <div class="buttons ed-dialog-buttons">
+        <button type="button" class="btn" id="icon-add">加一張道具的圖</button>
+        <button type="button" class="btn" id="icon-clear">用程式畫的</button>
+        <button type="button" class="btn" id="icon-cancel">取消</button>
       </div>
     </form>
   </dialog>
@@ -175,5 +214,6 @@
   <script src="salmon.js"></script>
   <script src="dolphin.js"></script>
   <script src="editor.js"></script>
+  <script src="editor-forms.js"></script>
 </body>
 </html>
