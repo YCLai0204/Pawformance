@@ -11,6 +11,8 @@ const { WindowWatcher } = require('./window-watcher')
 const { KeyWatcher } = require('./key-watcher')
 const { createCrabIcon } = require('./tray-icon')
 const { createAdventure } = require('./adventure')
+const skins = require('./skins')
+const { createSkinEditor } = require('./skin-editor')
 
 const APP_NAME = 'Pawformance'       // 設定資料夾、開機啟動的登錄檔項目、單一執行個體鎖都用這個
 const APP_LABEL = '爪印 Pawformance' // 畫面上看到的名字：視窗標題、小圖示的提示、選單
@@ -73,6 +75,9 @@ const DEFAULTS = {
   promotedTrayPaths: [],  // 已經自動設成「直接顯示在右下角」過的 exe 路徑
   salmonEgg: null,        // 彩蛋：黑熊吃掉鮭魚後留下的魚卵 { hatchAt: 孵化時間(ms), x: 螢幕座標 | null }，孵化前不能選鮭魚
   rpgEnabled: true,       // 冒險模式：桌面上那隻在背景升級、打怪，閒著的去探險挖寶（見 adventure.js）；關掉就完全不跑
+  hiddenMascots: [],      // 關掉不顯示的角色（設定視窗的「造型包」分頁）：不出現在桌面、角色列表、探險；進度留著
+  hiddenRegions: [],      // 關掉不顯示的地圖：那張地圖的角色也一起藏起來
+  disabledPacks: [],      // 停用的造型包 id（裝好的造型包預設都啟用；改了要重新啟動才生效）
 }
 
 // 有哪些吉祥物。新增動物時加在這裡，畫法與動作寫在 renderer，設定視窗的說明寫在 settings.js 的 MASCOTS
@@ -82,11 +87,89 @@ const NO_WINDOW_MASCOTS = ['turtle', 'salmon', 'dolphin']
 // 系統匣圖示：螃蟹跟著負載變色、小鳥搖頭動畫，其他動物用 window.MascotArt[id].renderIcon 畫一張固定的
 const STATIC_TRAY_MASCOTS = MASCOTS.filter((id) => id !== 'crab' && id !== 'bird')
 
+// 冒險模式的資料（地圖、每隻屬於哪張地圖），關掉角色、地圖的時候要用
+const D = require('../renderer/rpg-data')
+
+/** 造型包的角色（id 是「造型包 id:角色 id」）。 */
+const isPackMascot = (id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}:[a-z0-9][a-z0-9_-]{0,39}$/.test(id)
+
+/** 這次啟動載入的造型包角色。 */
+function packMascots() {
+  return skinState.packs.flatMap((p) => p.characters.map((c) => c.id))
+}
+
+/** 造型包的角色（這次有載入的）。 */
+function packChar(id) {
+  for (const p of skinState.packs) for (const c of p.characters) if (c.id === id) return c
+  return null
+}
+
+/** 造型包的角色能不能在整個畫面活動：走路型要有 climb 的圖，飛行型、游泳型都可以（docs/skins.md「解鎖的動作」）。 */
+function packCanRoam(id) {
+  const c = packChar(id)
+  return !!c && (c.move === 'fly' || c.move === 'swim' || (c.move === 'walk' && !!c.anims.climb))
+}
+
+/** 會不會到其他視窗上：水生動物（原本的和造型包游泳型的）不會。 */
+function goesOnWindows(id) {
+  if (NO_WINDOW_MASCOTS.includes(id)) return false
+  if (!isPackMascot(id)) return true
+  const c = packChar(id)
+  return packCanRoam(id) && c.move !== 'swim'
+}
+
+/** 可以選的吉祥物：原本的加上造型包的。 */
+function allMascots() {
+  return MASCOTS.concat(packMascots())
+}
+
+/** 不重複、都認得的 id 清單。 */
+const idList = (known) => (v) => Array.isArray(v) && v.every((x) => known.includes(x)) && new Set(v).size === v.length
+
+/** 實際藏起來的角色和地圖：關掉的角色，加上關掉的地圖的角色。c 沒給就是現在的設定。 */
+function hiddenSets(c = config) {
+  const regions = (c.hiddenRegions || []).filter((r) => D.REGIONS[r])
+  const mascots = new Set((c.hiddenMascots || []).filter((id) => MASCOTS.includes(id)))
+  for (const id of MASCOTS) if (D.MASCOTS[id] && regions.includes(D.MASCOTS[id].region)) mascots.add(id)
+  return { mascots: [...mascots], regions }
+}
+
+/** 看得到的角色：原本的（照 MASCOTS 的順序）加上這次載入的造型包角色。有造型包的角色的話，原本的可以全部關掉。 */
+function visibleMascots(c = config) {
+  const hidden = hiddenSets(c).mascots
+  return MASCOTS.filter((id) => !hidden.includes(id)).concat(packMascots())
+}
+
+/**
+ * 一隻看得到的都沒有（原本的全關了、造型包又都拿掉或停用）：螃蟹回來（只有螃蟹，其他關掉的照舊）。
+ * 桌面上這隻看不到的話換成看得到的第一隻。啟動時讀完造型包才知道，所以在 loadSkins 最後做。
+ */
+function ensureVisibleMascot() {
+  if (!visibleMascots().length) {
+    const region = D.MASCOTS.crab.region
+    if (config.hiddenRegions.includes(region)) {
+      // 整張地圖關掉的：打開地圖，同一張地圖的其他角色改成一隻一隻關，才會只有螃蟹回來
+      config.hiddenRegions = config.hiddenRegions.filter((r) => r !== region)
+      const others = MASCOTS.filter((id) => id !== 'crab' && D.MASCOTS[id] && D.MASCOTS[id].region === region)
+      config.hiddenMascots = [...new Set(config.hiddenMascots.concat(others))]
+    }
+    config.hiddenMascots = config.hiddenMascots.filter((id) => id !== 'crab')
+    saveConfig()
+  }
+  if (!visibleMascots().includes(config.mascot)) config.mascot = firstVisibleMascot()
+}
+
+/** 換成看得到的第一隻（現在這隻被藏起來的時候）；魚卵還沒孵化的鮭魚跳過。 */
+function firstVisibleMascot(c = config) {
+  const list = visibleMascots(c)
+  return list.find((id) => !(id === 'salmon' && c.salmonEgg)) || list[0] || DEFAULTS.mascot
+}
+
 // 設定視窗送來的值要先檢查，壞掉的值不能寫進設定檔
 const isBool = (v) => typeof v === 'boolean'
 const SETTING_RULES = {
   source: (v) => ['cpu', 'gpu', 'max'].includes(v),
-  mascot: (v) => MASCOTS.includes(v) && !(v === 'salmon' && config.salmonEgg), // 魚卵還沒孵化不能選鮭魚
+  mascot: (v) => allMascots().includes(v) && !(v === 'salmon' && config.salmonEgg) && !hiddenSets().mascots.includes(v), // 魚卵還沒孵化不能選鮭魚；藏起來的不能選
   roamScreen: isBool,
   renderMode: (v) => ['auto', 'cpu', 'gpu'].includes(v),
   scale: (v) => typeof v === 'number' && v >= 0.5 && v <= 2,
@@ -100,6 +183,9 @@ const SETTING_RULES = {
   showTray: isBool,
   startOnLogin: isBool,
   rpgEnabled: isBool,
+  hiddenMascots: idList(MASCOTS),
+  hiddenRegions: idList(D.BUILTIN_REGIONS),
+  disabledPacks: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(x)) && new Set(v).size === v.length,
 }
 
 // 系統匣圖示每 5% 一種顏色；Windows 在 100% / 150% / 200% 縮放下分別要 16 / 24 / 32px
@@ -155,6 +241,7 @@ const windowWatcher = new WindowWatcher()
 const keyWatcher = new KeyWatcher()
 let lastPerchesJson = ''
 let adventure = null // 冒險模式（adventure.js），設定讀進來之後才建立
+let skinEditor = null // 造型包編輯器（skin-editor.js），第一次打開才開視窗
 
 const configPath = () => path.join(app.getPath('userData'), 'settings.json')
 
@@ -193,7 +280,12 @@ function loadConfig() {
   } catch (_) {
     config = { ...DEFAULTS }
   }
-  if (!MASCOTS.includes(config.mascot)) config.mascot = DEFAULTS.mascot
+  // 造型包的角色要等造型包讀進來才知道有沒有（見 loadSkins）
+  if (!MASCOTS.includes(config.mascot) && !isPackMascot(config.mascot)) config.mascot = DEFAULTS.mascot
+  config.hiddenMascots = Array.isArray(config.hiddenMascots) ? [...new Set(config.hiddenMascots.filter((id) => MASCOTS.includes(id)))] : []
+  config.hiddenRegions = Array.isArray(config.hiddenRegions) ? [...new Set(config.hiddenRegions.filter((r) => D.BUILTIN_REGIONS.includes(r)))] : []
+  if (!SETTING_RULES.disabledPacks(config.disabledPacks)) config.disabledPacks = []
+  // 一隻都看不到、桌面上這隻被藏起來：等讀完造型包再處理（ensureVisibleMascot）
   const egg = config.salmonEgg
   if (!egg || typeof egg.hatchAt !== 'number' || egg.hatchAt <= Date.now()) config.salmonEgg = null // 關著的時候孵化了
 }
@@ -214,7 +306,7 @@ function probeScriptPath() {
 
 /** 可以在整個畫面活動：視窗蓋滿整台螢幕，而不是只有底部一條。每種吉祥物都適用。 */
 function freeRoam() {
-  return !!config.roamScreen
+  return !!config.roamScreen && (!isPackMascot(config.mascot) || packCanRoam(config.mascot)) // 造型包的角色要有爬牆的圖
 }
 
 function targetDisplay() {
@@ -294,7 +386,7 @@ function toggleGuests() {
     closeGuests()
     return
   }
-  const others = MASCOTS.filter((id) => id !== config.mascot && !(id === 'salmon' && config.salmonEgg))
+  const others = visibleMascots().filter((id) => id !== config.mascot && !(id === 'salmon' && config.salmonEgg) && !isPackMascot(id))
   others.forEach((id, i) => {
     const g = new BrowserWindow({
       width: 800,
@@ -413,7 +505,7 @@ function createWindow() {
 
 /** 只有在整個螢幕模式、而且開了「到其他視窗上」時才需要盯著其他視窗（水生動物不會到其他視窗上）。 */
 function applyWindowWatcher() {
-  const want = freeRoam() && config.perchWindows && config.showCrab && !NO_WINDOW_MASCOTS.includes(config.mascot)
+  const want = freeRoam() && config.perchWindows && config.showCrab && goesOnWindows(config.mascot)
   if (want && win && !win.isDestroyed()) {
     // 告訴偵測程序吉祥物視窗是哪一個，只排除它（設定視窗要照實際的前後順序算進去）
     const h = win.getNativeWindowHandle()
@@ -522,6 +614,135 @@ function sendRpgFx(fx) {
   win.webContents.send('rpg-fx', fx)
 }
 
+// ---------------------------------------------------------------- 造型包
+
+// 這次啟動載入的造型包（啟用、檢查通過的）；裝新的、刪掉、啟用停用都要重新啟動才生效
+let skinState = { list: [], packs: [] }
+let skinsChanged = false
+
+/** 啟動時讀造型包，把內容加進冒險模式的清單（要在冒險模式讀存檔之前）。 */
+function loadSkins() {
+  try {
+    skinState = skins.loadPacks(app.getPath('userData'), config.disabledPacks)
+    for (const p of skinState.packs) D.addPack(p)
+  } catch (err) {
+    console.error('[skins] 讀造型包失敗：', err)
+    skinState = { list: [], packs: [] }
+  }
+  // 桌面上是造型包的角色、但這次沒載入（停用、刪掉、壞掉）或被藏起來：換成看得到的第一隻；一隻都沒有就讓螃蟹回來
+  ensureVisibleMascot()
+}
+
+/** 設定視窗列表用：重新看一次資料夾（剛匯入、刪掉的也看得到），但不會改這次已經載入的內容。 */
+function skinList() {
+  try {
+    return skins.loadPacks(app.getPath('userData'), config.disabledPacks).list.map((x) => ({
+      ...x,
+      loaded: skinState.packs.some((p) => p.id === x.id),
+    }))
+  } catch (_) {
+    return []
+  }
+}
+
+/** 匯入造型包：選資料夾 → 檢查 → 複製進來。dir 沒給就跳出選資料夾的視窗。 */
+async function importSkin(dir, parent) {
+  if (!dir) {
+    const res = await dialog.showOpenDialog(parent, {
+      title: '選造型包的資料夾（裡面要有 pack.json）',
+      properties: ['openDirectory'],
+    })
+    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true }
+    dir = res.filePaths[0]
+  }
+  const r = skins.importPack(dir, app.getPath('userData'))
+  if (r.ok) {
+    skinsChanged = true
+    // 之前停用過同一個 id 的話，重新匯入就當作要用
+    if (config.disabledPacks.includes(r.id)) update({ disabledPacks: config.disabledPacks.filter((x) => x !== r.id) })
+  }
+  return r
+}
+
+/**
+ * 重新啟動（換了繪圖方式、造型包改過才會生效）。
+ * portable exe 要重開使用者點的那個 exe，不能重開暫存資料夾裡那份（結束時會被清掉）。
+ */
+function relaunch() {
+  const portable = process.env.PORTABLE_EXECUTABLE_FILE
+  app.relaunch(portable ? { execPath: portable, args: [] } : undefined)
+  app.quit()
+}
+
+/**
+ * 範例造型包（examples/skins/example，npm run example-pack 產生）：打包後在 resources\example-skin
+ * （extraResources，在 asar 外面，跟 probe.ps1 一樣），開發時直接用專案裡的。
+ */
+function exampleSkinDir() {
+  const packed = path.join(process.resourcesPath || '', 'example-skin')
+  if (process.resourcesPath && fs.existsSync(path.join(packed, 'pack.json'))) return packed
+  return path.join(app.getAppPath(), 'examples', 'skins', 'example')
+}
+
+/** 把範例造型包裝進來；已經裝了的話先問（重新裝會換回原本的樣子，改過的會不見）。 */
+async function installExampleSkin(parent) {
+  const dir = exampleSkinDir()
+  if (!fs.existsSync(path.join(dir, 'pack.json'))) return { ok: false, errors: ['找不到範例造型包'] }
+  if (skinList().some((x) => x.id === 'example')) {
+    const res = await dialog.showMessageBox(parent, {
+      type: 'question',
+      title: '範例造型包',
+      message: '已經裝了範例造型包',
+      detail: '重新裝會換回原本的樣子，在編輯器裡改過的地方會不見。要重新裝嗎？',
+      buttons: ['重新裝', '取消'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    })
+    if (res.response !== 0) return { ok: false, canceled: true }
+  }
+  return importSkin(dir, parent)
+}
+
+/** 把範例造型包複製到選的地方，打開來看 pack.json 和圖怎麼寫。 */
+async function exportExampleSkin(parent) {
+  const src = exampleSkinDir()
+  if (!fs.existsSync(path.join(src, 'pack.json'))) return { ok: false, error: '找不到範例造型包' }
+  const res = await dialog.showOpenDialog(parent, { title: '選要把範例造型包放在哪裡（會在裡面建一個「範例造型包」資料夾）', properties: ['openDirectory', 'createDirectory'] })
+  if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true }
+  const target = path.join(res.filePaths[0], '範例造型包')
+  if (fs.existsSync(target)) return { ok: false, error: '那裡已經有「範例造型包」資料夾了，換個地方' }
+  try {
+    fs.cpSync(src, target, { recursive: true })
+  } catch (err) {
+    return { ok: false, error: `複製失敗（${err.message}）` }
+  }
+  shell.showItemInFolder(path.join(target, 'pack.json'))
+  return { ok: true, dir: target }
+}
+
+/** 刪掉造型包（先問一次）。 */
+async function removeSkin(id, parent) {
+  const item = skinList().find((x) => x.id === id)
+  if (!item) return { ok: false }
+  const res = await dialog.showMessageBox(parent, {
+    type: 'warning',
+    title: '刪掉造型包',
+    message: `要刪掉「${item.name}」嗎？`,
+    detail: '造型包的檔案會刪掉。冒險的進度會留在存檔裡，之後再匯入同一個造型包就會回來。重新啟動後生效。',
+    buttons: ['刪掉', '取消'],
+    defaultId: 1,
+    cancelId: 1,
+  })
+  if (res.response !== 0) return { ok: false, canceled: true }
+  const ok = skins.removePack(id, app.getPath('userData'))
+  if (ok) {
+    skinsChanged = true
+    if (config.disabledPacks.includes(id)) update({ disabledPacks: config.disabledPacks.filter((x) => x !== id) })
+  }
+  return { ok }
+}
+
 function initAdventure() {
   adventure = createAdventure({
     userData: () => app.getPath('userData'),
@@ -535,8 +756,17 @@ function initAdventure() {
     titlebarHeight: TITLEBAR_HEIGHT,
     initialTheme: () => settingsTheme,
     openSettings,
+    packs: () => skinState.packs,
+    sheet: (packId, sheetId) => skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId),
+    // 冒險視窗的夥伴列表點一下：換桌面上的吉祥物（跟設定視窗選角色一樣，彩蛋、藏起來的規則都照舊）
+    setMascot: (id) => {
+      if (id === config.mascot) return { ok: true }
+      if (id === 'salmon' && config.salmonEgg) return { ok: false, reason: '櫻花鉤吻鮭的魚卵還在孵化，等一下才能換' }
+      return applySettings({ mascot: id }) ? { ok: true } : { ok: false, reason: '這隻現在不能換上桌面' }
+    },
   })
   adventure.load()
+  adventure.setHidden(hiddenSets())
   adventure.setMascot(config.mascot)
   if (config.rpgEnabled) adventure.start()
 }
@@ -928,15 +1158,18 @@ function scheduleSalmonHatch() {
  * 系統匣圖示一直都在（「在右下角顯示小圖示」關掉只是收進 ^ 裡），所以吉祥物和小圖示可以都關掉；
  * 不合法的變更回傳 false，設定視窗會把畫面還原。
  */
-function applySettings(patch) {
+function applySettings(patch, { auto = false } = {}) {
   const clean = {}
   for (const [key, value] of Object.entries(patch || {})) {
     if (SETTING_RULES[key] && SETTING_RULES[key](value)) clean[key] = value
   }
   if (!Object.keys(clean).length) return false
+  // 關掉角色、地圖：至少要留一隻看得到的
+  if (('hiddenMascots' in clean || 'hiddenRegions' in clean) && !visibleMascots({ ...config, ...clean }).length) return false
 
   // 彩蛋：正在用鮭魚的時候換成黑熊 → 黑熊把鮭魚吃掉，鮭魚留下一顆魚卵，孵化前不能再選鮭魚
-  if (clean.mascot === 'bear' && config.mascot === 'salmon') {
+  // （因為藏起來而自動換角色的時候不算）
+  if (!auto && clean.mascot === 'bear' && config.mascot === 'salmon') {
     clean.salmonEgg = { hatchAt: Date.now() + SALMON_HATCH_MS, x: null }
   }
   update(clean)
@@ -965,6 +1198,16 @@ function applySettings(patch) {
     }
     if (tray) tray.setContextMenu(buildMenu()) // 選單裡的「冒險…」跟著出現、消失
   }
+  if ('disabledPacks' in clean) skinsChanged = true
+  if ('hiddenMascots' in clean || 'hiddenRegions' in clean) {
+    if (adventure) adventure.setHidden(hiddenSets())
+    // 桌面上這隻被藏起來：換成看得到的第一隻
+    if (hiddenSets().mascots.includes(config.mascot)) applySettings({ mascot: firstVisibleMascot() }, { auto: true })
+    if (guests.length) {
+      closeGuests()
+      toggleGuests()
+    }
+  }
   return true
 }
 
@@ -975,8 +1218,9 @@ function buildMenu() {
   return Menu.buildFromTemplate([
     { label: APP_LABEL, enabled: false },
     { type: 'separator' },
-    ...(config.rpgEnabled ? [{ label: '冒險…', click: openAdventure }] : []),
-    { label: '設定…', click: openSettings },
+    ...(config.rpgEnabled ? [{ label: '冒險', click: openAdventure }] : []),
+    { label: '造型包', click: () => skinEditor && skinEditor.open() },
+    { label: '設定', click: () => openSettings() },
     { type: 'separator' },
     { label: '離開', click: () => { app.quit() } },
   ])
@@ -1005,11 +1249,15 @@ function applySettingsTitleBar() {
   } catch (_) { /* 舊版 Windows 不支援就維持原樣 */ }
 }
 
-function openSettings() {
+/** inactive：打開但不搶焦點（開發時截圖用，見 devCommand）。 */
+function openSettings({ inactive = false } = {}) {
   if (settingsWin && !settingsWin.isDestroyed()) {
     if (settingsWin.isMinimized()) settingsWin.restore()
-    settingsWin.show()
-    settingsWin.focus()
+    if (inactive) settingsWin.showInactive()
+    else {
+      settingsWin.show()
+      settingsWin.focus()
+    }
     return
   }
   const work = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
@@ -1047,7 +1295,10 @@ function openSettings() {
   settingsWin.loadFile(path.join(__dirname, '..', 'renderer', 'settings.html'))
   // ready-to-show 有時候很晚才來、甚至不來（視窗就一直藏著），所以頁面載入完也顯示一次當保險
   const reveal = () => {
-    if (settingsWin && !settingsWin.isDestroyed() && !settingsWin.isVisible()) settingsWin.show()
+    if (settingsWin && !settingsWin.isDestroyed() && !settingsWin.isVisible()) {
+      if (inactive) settingsWin.showInactive()
+      else settingsWin.show()
+    }
   }
   settingsWin.once('ready-to-show', reveal)
   settingsWin.webContents.once('did-finish-load', () => setTimeout(reveal, 300))
@@ -1068,8 +1319,29 @@ function settingsState() {
       primary: d.id === primaryId,
     })),
     metrics: lastMetrics,
+    // 藏起來的角色（吉祥物選單不顯示；在造型包視窗開關，見 skinsWindowState）
+    content: { hidden: hiddenSets() },
+    // 吉祥物選單裡的造型包角色（縮圖用 settings:packs 拿到的資料畫）
+    packMascots: skinState.packs.flatMap((p) => p.characters.map((c) => ({ id: c.id, name: c.name, pack: p.name }))),
     // 繪圖方式：active 是這次啟動實際在用的；設定改了但還沒重新啟動的話 pending 是 true
     render: { ...startupRender, next: decideRender(config.renderMode).active },
+  }
+}
+
+/** 造型包視窗要的資料：裝好的造型包、原本的地圖和角色（可以一個一個關）、有沒有改過要重新啟動。 */
+function skinsWindowState() {
+  return {
+    config: { hiddenMascots: config.hiddenMascots, hiddenRegions: config.hiddenRegions, disabledPacks: config.disabledPacks, mascot: config.mascot },
+    content: {
+      regions: D.BUILTIN_REGIONS.map((r) => ({
+        id: r,
+        name: D.REGIONS[r].name,
+        mascots: D.REGIONS[r].mascots.filter((id) => MASCOTS.includes(id)).map((id) => ({ id, name: D.MASCOTS[id].name })),
+      })),
+      hidden: hiddenSets(),
+      packMascots: packMascots().length, // 這次載入的造型包角色有幾個（原本的可不可以全部關掉）
+    },
+    skins: { list: skinList(), changed: skinsChanged },
   }
 }
 
@@ -1108,6 +1380,7 @@ function update(patch) {
   if (win && !win.isDestroyed()) win.webContents.send('config', config)
   sendToGuests('config', config)
   sendToSettings('settings:state', settingsState())
+  if (skinEditor) skinEditor.pushState()
   if ('mascot' in patch) applyTrayMascot()
 }
 
@@ -1134,11 +1407,38 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     loadConfig()
+    loadSkins()
     scheduleSalmonHatch()
     applyLoginItem()
     createWindow()
     createTray() // 一直都在：「在右下角顯示小圖示」關掉時是收進 ^ 裡面
     initAdventure()
+    skinEditor = createSkinEditor({
+      userData: () => app.getPath('userData'),
+      icon: () => pawIcon || mascotIcon(),
+      theme: () => settingsTheme,
+      titlebar: { colors: TITLEBAR_COLORS, height: TITLEBAR_HEIGHT },
+      state: skinsWindowState,
+      update: (patch) => applySettings(patch),
+      importSkin: (parent) => importSkin(undefined, parent),
+      installExample: (parent) => installExampleSkin(parent),
+      exportExample: (parent) => exportExampleSkin(parent),
+      removeSkin: (id, parent) => removeSkin(id, parent),
+      openSkinsFolder: () => {
+        const dir = skins.skinsDir(app.getPath('userData'))
+        fs.mkdirSync(dir, { recursive: true })
+        shell.openPath(dir)
+      },
+      relaunch,
+      changed: () => {
+        skinsChanged = true
+        if (skinEditor) skinEditor.pushState()
+      },
+      // 複製出來的造型包先停用（同樣的地圖、角色才不會有兩份），做好了在清單打開
+      disablePack: (id) => {
+        if (!config.disabledPacks.includes(id)) update({ disabledPacks: [...config.disabledPacks, id] })
+      },
+    })
 
     metrics = new Metrics({ probeScript: probeScriptPath() })
     metrics.on('update', (state) => {
@@ -1226,6 +1526,12 @@ if (!app.requestSingleInstanceLock()) {
   })
   ipcMain.on('open-settings', openSettings)
   ipcMain.handle('get-config', () => config)
+  // 造型包：吉祥物視窗啟動時拿到載入了哪些造型包，圖用到才一張一張要
+  ipcMain.handle('mascot:packs', (e) => (fromMascot(e) ? skinState.packs : []))
+  ipcMain.handle('mascot:sheet', (e, packId, sheetId) => {
+    if (!fromMascot(e) || typeof packId !== 'string' || typeof sheetId !== 'string') return null
+    return skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId)
+  })
   ipcMain.handle('get-layout', () => layout)
   ipcMain.on('set-expanded', (e, value) => {
     if (!fromMascot(e) || !!value === expanded) return
@@ -1253,13 +1559,16 @@ if (!app.requestSingleInstanceLock()) {
     settingsTheme = theme === 'light' ? 'light' : 'dark'
     applySettingsTitleBar()
   })
-  // 換了繪圖方式要重新啟動才會生效。portable exe 要重開使用者點的那個 exe，
-  // 不能重開暫存資料夾裡那份（結束時會被清掉）。
-  ipcMain.on('settings:relaunch', () => {
-    const portable = process.env.PORTABLE_EXECUTABLE_FILE
-    app.relaunch(portable ? { execPath: portable, args: [] } : undefined)
-    app.quit()
+  // 設定視窗的吉祥物選單：造型包角色的縮圖
+  ipcMain.handle('settings:packs', (e) => (settingsWin && e.sender === settingsWin.webContents ? skinState.packs : []))
+  ipcMain.handle('settings:sheet', (e, packId, sheetId) => {
+    if (!settingsWin || e.sender !== settingsWin.webContents || typeof packId !== 'string' || typeof sheetId !== 'string') return null
+    return skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId)
   })
+  ipcMain.on('settings:skin-editor', (e) => {
+    if (settingsWin && e.sender === settingsWin.webContents && skinEditor) skinEditor.open()
+  })
+  ipcMain.on('settings:relaunch', relaunch)
   // 吉祥物視窗告訴我們魚卵生在哪裡（螢幕座標），重新開程式時才放得回原位
   ipcMain.on('salmon-egg-x', (e, x) => {
     if (fromMascot(e) && config.salmonEgg && Number.isFinite(x)) update({ salmonEgg: { ...config.salmonEgg, x } })
@@ -1312,6 +1621,25 @@ function devCommand(argv) {
     const a = argv.find((x) => x.startsWith(`--${name}=`))
     return a ? a.slice(name.length + 3) : null
   }
+  const imp = arg('dev-import-skin')
+  if (imp) {
+    const p = path.resolve(app.getAppPath(), imp)
+    if (p.startsWith(path.join(app.getAppPath(), '.tmp'))) importSkin(p).then((r) => console.log('[dev-import-skin]', JSON.stringify({ ok: r.ok, id: r.id, errors: r.errors })))
+    return true
+  }
+  const edit = arg('dev-editor-open')
+  if (edit && skinEditor) {
+    // 在編輯器打開 skins 裡的某個造型包（id）
+    skinEditor.open({ inactive: true })
+    console.log('[dev-editor-open]', JSON.stringify({ ok: skinEditor.devOpen(edit).ok }))
+    return true
+  }
+  const active = arg('dev-rpg-active')
+  if (active && adventure) {
+    // 只換冒險裡的主角（桌面上的吉祥物不變），測造型包角色的戰鬥用；改任何設定就換回桌面上那隻
+    if (D.MASCOTS[active]) adventure.setMascot(active)
+    return true
+  }
   const test = arg('dev-test')
   if (test && adventure) {
     if (test.startsWith('rpg-')) adventure.test(test)
@@ -1320,6 +1648,15 @@ function devCommand(argv) {
   }
   const shot = arg('dev-shot')
   if (!shot) return false
+  // 截圖前在頁面上跑的程式：--dev-js=…，或程式太長、塞不進命令列的時候 --dev-jsfile=.tmp/x.js（只讀專案裡的 .tmp）
+  const devJs = () => {
+    const file = arg('dev-jsfile')
+    if (file) {
+      const p = path.resolve(app.getAppPath(), file)
+      if (p.startsWith(path.join(app.getAppPath(), '.tmp'))) return fs.readFileSync(p, 'utf8')
+    }
+    return arg('dev-js')
+  }
   const name = shot.replace(/[^a-z0-9-]/gi, '')
   const out = (i) => path.join(app.getAppPath(), '.tmp', `shot-${name}${i ? `-${i + 1}` : ''}.png`)
   const wait = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -1344,8 +1681,18 @@ function devCommand(argv) {
     }
     if (close && !w.isDestroyed()) w.close()
   }, 1500)
-  if (shot === 'mascot') {
-    if (win && !win.isDestroyed()) capture(win)
+  if (shot.startsWith('mascot')) {
+    // 桌面上的吉祥物：--dev-shot=mascot-名字，可以配 --dev-js 先擺好姿勢（例如放到牆上）
+    if (win && !win.isDestroyed()) capture(win, devJs())
+  } else if (shot.startsWith('editor')) {
+    // 造型包編輯器：--dev-shot=editor-名字，配 --dev-js 先切到哪一頁；開著不關
+    if (skinEditor) capture(skinEditor.open({ inactive: true }), devJs(), false)
+  } else if (shot.startsWith('settings')) {
+    // 設定視窗：--dev-shot=settings-skins 打開設定視窗（不搶焦點）、切到那一頁，截完就關掉
+    const tab = shot.split('-')[1] || 'mascot'
+    const wasOpen = settingsWin && !settingsWin.isDestroyed()
+    openSettings({ inactive: true })
+    capture(settingsWin, `showTab(${JSON.stringify(tab)});${devJs() || ''}`, !wasOpen)
   } else if (adventure) {
     // 冒險視窗的分頁；打開但不搶焦點，截完就關掉。js 是截圖前在頁面上跑的（例如打開某件裝備的小視窗）
     // shot=current：使用者已經開著的冒險視窗，照原樣截目前看到的那一段，不換頁也不關
@@ -1353,13 +1700,7 @@ function devCommand(argv) {
       if (adventure.isOpen()) capture(adventure.openWindow({ inactive: true }), null, false)
       return true
     }
-    // --dev-jsfile=.tmp/x.js：程式太長、塞不進命令列的時候改從檔案讀（只讀專案裡的 .tmp）
-    const file = arg('dev-jsfile')
-    let js = arg('dev-js')
-    if (file) {
-      const p = path.resolve(app.getAppPath(), file)
-      if (p.startsWith(path.join(app.getAppPath(), '.tmp'))) js = fs.readFileSync(p, 'utf8')
-    }
+    const js = devJs()
     const w = adventure.openWindow({ inactive: true })
     capture(w, `showTab(${JSON.stringify(shot.split('-')[0])});${js || ''}`, true)
   }

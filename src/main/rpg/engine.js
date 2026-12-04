@@ -27,6 +27,7 @@ const TRADE_POINTS = [1, 2, 5, 15]       // 多的收藏品一個換幾點（照
 const SHOP_MATS = { common: { qty: 10, cost: 3 }, rare: { qty: 1, cost: 10 } } // 一份材料幾個、要幾點
 const SHOP_GEAR = [0, 20, 60, 250]       // 換一件裝備要幾點（稀有、史詩、傳說；普通的不能換）
 const SHOP_EXP = { cost: 20, part: 0.05 } // 20 點換「升下一級所需經驗」的 5%
+const AP_RESET_PER_LEVEL = 10           // 重新設定能力值要花的收藏點數：等級 × 10
 const ENCOUNTER_SEC = [180, 300]         // 每 3～5 分鐘遇到一隻敵人
 const WINS_FOR_BOSS = 30                 // 同一層打贏幾場頭目才出現
 const REST_SEC = 600                     // 打輸頭目要休息多久
@@ -59,6 +60,7 @@ function freshMascot() {
     restT: 0,
     rebirths: 0,
     talents: {},
+    ap: null,          // 能力值 { str, dex, int, luk }（加了幾點）；null = 還沒加過（讀存檔時補預設的）
     equip: { weapon: null, armor: null, acc1: null, acc2: null },
     // 打到哪：frontier 是最遠到哪（maxCycle、maxLayer），cycle / layer 是現在待哪一層，wins 是最遠那一層打贏幾場
     prog: { maxCycle: 0, maxLayer: 0, cycle: 0, layer: 0, wins: 0 },
@@ -97,6 +99,7 @@ function freshState() {
     explore: freshExplore(), // 每張地圖探險自己往下探到哪：{ cycle, layer, digs }
     achievements: {},  // 達成的成就：{ id: 達成的時間 }
     counters: freshCounters(), // 成就要用、別的地方沒記的累計數字
+    stash: [],         // 屬於認不得的角色或地圖的裝備（造型包被拿掉）：先收著不顯示，裝回來就放回背包
   }
 }
 
@@ -105,9 +108,13 @@ class Rpg {
     this.random = random
     this.now = now
     this.state = freshState()
+    for (const id of D.MASCOT_ORDER) this.syncAp(id)
     this.active = 'crab'
     this.events = []
     this.lastBattle = null
+    // 設定裡關掉的角色、地圖（主程序照設定給，見 setHidden）：不顯示、不能派探險，探險中的先暫停；進度都留著
+    this.hidden = new Set()
+    this.hiddenRegions = new Set()
   }
 
   // ---------------------------------------------------------------- 存檔
@@ -117,6 +124,7 @@ class Rpg {
     const fresh = freshState()
     if (!raw || typeof raw !== 'object') {
       this.state = fresh
+      for (const id of D.MASCOT_ORDER) this.syncAp(id)
       return
     }
     const s = { ...fresh, ...raw }
@@ -135,14 +143,47 @@ class Rpg {
         exped: validExped(m.exped, D.MAPS[D.MASCOTS[id].region].length),
       }
       delete s.mascots[id].digP // 舊版前線挖寶的進度，改成探險之後用不到了
+      s.mascots[id].ap = validAp(m.ap)
+      delete s.mascots[id].points // 開發中的舊格式（乘法的能力點數），用不到了
+      delete s.mascots[id].autoPoints
     }
-    s.bag = Array.isArray(raw.bag) ? raw.bag.filter(validItem) : []
-    s.pending = Array.isArray(raw.pending) ? raw.pending.filter(validItem) : []
+    // 認不得的角色（造型包被拿掉）：原封不動留在存檔裡，不顯示；同一個造型包裝回來就回來
+    for (const [id, m] of Object.entries(raw.mascots || {})) {
+      if (!D.MASCOTS[id] && m && typeof m === 'object') s.mascots[id] = m
+    }
+    // 裝備：屬於認不得的角色或地圖的先收進 stash；stash 裡現在認得的放回來（背包滿了就放「還沒收進背包」）
+    s.stash = Array.isArray(raw.stash) ? raw.stash.filter(validItem) : []
+    s.bag = []
+    s.pending = []
+    for (const it of Array.isArray(raw.bag) ? raw.bag.filter(validItem) : []) (knownItem(it) ? s.bag : s.stash).push(it)
+    for (const it of Array.isArray(raw.pending) ? raw.pending.filter(validItem) : []) (knownItem(it) ? s.pending : s.stash).push(it)
+    for (const id of D.MASCOT_ORDER) {
+      const eq = s.mascots[id].equip
+      for (const slot of SLOTS) {
+        const it = eq[slot]
+        if (!it) continue
+        if (!validItem(it)) eq[slot] = null
+        else if (!knownItem(it)) {
+          s.stash.push(it)
+          eq[slot] = null
+        }
+      }
+    }
+    // 放不下（背包和暫存區都滿了）的繼續收著，下次讀檔有空位再放回來
+    s.stash = s.stash.filter((it) => {
+      if (!knownItem(it)) return true
+      if (s.bag.length < D.BAG_SIZE) s.bag.push(it)
+      else if (s.pending.length < D.PENDING_SIZE) s.pending.push(it)
+      else return true
+      return false
+    })
     s.collection = raw.collection && typeof raw.collection === 'object' ? { ...raw.collection } : {}
     s.log = Array.isArray(raw.log) ? raw.log.slice(-LOG_MAX) : []
     s.newTreasures = Array.isArray(raw.newTreasures) ? raw.newTreasures.filter((id) => D.TREASURES[id]) : []
     s.points = Number.isInteger(raw.points) && raw.points > 0 ? raw.points : 0
     s.explore = freshExplore()
+    // 認不得的地圖探到哪：原封不動留著
+    for (const [r, x] of Object.entries(raw.explore || {})) if (!D.REGIONS[r] && x && typeof x === 'object') s.explore[r] = x
     for (const r of D.REGION_ORDER) {
       const x = (raw.explore || {})[r]
       if (x && [x.cycle, x.layer, x.digs].every(Number.isInteger) && x.cycle >= 0 && x.layer >= 0 && x.layer < D.MAPS[r].length && x.digs >= 0) {
@@ -162,6 +203,8 @@ class Rpg {
     if (s.settings.title !== 'auto' && s.settings.title !== 'none' && !s.achievements[s.settings.title]) s.settings.title = 'auto'
     s.version = SAVE_VERSION
     this.state = s
+    // 舊存檔沒有能力點數：照以前的 ★ 數補上預設的分配，數值跟以前差不多
+    for (const id of D.MASCOT_ORDER) this.syncAp(id)
   }
 
   toJSON() {
@@ -190,6 +233,30 @@ class Rpg {
     return this.state.mascots[id]
   }
 
+  /**
+   * 設定裡關掉的角色和地圖（主程序照設定給）：mascots 是要藏的角色（已經包含關掉的地圖的角色），regions 是要藏的地圖。
+   * 藏起來的不顯示、不能派探險，探險中的時間先停住；等級、裝備、進度都留著，打開就回來。
+   */
+  setHidden({ mascots = [], regions = [] } = {}) {
+    this.hidden = new Set(mascots.filter((id) => D.MASCOTS[id]))
+    this.hiddenRegions = new Set(regions.filter((r) => D.REGIONS[r]))
+    return { ok: true }
+  }
+
+  isHidden(id) {
+    return this.hidden.has(id)
+  }
+
+  /** 看得到的角色（照 D.MASCOT_ORDER 的順序）。 */
+  visibleMascots() {
+    return D.MASCOT_ORDER.filter((id) => !this.hidden.has(id))
+  }
+
+  /** 看得到的地圖。 */
+  visibleRegions() {
+    return D.REGION_ORDER.filter((r) => !this.hiddenRegions.has(r))
+  }
+
   region(id = this.active) {
     return D.MASCOTS[id].region
   }
@@ -199,7 +266,7 @@ class Rpg {
   /** 這隻吉祥物現在的完整數值（等級、裝備、天賦、地區共鳴、收集加成都算進去）。 */
   stats(id = this.active) {
     const m = this.mascot(id)
-    const st = F.baseStats(id, m.level)
+    const st = F.baseStats(m.level, m.ap)
     const pct = { atkP: 0, defP: 0, hpP: 0, spdP: 0 }
     const add = (stat, value) => {
       if (stat in pct) pct[stat] += value
@@ -286,7 +353,7 @@ class Rpg {
     if (m.exped) this.finishExpedition(id, true)
     for (const oid of D.MASCOT_ORDER) {
       const om = this.state.mascots[oid]
-      if (oid === id || !om.exped) continue
+      if (oid === id || !om.exped || this.hidden.has(oid)) continue // 藏起來的先停住
       om.exped.left = Math.max(0, om.exped.left - dt)
       if (om.exped.left === 0) this.finishExpedition(oid, false)
     }
@@ -392,6 +459,7 @@ class Rpg {
     while (m.level < D.LEVEL_CAP && m.exp >= F.expNeed(m.level)) {
       m.exp -= F.expNeed(m.level)
       m.level++
+      this.syncAp(id)
       const st = this.stats(id)
       m.hp = st.maxHp // 升級時體力回滿
       this.log('level', `${D.MASCOTS[id].name}升到 Lv.${m.level} 了！`)
@@ -526,7 +594,7 @@ class Rpg {
    * 而且之後自動再出發時跟著前線走（follow）；指定了哪一層就一直去那一層。
    */
   startExpedition(id, hours, cycle = null, layer = null) {
-    if (!D.MASCOT_ORDER.includes(id)) return { ok: false }
+    if (!D.MASCOT_ORDER.includes(id) || this.hidden.has(id)) return { ok: false }
     const m = this.state.mascots[id]
     if (id === this.active) return { ok: false, reason: `${D.MASCOTS[id].name}正在桌面上冒險，換別隻再派牠去` }
     if (m.exped) return { ok: false, reason: `${D.MASCOTS[id].name}已經在探險了` }
@@ -544,7 +612,7 @@ class Rpg {
     let n = 0
     for (const id of D.MASCOT_ORDER) {
       const m = this.state.mascots[id]
-      if (id === this.active || m.exped) continue
+      if (id === this.active || m.exped || this.hidden.has(id)) continue
       const last = m.expedLast
       const h = EXPED_HOURS.includes(hours) ? hours : last && EXPED_HOURS.includes(last.hours) ? last.hours : 8
       const fixed = last && !last.follow && this.canGo(this.region(id), last.cycle, last.layer)
@@ -556,7 +624,7 @@ class Rpg {
   /** 提早叫回來：照已經走的時間帶回東西，沒有長時間的加成。 */
   recallExpedition(id) {
     this.events = []
-    if (!D.MASCOT_ORDER.includes(id) || !this.state.mascots[id].exped) return { ok: false }
+    if (!D.MASCOT_ORDER.includes(id) || this.hidden.has(id) || !this.state.mascots[id].exped) return { ok: false }
     this.finishExpedition(id, true)
     return { ok: true, events: this.events }
   }
@@ -1081,6 +1149,7 @@ class Rpg {
     m.restT = 0
     m.prog.cycle = 0
     m.prog.layer = 0
+    this.syncAp(id) // 回到 Lv.1，能力值照比例縮回 8 點
     m.hp = this.stats().maxHp
     this.log('rebirth', `${D.MASCOTS[id].name}轉生了！（第 ${m.rebirths} 次）多了 ${TALENT_PER_REBIRTH} 點天賦`, { rarity: 3 })
     this.emit({ type: 'rebirth', count: m.rebirths })
@@ -1096,6 +1165,74 @@ class Rpg {
     if (next < 0 || next > D.TALENT_MAX) return { ok: false }
     if (delta > 0 && this.talentPoints().free <= 0) return { ok: false }
     m.talents[talentId] = next
+    this.clampHp()
+    return { ok: true }
+  }
+
+  // ---------------------------------------------------------------- 能力值（AP）
+
+  /** 能力值的狀況：總共幾點、加了幾點、還剩幾點、重新設定要幾點收藏點數。 */
+  apInfo(id = this.active) {
+    const m = this.mascot(id)
+    const total = F.apTotal(m.level)
+    const spent = F.AP_STATS.reduce((n, k) => n + m.ap[k], 0)
+    return { total, spent, free: total - spent, resetCost: m.level * AP_RESET_PER_LEVEL }
+  }
+
+  /**
+   * 等級變了（升級、轉生、讀存檔）之後整理能力值：沒加過的補預設、
+   * 加的比現在的總點數多（轉生回 Lv.1）就照比例縮小。升級拿到的點數留著自己加，不會自動分。
+   */
+  syncAp(id = this.active) {
+    const m = this.mascot(id)
+    if (!m.ap) {
+      m.ap = F.defaultAp(id, m.level)
+      return
+    }
+    const total = F.apTotal(m.level)
+    const spent = F.AP_STATS.reduce((n, k) => n + m.ap[k], 0)
+    if (spent > total) m.ap = F.distributeAp({ str: 0, dex: 0, int: 0, luk: 0 }, total, m.ap)
+  }
+
+  /**
+   * 加能力值（現在桌面上這隻）：adds 像 { str: 3, int: 2 }，冒險視窗按「確定」時一次送過來。
+   * 每一項都要是 0 以上的整數、加起來不能超過剩下的點數，不然整組不加。不能減，要重來得花收藏點數。
+   */
+  addAp(adds) {
+    const sum = apAddsSum(adds)
+    if (!sum) return { ok: false }
+    const m = this.mascot()
+    if (sum > this.apInfo().free) return { ok: false, reason: '剩下的點數不夠' }
+    for (const [k, v] of Object.entries(adds)) m.ap[k] += v
+    this.clampHp()
+    return { ok: true }
+  }
+
+  /** 預覽：照 adds 加完之後的數值（不會真的加，冒險視窗按「＋」還沒確定時顯示用）。 */
+  previewAp(adds) {
+    const sum = apAddsSum(adds)
+    const m = this.mascot()
+    if (!sum || sum > this.apInfo().free) return { ok: false }
+    const keep = m.ap
+    m.ap = { ...keep }
+    for (const [k, v] of Object.entries(adds)) m.ap[k] += v
+    try {
+      return { ok: true, stats: this.stats() }
+    } finally {
+      m.ap = keep
+    }
+  }
+
+  /**
+   * 重新設定能力值，要花收藏點數（等級 × AP_RESET_PER_LEVEL）。
+   * mode 'clear'：全部退回來自己重新加；'default'：恢復成這隻原本的加法（以前的 ★ 數）。
+   */
+  resetAp(mode) {
+    if (mode !== 'clear' && mode !== 'default') return { ok: false }
+    const m = this.mascot()
+    const err = this.spendPoints(this.apInfo().resetCost)
+    if (err) return { ok: false, reason: err }
+    m.ap = mode === 'default' ? F.defaultAp(this.active, m.level) : { str: 0, dex: 0, int: 0, luk: 0 }
     this.clampHp()
     return { ok: true }
   }
@@ -1135,6 +1272,8 @@ class Rpg {
         rebirths: m.rebirths,
         talents: m.talents,
         talentPoints: this.talentPoints(id),
+        ap: { ...m.ap },
+        apInfo: this.apInfo(id),
         expBonus: this.expBonus(id),
         equip: Object.fromEntries(SLOTS.map((slot) => [slot, deco(m.equip[slot])])),
         prog: m.prog,
@@ -1182,6 +1321,8 @@ class Rpg {
       winsForBoss: WINS_FOR_BOSS,
       restSec: REST_SEC,
       lastBattle: this.lastBattle,
+      apGain: F.AP_GAIN,
+      visible: { mascots: this.visibleMascots(), regions: this.visibleRegions() },
     }
   }
 }
@@ -1215,6 +1356,28 @@ function freshExplore() {
   return Object.fromEntries(D.REGION_ORDER.map((r) => [r, { cycle: 0, layer: 0, digs: 0 }]))
 }
 
+/** 一組加點（{ str: 3, int: 2 }）加起來幾點；格式不對（不認識的能力值、負的、不是整數）回傳 0。 */
+function apAddsSum(adds) {
+  if (!adds || typeof adds !== 'object' || Array.isArray(adds)) return 0
+  let sum = 0
+  for (const [k, v] of Object.entries(adds)) {
+    if (!F.AP_STATS.includes(k) || !Number.isInteger(v) || v < 0) return 0
+    sum += v
+  }
+  return sum
+}
+
+/** 存檔裡的能力值：四項都是 0 以上的整數才算，不然當作還沒加過（null）。 */
+function validAp(p) {
+  if (!p || typeof p !== 'object') return null
+  const out = {}
+  for (const k of F.AP_STATS) {
+    if (!Number.isInteger(p[k]) || p[k] < 0) return null
+    out[k] = p[k]
+  }
+  return out
+}
+
 /** 存檔裡的探險：格式不對就當作沒在探險。 */
 function validExped(e, layers) {
   if (!e || typeof e !== 'object' || !EXPED_HOURS.includes(e.hours)) return null
@@ -1223,8 +1386,14 @@ function validExped(e, layers) {
   return { cycle: e.cycle, layer: e.layer, follow: !!e.follow, hours: e.hours, total: e.total, left: Math.min(e.left, e.total) }
 }
 
+/** 裝備的格式對不對（不管認不認得它的地圖和主人）。 */
 function validItem(it) {
-  return it && typeof it === 'object' && Number.isInteger(it.id) && ['weapon', 'armor', 'acc'].includes(it.kind) && it.main && D.REGIONS[it.region]
+  return it && typeof it === 'object' && Number.isInteger(it.id) && ['weapon', 'armor', 'acc'].includes(it.kind) && it.main && typeof it.region === 'string'
+}
+
+/** 認得這件裝備的地圖和主人（造型包被拿掉的話就認不得）。 */
+function knownItem(it) {
+  return !!D.REGIONS[it.region] && (!it.owner || !!D.MASCOTS[it.owner])
 }
 
 module.exports = { Rpg, ACTIVITY_MULT, ACTIVITY_NAME, SLOTS, WINS_FOR_BOSS, REST_SEC, HARD_CYCLE, EXPED_HOURS, materialName }

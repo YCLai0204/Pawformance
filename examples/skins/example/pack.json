@@ -1,0 +1,1270 @@
+{
+  "format": 1,
+  "id": "example",
+  "name": "範例造型包",
+  "author": "Pawformance",
+  "sheets": {
+    "bear": {
+      "file": "images/characters/bear.png",
+      "frameW": 126,
+      "frameH": 92,
+      "anchorY": 9
+    },
+    "crab": {
+      "file": "images/characters/crab.png",
+      "frameW": 130,
+      "frameH": 90,
+      "anchorY": 11
+    },
+    "bird": {
+      "file": "images/characters/bird.png",
+      "frameW": 120,
+      "frameH": 106,
+      "anchorY": 27
+    },
+    "salmon": {
+      "file": "images/characters/salmon.png",
+      "frameW": 94,
+      "frameH": 44,
+      "anchorY": 9,
+      "faceLeft": true
+    },
+    "monsters-1": {
+      "file": "images/monsters/monsters-1.png",
+      "frameW": 90,
+      "frameH": 64,
+      "anchorY": 6
+    },
+    "monsters-2": {
+      "file": "images/monsters/monsters-2.png",
+      "frameW": 110,
+      "frameH": 60,
+      "anchorY": 8
+    },
+    "monsters-3": {
+      "file": "images/monsters/monsters-3.png",
+      "frameW": 112,
+      "frameH": 67,
+      "anchorY": 6
+    },
+    "monsters-4": {
+      "file": "images/monsters/monsters-4.png",
+      "frameW": 68,
+      "frameH": 81,
+      "anchorY": 3
+    },
+    "monsters-5": {
+      "file": "images/monsters/monsters-5.png",
+      "frameW": 90,
+      "frameH": 84,
+      "anchorY": 3
+    },
+    "bosses": {
+      "file": "images/monsters/bosses.png",
+      "frameW": 144,
+      "frameH": 99,
+      "anchorY": 10
+    },
+    "icons": {
+      "file": "images/items/icons.png",
+      "frameW": 40,
+      "frameH": 40
+    }
+  },
+  "maps": [
+    {
+      "id": "backyard",
+      "name": "後院",
+      "base": "land",
+      "intro": "範例造型包的地圖：從草地出發，經過花圃、水池、倉庫，最後爬上屋頂。照著它的寫法就能做自己的地圖。",
+      "colors": [
+        "#bfe3a0",
+        "#f4fbe9",
+        "#7fb04a"
+      ],
+      "series": "後院徽章",
+      "materials": {
+        "common": {
+          "name": "小石子",
+          "icon": {
+            "sheet": "icons",
+            "frame": 21
+          }
+        },
+        "rare": {
+          "name": "風之石",
+          "icon": {
+            "sheet": "icons",
+            "frame": 22
+          }
+        }
+      },
+      "accNames": [
+        "草地徽章",
+        "花朵徽章",
+        "水滴徽章",
+        "齒輪徽章",
+        "星星徽章"
+      ],
+      "accIcons": [
+        {
+          "sheet": "icons",
+          "frame": 23
+        },
+        {
+          "sheet": "icons",
+          "frame": 24
+        },
+        {
+          "sheet": "icons",
+          "frame": 25
+        },
+        {
+          "sheet": "icons",
+          "frame": 26
+        },
+        {
+          "sheet": "icons",
+          "frame": 27
+        }
+      ],
+      "layers": [
+        {
+          "name": "草地",
+          "enemies": [
+            {
+              "id": "ant",
+              "name": "小紅蟻",
+              "fact": "排成一列搬餅乾屑，一隻被打到，後面的會停下來看。",
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-1",
+                  "from": 0,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-1",
+                  "from": 4,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-1",
+                  "from": 8,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-1",
+                  "from": 9,
+                  "count": 3,
+                  "fps": 6
+                }
+              }
+            },
+            {
+              "id": "snail",
+              "name": "慢吞吞蝸牛",
+              "fact": "走得很慢，但是從來不會遲到。",
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-1",
+                  "from": 12,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-1",
+                  "from": 16,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-1",
+                  "from": 20,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-1",
+                  "from": 21,
+                  "count": 3,
+                  "fps": 6
+                }
+              }
+            }
+          ],
+          "boss": {
+            "id": "frog-king",
+            "name": "呱呱大王",
+            "fact": "草地的老大，叫聲大到整個後院都聽得到。",
+            "scale": 1.4,
+            "anims": {
+              "idle": {
+                "sheet": "bosses",
+                "from": 0,
+                "count": 4,
+                "fps": 4
+              },
+              "walk": {
+                "sheet": "bosses",
+                "from": 4,
+                "count": 4,
+                "fps": 8
+              },
+              "hit": {
+                "sheet": "bosses",
+                "from": 8,
+                "count": 1
+              },
+              "die": {
+                "sheet": "bosses",
+                "from": 9,
+                "count": 3,
+                "fps": 6
+              },
+              "attack": {
+                "sheet": "bosses",
+                "from": 12,
+                "count": 3,
+                "delays": [
+                  200,
+                  260,
+                  200
+                ]
+              }
+            }
+          },
+          "treasures": [
+            {
+              "id": "clover",
+              "name": "幸運草",
+              "fact": "四片葉子的比較難找，三片的到處都是。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 0
+              }
+            },
+            {
+              "id": "acorn",
+              "name": "橡實",
+              "fact": "松鼠藏起來然後忘記放在哪裡的那一顆。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 1
+              }
+            },
+            {
+              "id": "sprout",
+              "name": "小芽",
+              "fact": "昨天還沒有，今天突然冒出來了。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 2
+              }
+            },
+            {
+              "id": "feather",
+              "name": "鳥的羽毛",
+              "fact": "不知道是哪一隻鳥掉的，可能是桌面上那一隻。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 3
+              }
+            }
+          ],
+          "hard": {
+            "id": "firefly",
+            "name": "螢火蟲的光",
+            "fact": "困難以上才看得到：只有晚上、很安靜的時候才出來。",
+            "icon": {
+              "sheet": "icons",
+              "frame": 4
+            }
+          }
+        },
+        {
+          "name": "花圃",
+          "enemies": [
+            {
+              "id": "lizard",
+              "name": "綠蜥蜴",
+              "fact": "在花盆後面曬太陽，被看到就裝作是一片葉子。",
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-2",
+                  "from": 0,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-2",
+                  "from": 4,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-2",
+                  "from": 8,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-2",
+                  "from": 9,
+                  "count": 3,
+                  "fps": 6
+                }
+              }
+            },
+            {
+              "id": "skink",
+              "name": "亮亮石龍子",
+              "fact": "身體亮亮滑滑的，抓不太到。",
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-2",
+                  "from": 12,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-2",
+                  "from": 16,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-2",
+                  "from": 20,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-2",
+                  "from": 21,
+                  "count": 3,
+                  "fps": 6
+                }
+              }
+            }
+          ],
+          "boss": {
+            "id": "anole-king",
+            "name": "變色蜥蜴王",
+            "fact": "生氣的時候會把喉嚨的皮撐開，看起來大一倍。",
+            "scale": 1.4,
+            "anims": {
+              "idle": {
+                "sheet": "bosses",
+                "from": 15,
+                "count": 4,
+                "fps": 4
+              },
+              "walk": {
+                "sheet": "bosses",
+                "from": 19,
+                "count": 4,
+                "fps": 8
+              },
+              "hit": {
+                "sheet": "bosses",
+                "from": 23,
+                "count": 1
+              },
+              "die": {
+                "sheet": "bosses",
+                "from": 24,
+                "count": 3,
+                "fps": 6
+              },
+              "attack": {
+                "sheet": "bosses",
+                "from": 27,
+                "count": 3,
+                "delays": [
+                  200,
+                  260,
+                  200
+                ]
+              }
+            }
+          },
+          "treasures": [
+            {
+              "id": "flower",
+              "name": "小花",
+              "fact": "花圃裡開得最早的那一朵。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 5
+              }
+            },
+            {
+              "id": "beetle",
+              "name": "甲蟲殼",
+              "fact": "亮亮的，像一顆小寶石。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 6
+              }
+            },
+            {
+              "id": "cicada",
+              "name": "蟬殼",
+              "fact": "蟬長大之後留下來的外套。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 7
+              }
+            },
+            {
+              "id": "fig",
+              "name": "小果子",
+              "fact": "鳥最喜歡的點心。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 8
+              }
+            }
+          ]
+        },
+        {
+          "name": "水池",
+          "enemies": [
+            {
+              "id": "pond-fish",
+              "name": "池塘魚",
+              "fact": "一直在水裡繞圈圈，好像在找東西。",
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-3",
+                  "from": 0,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-3",
+                  "from": 4,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-3",
+                  "from": 8,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-3",
+                  "from": 9,
+                  "count": 3,
+                  "fps": 6
+                }
+              }
+            },
+            {
+              "id": "crayfish",
+              "name": "小龍蝦",
+              "fact": "舉著兩隻大螯，看起來很兇其實很膽小。",
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-3",
+                  "from": 12,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-3",
+                  "from": 16,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-3",
+                  "from": 20,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-3",
+                  "from": 21,
+                  "count": 3,
+                  "fps": 6
+                }
+              }
+            }
+          ],
+          "boss": {
+            "id": "toad-king",
+            "name": "大肚蛙",
+            "fact": "一下雨就跑出來唱歌，肚子鼓得圓圓的。",
+            "scale": 1.4,
+            "anims": {
+              "idle": {
+                "sheet": "bosses",
+                "from": 30,
+                "count": 4,
+                "fps": 4
+              },
+              "walk": {
+                "sheet": "bosses",
+                "from": 34,
+                "count": 4,
+                "fps": 8
+              },
+              "hit": {
+                "sheet": "bosses",
+                "from": 38,
+                "count": 1
+              },
+              "die": {
+                "sheet": "bosses",
+                "from": 39,
+                "count": 3,
+                "fps": 6
+              },
+              "attack": {
+                "sheet": "bosses",
+                "from": 42,
+                "count": 3,
+                "delays": [
+                  200,
+                  260,
+                  200
+                ]
+              }
+            }
+          },
+          "treasures": [
+            {
+              "id": "pond-shell",
+              "name": "螺殼",
+              "fact": "空的，裡面的主人搬家了。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 9
+              }
+            },
+            {
+              "id": "clam",
+              "name": "小貝殼",
+              "fact": "水池底下撿到的，不知道怎麼跑來的。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 10
+              }
+            },
+            {
+              "id": "marble",
+              "name": "玻璃珠",
+              "fact": "被水磨得圓圓的，對著光會變顏色。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 11
+              }
+            },
+            {
+              "id": "red-stone",
+              "name": "紅色小石頭",
+              "fact": "水池裡最紅的一顆，大家都想要。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 12
+              }
+            }
+          ]
+        },
+        {
+          "name": "倉庫",
+          "enemies": [
+            {
+              "id": "battery",
+              "name": "舊電池",
+              "fact": "還剩一點點電，偶爾會發出嗡嗡聲。",
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-4",
+                  "from": 0,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-4",
+                  "from": 4,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-4",
+                  "from": 8,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-4",
+                  "from": 9,
+                  "count": 3,
+                  "fps": 6
+                }
+              }
+            },
+            {
+              "id": "bottle",
+              "name": "空瓶子",
+              "fact": "風吹過瓶口會發出聲音，晚上有點可怕。",
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-4",
+                  "from": 12,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-4",
+                  "from": 16,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-4",
+                  "from": 20,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-4",
+                  "from": 21,
+                  "count": 3,
+                  "fps": 6
+                }
+              }
+            }
+          ],
+          "boss": {
+            "id": "barrel-boss",
+            "name": "大鐵桶",
+            "fact": "倉庫最裡面的大桶子，裡面裝什麼沒有人知道。",
+            "scale": 1.4,
+            "anims": {
+              "idle": {
+                "sheet": "bosses",
+                "from": 45,
+                "count": 4,
+                "fps": 4
+              },
+              "walk": {
+                "sheet": "bosses",
+                "from": 49,
+                "count": 4,
+                "fps": 8
+              },
+              "hit": {
+                "sheet": "bosses",
+                "from": 53,
+                "count": 1
+              },
+              "die": {
+                "sheet": "bosses",
+                "from": 54,
+                "count": 3,
+                "fps": 6
+              },
+              "attack": {
+                "sheet": "bosses",
+                "from": 57,
+                "count": 3,
+                "delays": [
+                  200,
+                  260,
+                  200
+                ]
+              }
+            }
+          },
+          "treasures": [
+            {
+              "id": "coal",
+              "name": "煤炭",
+              "fact": "黑黑的，摸了手會變黑。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 13
+              }
+            },
+            {
+              "id": "yellow-crystal",
+              "name": "黃水晶",
+              "fact": "倉庫角落閃閃發亮的東西。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 14
+              }
+            },
+            {
+              "id": "fossil",
+              "name": "化石",
+              "fact": "說不定是很久很久以前的大蜥蜴。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 15
+              }
+            },
+            {
+              "id": "jade",
+              "name": "綠玉",
+              "fact": "包在舊布裡，像是誰藏起來的寶貝。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 16
+              }
+            }
+          ]
+        },
+        {
+          "name": "屋頂",
+          "enemies": [
+            {
+              "id": "balloon",
+              "name": "飛走的氣球",
+              "fact": "從生日派對逃出來的，卡在屋頂上下不去。",
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-5",
+                  "from": 0,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-5",
+                  "from": 4,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-5",
+                  "from": 8,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-5",
+                  "from": 9,
+                  "count": 3,
+                  "fps": 6
+                }
+              }
+            },
+            {
+              "id": "rain-cloud",
+              "name": "小雨雲",
+              "fact": "只在一小塊地方下雨，跟著你走。",
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-5",
+                  "from": 12,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-5",
+                  "from": 16,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-5",
+                  "from": 20,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-5",
+                  "from": 21,
+                  "count": 3,
+                  "fps": 6
+                }
+              }
+            }
+          ],
+          "boss": {
+            "id": "storm",
+            "name": "大風暴",
+            "fact": "屋頂的最後一關，轉得越快越難打。",
+            "scale": 1.4,
+            "anims": {
+              "idle": {
+                "sheet": "bosses",
+                "from": 60,
+                "count": 4,
+                "fps": 4
+              },
+              "walk": {
+                "sheet": "bosses",
+                "from": 64,
+                "count": 4,
+                "fps": 8
+              },
+              "hit": {
+                "sheet": "bosses",
+                "from": 68,
+                "count": 1
+              },
+              "die": {
+                "sheet": "bosses",
+                "from": 69,
+                "count": 3,
+                "fps": 6
+              },
+              "attack": {
+                "sheet": "bosses",
+                "from": 72,
+                "count": 3,
+                "delays": [
+                  200,
+                  260,
+                  200
+                ]
+              }
+            }
+          },
+          "treasures": [
+            {
+              "id": "ice",
+              "name": "冰晶",
+              "fact": "冬天的早上屋頂上才有。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 17
+              }
+            },
+            {
+              "id": "cat-print",
+              "name": "貓的腳印",
+              "fact": "有一隻貓常常在屋頂上散步。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 18
+              }
+            },
+            {
+              "id": "gold-coin",
+              "name": "金幣",
+              "fact": "從屋簷的縫裡掉出來的。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 19
+              }
+            },
+            {
+              "id": "star-sand",
+              "name": "星星石",
+              "fact": "晚上看起來像一顆小星星。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 20
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "characters": [
+    {
+      "id": "bear",
+      "name": "小黑熊",
+      "map": "backyard",
+      "trait": "走路型：有爬牆的圖沒有倒掛，會扒著牆爬、爬上視窗坐著",
+      "size": 92,
+      "ap": {
+        "str": 4,
+        "dex": 1,
+        "int": 2,
+        "luk": 1
+      },
+      "move": "walk",
+      "anims": {
+        "idle": [
+          {
+            "sheet": "bear",
+            "from": 0,
+            "count": 2,
+            "delays": [
+              1600,
+              150
+            ]
+          },
+          {
+            "sheet": "bear",
+            "frames": [
+              2,
+              0,
+              3,
+              0
+            ],
+            "delays": [
+              700,
+              300,
+              700,
+              300
+            ]
+          }
+        ],
+        "walk": {
+          "sheet": "bear",
+          "from": 4,
+          "count": 6,
+          "fps": 8
+        },
+        "run": {
+          "sheet": "bear",
+          "from": 10,
+          "count": 6,
+          "fps": 12
+        },
+        "climb": {
+          "sheet": "bear",
+          "from": 16,
+          "count": 4,
+          "fps": 6
+        },
+        "sit": {
+          "sheet": "bear",
+          "from": 20,
+          "count": 1
+        },
+        "sleep": {
+          "sheet": "bear",
+          "from": 21,
+          "count": 1
+        },
+        "type": {
+          "sheet": "bear",
+          "from": 22,
+          "count": 2,
+          "fps": 6
+        },
+        "held": {
+          "sheet": "bear",
+          "from": 24,
+          "count": 2,
+          "fps": 6
+        },
+        "fall": {
+          "sheet": "bear",
+          "from": 26,
+          "count": 2,
+          "fps": 6
+        },
+        "attack": [
+          {
+            "sheet": "bear",
+            "from": 28,
+            "count": 3,
+            "delays": [
+              160,
+              220,
+              180
+            ]
+          },
+          {
+            "sheet": "bear",
+            "from": 31,
+            "count": 2,
+            "delays": [
+              160,
+              260
+            ]
+          }
+        ],
+        "hit": {
+          "sheet": "bear",
+          "from": 33,
+          "count": 2,
+          "fps": 8
+        }
+      },
+      "weapon": {
+        "names": [
+          "木棒",
+          "石頭棒",
+          "鐵棒",
+          "銀棒",
+          "金棒"
+        ],
+        "icons": [
+          {
+            "sheet": "icons",
+            "frame": 28
+          },
+          {
+            "sheet": "icons",
+            "frame": 29
+          },
+          {
+            "sheet": "icons",
+            "frame": 30
+          },
+          {
+            "sheet": "icons",
+            "frame": 31
+          },
+          {
+            "sheet": "icons",
+            "frame": 32
+          }
+        ],
+        "sig": "atkP"
+      },
+      "armor": {
+        "names": [
+          "草帽",
+          "木盾",
+          "鐵盾",
+          "銀盾",
+          "金盾"
+        ],
+        "icons": [
+          {
+            "sheet": "icons",
+            "frame": 33
+          },
+          {
+            "sheet": "icons",
+            "frame": 34
+          },
+          {
+            "sheet": "icons",
+            "frame": 35
+          },
+          {
+            "sheet": "icons",
+            "frame": 36
+          },
+          {
+            "sheet": "icons",
+            "frame": 37
+          }
+        ],
+        "main": "def",
+        "sig": "hpP"
+      }
+    },
+    {
+      "id": "crab",
+      "name": "小螃蟹",
+      "map": "backyard",
+      "trait": "走路型：有爬牆也有倒掛，沿著螢幕四周爬、倒掛在天花板上",
+      "size": 90,
+      "ap": {
+        "str": 3,
+        "dex": 1,
+        "int": 3,
+        "luk": 1
+      },
+      "anims": {
+        "idle": {
+          "sheet": "crab",
+          "from": 0,
+          "count": 2,
+          "delays": [
+            1800,
+            150
+          ]
+        },
+        "walk": {
+          "sheet": "crab",
+          "from": 2,
+          "count": 6,
+          "fps": 10
+        },
+        "climb": {
+          "sheet": "crab",
+          "from": 2,
+          "count": 6,
+          "fps": 10
+        },
+        "hang": {
+          "sheet": "crab",
+          "from": 2,
+          "count": 6,
+          "fps": 10
+        },
+        "sleep": {
+          "sheet": "crab",
+          "from": 8,
+          "count": 1
+        },
+        "type": {
+          "sheet": "crab",
+          "from": 9,
+          "count": 2,
+          "fps": 8
+        },
+        "held": {
+          "sheet": "crab",
+          "from": 11,
+          "count": 2,
+          "fps": 10
+        },
+        "attack": {
+          "sheet": "crab",
+          "from": 13,
+          "count": 3,
+          "delays": [
+            140,
+            240,
+            160
+          ]
+        },
+        "hit": {
+          "sheet": "crab",
+          "from": 16,
+          "count": 1
+        }
+      },
+      "weapon": {
+        "sig": "crit"
+      }
+    },
+    {
+      "id": "bird",
+      "name": "小鳥",
+      "map": "backyard",
+      "trait": "飛行型：有 fly 的圖就會飛，起飛、降落也有自己的圖",
+      "size": 106,
+      "ap": {
+        "str": 1,
+        "dex": 4,
+        "int": 1,
+        "luk": 2
+      },
+      "anims": {
+        "idle": {
+          "sheet": "bird",
+          "from": 0,
+          "count": 2,
+          "delays": [
+            1500,
+            150
+          ]
+        },
+        "walk": {
+          "sheet": "bird",
+          "from": 2,
+          "count": 4,
+          "fps": 8
+        },
+        "fly": {
+          "sheet": "bird",
+          "from": 6,
+          "count": 4,
+          "fps": 10
+        },
+        "takeoff": {
+          "sheet": "bird",
+          "from": 10,
+          "count": 2,
+          "delays": [
+            150,
+            150
+          ]
+        },
+        "land": {
+          "sheet": "bird",
+          "from": 12,
+          "count": 2,
+          "delays": [
+            150,
+            200
+          ]
+        },
+        "sleep": {
+          "sheet": "bird",
+          "from": 14,
+          "count": 1
+        },
+        "held": {
+          "sheet": "bird",
+          "from": 15,
+          "count": 2,
+          "fps": 10
+        },
+        "attack": {
+          "sheet": "bird",
+          "from": 17,
+          "count": 3,
+          "delays": [
+            120,
+            90,
+            260
+          ]
+        },
+        "hit": {
+          "sheet": "bird",
+          "from": 20,
+          "count": 1
+        }
+      },
+      "weapon": {
+        "sig": "spdP"
+      }
+    },
+    {
+      "id": "salmon",
+      "name": "小鮭魚",
+      "map": "backyard",
+      "trait": "游泳型：一直待在水裡（aquatic），有 leap 的圖會跳出水面；圖是面向左畫的（faceLeft）",
+      "size": 44,
+      "ap": {
+        "str": 2,
+        "dex": 3,
+        "int": 1,
+        "luk": 2
+      },
+      "move": "swim",
+      "aquatic": true,
+      "anims": {
+        "idle": {
+          "sheet": "salmon",
+          "from": 0,
+          "count": 6,
+          "fps": 4
+        },
+        "walk": {
+          "sheet": "salmon",
+          "from": 0,
+          "count": 6,
+          "fps": 6
+        },
+        "swim": {
+          "sheet": "salmon",
+          "from": 0,
+          "count": 6,
+          "fps": 10
+        },
+        "leap": {
+          "sheet": "salmon",
+          "from": 6,
+          "count": 2,
+          "fps": 10
+        },
+        "held": {
+          "sheet": "salmon",
+          "from": 8,
+          "count": 2,
+          "fps": 6
+        },
+        "attack": {
+          "sheet": "salmon",
+          "from": 10,
+          "count": 2,
+          "delays": [
+            150,
+            250
+          ]
+        },
+        "hit": {
+          "sheet": "salmon",
+          "from": 12,
+          "count": 1
+        }
+      },
+      "armor": {
+        "main": "hp"
+      }
+    }
+  ]
+}

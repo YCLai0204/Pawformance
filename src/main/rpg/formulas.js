@@ -12,25 +12,113 @@ function expNeed(level) {
   return Math.round(10 * (20 + 3 * Math.pow(level, 1.8)))
 }
 
-// ★ 數 → 倍率
-const STAR = { 1: 0.85, 2: 1, 3: 1.2 }
+// ---------------------------------------------------------------- 能力值（AP）
 
-/** 吉祥物在這個等級、還沒穿裝備時的數值。 */
-function baseStats(mascotId, level) {
-  const s = D.MASCOTS[mascotId].stars
+/**
+ * 能力值（docs/skins.md「能力加點」）：STR、DEX、INT、LUK（力量、敏捷、智力、幸運）。
+ * Lv.1 有 8 點，每升一級多 4 點，自己加；每加 1 點就直接加上 AP_GAIN 那麼多的數值，沒有乘法。
+ * 四項平均加（每項每級 1 點）的數值跟以前 ★★ 的成長一樣；每一項想加多少都可以，沒有上限。
+ */
+const AP_STATS = ['str', 'dex', 'int', 'luk']
+const AP_START = 8
+const AP_PER_LEVEL = 4
+
+// 每加 1 點，直接加多少（負的是代價）。平均加的時候這些都抵消，等於以前的 ★★（見 baseStats），
+// 所以這張表只決定「偏重某一項」好不好；數字照 scripts/rpg-sim.js 的 ap= 模擬調過（docs/skins.md「能力加點」）
+const AP_GAIN = {
+  str: { atk: 1, hp: 4, spd: -0.05 },                    // 力量：攻擊、體力；越壯越笨重，速度會慢一點
+  dex: { spd: 0.5, eva: 0.15, crit: 0.05, critDmg: 1.5 }, // 敏捷：速度、閃避、爆擊（%）
+  int: { def: 1.2, hp: 6, regen: 0.2 },                   // 智力：防禦、體力、體力回復（%）
+  luk: { crit: 0.2, critDmg: 0.4, dig: 0.3, luck: 0.3 },  // 幸運：爆擊、挖掘速度、幸運（%）
+}
+
+function apTotal(level) {
+  return AP_START + AP_PER_LEVEL * (level - 1)
+}
+
+/**
+ * 把 free 點照 weights 的比例加到 ap 上。
+ * 一次一點，給「離目標還差最多」的那一項，最後的分配最接近目標比例。
+ */
+function distributeAp(ap, free, weights) {
+  const out = { ...ap }
+  const wSum = AP_STATS.reduce((n, k) => n + Math.max(0, weights[k] || 0), 0)
+  if (!(wSum > 0)) return out
+  const total = AP_STATS.reduce((n, k) => n + out[k], 0) + free
+  for (let i = 0; i < free; i++) {
+    let best = null
+    let bestGap = -Infinity
+    for (const k of AP_STATS) {
+      if (!(weights[k] > 0)) continue
+      const gap = (weights[k] / wSum) * total - out[k]
+      if (gap > bestGap) {
+        bestGap = gap
+        best = k
+      }
+    }
+    if (!best) break // 沒有比重：留著
+    out[best]++
+  }
+  return out
+}
+
+// 以前 ★ 數的比重（★、★★、★★★ 大約 1 : 4 : 8）
+const STAR_WEIGHT = { 1: 1, 2: 4, 3: 8 }
+
+/**
+ * 原本 8 隻的預設加法：照以前的 ★ 數換算（力量看攻擊、敏捷看速度和爆擊、智力看防禦和體力、幸運看爆擊和挖寶），
+ * 每一項至少有一點比重（+4），不會有哪一項幾乎沒加、整隻變得很脆。
+ */
+function defaultAp(mascotId, level) {
+  const def = D.MASCOTS[mascotId]
+  // 造型包的角色：pack.json 的 ap 是 Lv.1 那 8 點怎麼分，照這個比例把現在的點數分完（同原本的照 ★ 數）；沒給就平均
+  if (!def.stars) {
+    const w = def.ap || { str: 1, dex: 1, int: 1, luk: 1 }
+    return distributeAp({ str: 0, dex: 0, int: 0, luk: 0 }, apTotal(level), w)
+  }
+  const s = def.stars
+  const w = (k) => STAR_WEIGHT[s[k]] || 4
+  const weights = { str: 4 + 2 * w('atk'), dex: 4 + w('spd') + w('crit'), int: 4 + w('def') + w('hp'), luk: 4 + (w('crit') + w('dig')) / 2 }
+  const zero = { str: 0, dex: 0, int: 0, luk: 0 }
+  return distributeAp(zero, apTotal(level), weights)
+}
+
+/** 以前 ★★ 的成長：四項平均加（每項 L+1 點）的時候剛好是這樣。 */
+function evenStats(level) {
   const n = level - 1
   return {
-    atk: (10 + 2.2 * n) * STAR[s.atk],
-    def: (6 + 1.4 * n) * STAR[s.def],
-    hp: (60 + 14 * n) * STAR[s.hp],
-    spd: (10 + 1.0 * n) * STAR[s.spd],
-    crit: { 1: 3, 2: 6, 3: 10 }[s.crit] + 0.1 * level,
-    critDmg: 150 + { 1: 0, 2: 5, 3: 15 }[s.crit],
-    eva: { 1: 2, 2: 4, 3: 6 }[s.spd],
-    dig: { 1: 0, 2: 10, 3: 25 }[s.dig] + 0.3 * level,
-    luck: { 1: 0, 2: 10, 3: 25 }[s.dig] + 0.3 * level,
+    atk: 10 + 2.2 * n,
+    def: 6 + 1.4 * n,
+    hp: 60 + 14 * n,
+    spd: 10 + 1.0 * n,
+    crit: 6 + 0.1 * level,
+    critDmg: 155,
+    eva: 4,
+    dig: 10 + 0.3 * level,
+    luck: 10 + 0.3 * level,
     regen: 0,
   }
+}
+
+// 這些數值不校正：平均加的時候是額外的（體力回復以前沒有）
+const AP_EXTRA = new Set(['regen'])
+
+/**
+ * 吉祥物在這個等級、照這樣加能力值、還沒穿裝備時的數值。還沒加的點數不算。
+ * 從「平均加」的數值出發，每項比平均（L+1 點）多加或少加幾點，就照 AP_GAIN 直接加減，沒有乘法；
+ * 所以四項平均加永遠等於以前的 ★★，改 AP_GAIN 只會改變「偏重某一項」的效果。
+ */
+function baseStats(level, ap) {
+  const st = evenStats(level)
+  const even = level + 1
+  for (const a of AP_STATS) {
+    const pts = Math.max(0, (ap || {})[a] || 0)
+    for (const [k, v] of Object.entries(AP_GAIN[a])) st[k] += v * (AP_EXTRA.has(k) ? pts : pts - even)
+  }
+  for (const k of Object.keys(st)) st[k] = Math.max(0, st[k])
+  st.spd = Math.max(1, st.spd)
+  st.critDmg = Math.max(100, st.critDmg)
+  return st
 }
 
 // ---------------------------------------------------------------- 敵人
@@ -166,6 +254,11 @@ function salvageYield(item) {
 module.exports = {
   expNeed,
   baseStats,
+  AP_STATS,
+  AP_GAIN,
+  apTotal,
+  distributeAp,
+  defaultAp,
   enemyStats,
   displayLevel,
   makeItem,

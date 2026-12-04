@@ -1,0 +1,247 @@
+'use strict'
+// 造型包的檢查和引擎（讀取、壞掉的造型包擋下來、造型包的地圖能打能探險能存檔）：node scripts/skin-test.js
+// 會先用 scripts/skin-sample.js 產生替代圖測試包到 .tmp/skin-test/
+const path = require('path')
+const fs = require('fs')
+const assert = require('assert')
+const { execFileSync } = require('child_process')
+
+const ROOT = path.join(__dirname, '..')
+const TMP = path.join(ROOT, '.tmp', 'skin-test')
+const S = require(path.join(ROOT, 'src', 'main', 'skins'))
+const D = require(path.join(ROOT, 'src', 'renderer', 'rpg-data'))
+const { Rpg } = require(path.join(ROOT, 'src', 'main', 'rpg', 'engine'))
+const F = require(path.join(ROOT, 'src', 'main', 'rpg', 'formulas'))
+
+fs.rmSync(TMP, { recursive: true, force: true })
+const sample = path.join(TMP, 'src', 'sample')
+execFileSync(process.execPath, [path.join(__dirname, 'skin-sample.js'), sample], { stdio: 'ignore' })
+
+// ---------------------------------------------------------------- 檢查
+
+const good = S.validatePack(sample)
+assert(good.ok, `替代圖測試包要通過：${good.errors.join('；')}`)
+assert(good.pack.maps.some((m) => m.id === 'sample:island'), 'id 加上造型包的名字')
+assert.strictEqual(good.pack.characters[0].map, 'sample:island')
+assert.strictEqual(good.pack.characters[0].move, 'walk')
+// 替代圖測試包要涵蓋的情況（skin-sample.js 開頭的清單）
+const pc = Object.fromEntries(good.pack.characters.map((c) => [c.id, c]))
+assert.strictEqual(pc['sample:bird'].move, 'fly', 'move 沒寫、有 fly 動作就是飛的')
+assert.strictEqual(pc['sample:fish'].move, 'swim')
+assert.strictEqual(pc['sample:fish'].aquatic, true, '魚一直待在水裡')
+assert.strictEqual(pc['sample:bird'].aquatic, false, '沒寫 aquatic 就是 false')
+assert(!pc['sample:fish'].anims.attack && !pc['sample:fish'].anims.hit, '有沒有攻擊、被打動作的角色')
+assert(pc['sample:swordsman'].anims.run && pc['sample:swordsman'].anims.climb, '有跑步、爬牆的角色')
+assert(good.pack.sheets.slimeleft.faceLeft && good.pack.sheets.slimeleft.anchorY === 6, '有面向左、腳底有空白的圖')
+const slime = good.pack.maps.find((m) => m.id === 'sample:island').layers[0].enemies[0]
+assert.deepStrictEqual(slime.anims.idle.frames, [0, 1, 2, 1], 'frames 列格子')
+assert.deepStrictEqual(slime.anims.attack.delays, [150, 80, 250], '每格不一樣長')
+assert(slime.anims.attack, '有攻擊動作的怪物')
+const idleOnly = good.pack.maps.find((m) => m.id === 'sample:island').layers[1].enemies[2]
+assert.deepStrictEqual(Object.keys(idleOnly.anims), ['idle'], '只有站著動作的怪物')
+const sea = good.pack.maps.find((m) => m.id === 'sample:sea')
+assert(sea.base === 'water' && !sea.colors && !sea.accIcons && !sea.materials.common.icon, '什麼都沒給的地圖')
+assert(sea.layers[0].treasures[0].icon && !sea.layers[0].treasures[3].icon, '一半收藏品沒給圖示')
+assert(!pc['sample:fish'].weapon.icons, '裝備沒給圖示')
+// 好幾個版本（清單）：第一個是主要的，其他的在 alts
+const swAttack = pc['sample:swordsman'].anims.attack
+assert(swAttack.frames && swAttack.alts && swAttack.alts.length === 1, '劍士的攻擊有兩個版本')
+assert.deepStrictEqual(swAttack.alts[0].frames, [8, 7, 6])
+assert(pc['sample:swordsman'].anims.idle.alts, '劍士的站著有兩個版本')
+assert(slime.anims.attack.alts && slime.anims.attack.alts[0].delays, '怪物的攻擊也可以有好幾個版本')
+
+/** 複製一份測試包，改 pack.json 之後檢查，回傳錯誤訊息。 */
+function broken(name, edit, extra) {
+  const dir = path.join(TMP, 'src', name)
+  fs.cpSync(sample, dir, { recursive: true })
+  const p = JSON.parse(fs.readFileSync(path.join(dir, 'pack.json'), 'utf8'))
+  edit(p, dir)
+  fs.writeFileSync(path.join(dir, 'pack.json'), JSON.stringify(p))
+  if (extra) extra(dir)
+  const r = S.validatePack(dir)
+  return r
+}
+const fails = (name, edit, word, extra) => {
+  const r = broken(name, edit, extra)
+  assert(!r.ok, `${name}：應該擋下來`)
+  assert(r.errors.some((e) => e.includes(word)), `${name}：錯誤訊息要提到「${word}」，實際是 ${r.errors.join('；')}`)
+}
+fails('bad-id', (p) => { p.id = 'Bad ID!' }, 'id')
+fails('format', (p) => { p.format = 2 }, 'format')
+fails('escape', (p) => { p.sheets.icons.file = '../../../secret.png' }, '資料夾裡面')
+fails('absolute', (p) => { p.sheets.icons.file = 'C:\\Windows\\win.ini' }, '資料夾裡面')
+fails('not-png', (p) => { p.sheets.icons.file = 'pack.json' }, 'PNG')
+fails('fake-png', (p) => { p.sheets.icons.file = 'images/fake.png' }, '不是 PNG', (dir) => fs.writeFileSync(path.join(dir, 'images', 'fake.png'), 'hello'))
+fails('no-idle', (p) => { delete p.characters[0].anims.idle }, 'idle')
+fails('bad-frame', (p) => { p.characters[0].anims.walk.from = 999 }, '格子編號')
+fails('missing-sheet', (p) => { p.maps[0].layers[0].enemies[0].anims.idle.sheet = 'nope' }, 'nope')
+fails('four-layers', (p) => { p.maps[0].layers.pop() }, '剛好 5 個')
+fails('three-treasures', (p) => { p.maps[0].layers[1].treasures.pop() }, '剛好 4 個')
+fails('dup-enemy', (p) => { p.maps[0].layers[1].enemies[0].id = p.maps[0].layers[0].enemies[0].id }, '重複')
+fails('bad-base', (p) => { p.maps[0].base = 'space' }, 'sky')
+fails('bad-map', (p) => { p.characters[0].map = 'nowhere' }, 'nowhere')
+fails('long-name', (p) => { p.maps[0].name = '很'.repeat(50) }, '太長')
+fails('fly-no-anim', (p) => { p.characters[0].move = 'fly' }, 'fly')
+fails('bad-aquatic', (p) => { p.characters[3].aquatic = 'yes' }, 'aquatic')
+fails('walk-aquatic', (p) => { p.characters[0].aquatic = true }, 'aquatic')
+fails('bad-delays', (p) => { p.characters[0].anims.walk.delays = [100, 100] }, 'delays')
+fails('tiny-delay', (p) => { p.characters[1].anims.idle.delays = [1, 100] }, 'delays')
+fails('empty-variants', (p) => { p.characters[0].anims.walk = [] }, '版本')
+fails('too-many-variants', (p) => { p.characters[0].anims.walk = Array(9).fill(p.characters[0].anims.walk) }, '版本')
+fails('bad-variant', (p) => { p.characters[0].anims.walk = [p.characters[0].anims.walk, { sheet: 'nope' }] }, 'walk[1]')
+fails('bad-ap', (p) => { p.characters[0].ap = { str: -1 } }, 'ap')
+fails('float-ap', (p) => { p.characters[0].ap = { str: 2.5, dex: 5.5 } }, 'ap')
+// ap 是 Lv.1 的 8 點怎麼分：加起來剛好 8 照寫的；舊的比重照比例換成 8 點（不提醒）；都是 0 就平均
+{
+  const r = broken('ap-weights', (p) => { p.characters[0].ap = { str: 100, dex: 50, int: 0, luk: 0 } })
+  assert(r.ok && !r.warnings.some((w) => w.includes('.ap')), 'ap 舊的比重：照比例換，不提醒')
+  assert.deepStrictEqual(r.pack.characters[0].ap, { str: 5, dex: 3, int: 0, luk: 0 })
+  const z = broken('ap-zero', (p) => { p.characters[0].ap = { str: 0 } })
+  assert(z.ok && z.pack.characters[0].ap === null, 'ap 都是 0：平均')
+}
+for (const w of [{ str: 3, dex: 1, int: 2, luk: 1 }, { str: 1, dex: 1, int: 1, luk: 1 }, { str: 9, dex: 9, int: 9, luk: 1 }]) {
+  const a = S.apToStart(w)
+  assert.strictEqual(a.str + a.dex + a.int + a.luk, S.AP_START, `換成 8 點：${JSON.stringify(w)}`)
+}
+fails('not-json', () => {}, '讀不懂', (dir) => fs.writeFileSync(path.join(dir, 'pack.json'), '{ oops'))
+fails('big-json', () => {}, '太大', (dir) => fs.writeFileSync(path.join(dir, 'pack.json'), ' '.repeat(1024 * 1024 + 10)))
+// 資料夾裡的捷徑（junction）指到外面：圖片不能透過它讀到造型包外面的檔案
+const outside = path.join(TMP, 'outside')
+fs.mkdirSync(outside, { recursive: true })
+fs.copyFileSync(path.join(sample, 'images', 'items', 'icons.png'), path.join(outside, 'icons.png'))
+fails('junction', (p) => { p.sheets.icons.file = 'link/icons.png' }, '捷徑', (dir) => fs.symlinkSync(outside, path.join(dir, 'link'), 'junction'))
+// 不認得的動作只是警告，不會擋下來
+const warn = broken('extra-anim', (p) => { p.characters[0].anims.dance = p.characters[0].anims.idle })
+assert(warn.ok && warn.warnings.some((w) => w.includes('dance')), '不認得的動作只警告')
+// 文字裡的控制字元拿掉
+const ctrl = broken('ctrl', (p) => { p.name = '測試\u0007包' })
+assert(ctrl.ok && ctrl.pack.name === '測試包')
+// 挑版本（skin-art.js 在瀏覽器裡跑，這裡給它一個假的 window）
+global.window = {}
+require(path.join(ROOT, 'src', 'renderer', 'skin-art.js'))
+const SA = global.window.SkinArt
+const twoAttacks = { frames: [0, 1, 2], fps: 10, alts: [{ frames: [5, 6], fps: 10 }] }
+const picked = new Set()
+for (let seed = 0; seed < 40; seed++) picked.add(SA.variant(twoAttacks, 0.05, true, seed).anim.frames[0])
+assert.deepStrictEqual([...picked].sort(), [0, 5], '一次性的動作照 seed 挑，兩個版本都挑得到')
+assert.strictEqual(SA.variant(twoAttacks, 0.05, true, 3).anim, SA.variant(twoAttacks, 0.25, true, 3).anim, '同一次出手中途不換版本')
+const loopPicks = new Set()
+for (let t = 0; t < 30; t += 0.3) loopPicks.add(SA.variant(twoAttacks, t, false).anim.frames[0])
+assert.strictEqual(loopPicks.size, 2, '一直循環的動作每播完一輪換一次，兩個版本都會輪到')
+const single = { frames: [0], fps: 8 }
+assert.strictEqual(SA.variant(single, 1, true, 5).anim, single, '只有一個版本就是它')
+console.log('檢查 OK')
+
+// ---------------------------------------------------------------- 匯入、列表、刪除
+
+const userData = path.join(TMP, 'userData')
+const imp = S.importPack(sample, userData)
+assert(imp.ok && imp.id === 'sample' && !imp.replaced)
+assert(fs.existsSync(path.join(userData, 'skins', 'sample', 'images', 'items', 'icons.png')))
+const imp2 = S.importPack(sample, userData)
+assert(imp2.ok && imp2.replaced, '同一個 id 再匯入一次是換掉')
+const badImp = S.importPack(path.join(TMP, 'src', 'escape'), userData)
+assert(!badImp.ok && !fs.existsSync(path.join(userData, 'skins', 'escape')), '有問題的不會被複製進來')
+let loaded = S.loadPacks(userData)
+assert.strictEqual(loaded.packs.length, 1)
+assert(loaded.list[0].ok && loaded.list[0].enabled)
+assert.strictEqual(S.loadPacks(userData, ['sample']).packs.length, 0, '停用的不載入')
+const url = S.sheetDataUrl(userData, loaded.packs, 'sample', 'icons')
+assert(url && url.startsWith('data:image/png;base64,'))
+assert.strictEqual(S.sheetDataUrl(userData, loaded.packs, 'sample', '../pack'), null, '只給登記過的圖')
+assert.strictEqual(S.sheetDataUrl(userData, loaded.packs, 'nope', 'icons'), null)
+// 載入之後有人在資料夾裡放捷徑換掉圖：也讀不到外面的
+const sneaky = JSON.parse(JSON.stringify(loaded.packs))
+sneaky[0].sheets.icons.file = 'link/icons.png'
+fs.symlinkSync(outside, path.join(userData, 'skins', 'sample', 'link'), 'junction')
+assert.strictEqual(S.sheetDataUrl(userData, sneaky, 'sample', 'icons'), null, '透過捷徑的圖讀不到')
+fs.unlinkSync(path.join(userData, 'skins', 'sample', 'link'))
+assert.strictEqual(S.removePack('../..', userData), false, '名字不合法的不刪')
+console.log('匯入 OK')
+
+// ---------------------------------------------------------------- 引擎：造型包的地圖能打、能探險、能存檔
+
+D.addPack(loaded.packs[0])
+D.addPack(loaded.packs[0]) // 加兩次也不會重複
+assert.strictEqual(D.REGION_ORDER.filter((r) => r === 'sample:island').length, 1)
+assert.deepStrictEqual(D.REGIONS['sample:island'].mascots, ['sample:swordsman', 'sample:archer', 'sample:bird'])
+assert.deepStrictEqual(D.REGIONS['sample:sea'].mascots, ['sample:fish'])
+let seed = 7
+const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)
+let clock = 0
+const rpg = new Rpg({ random, now: () => clock })
+rpg.setActive('sample:swordsman')
+assert.strictEqual(rpg.region(), 'sample:island')
+assert.deepStrictEqual(rpg.mascot().ap, { str: 4, dex: 1, int: 2, luk: 1 }, '造型包的角色 Lv.1 照 pack.json 的 ap')
+{
+  // 重新設定「照預設」：照 Lv.1 的比例把現在的點數全部分完（同原本的吉祥物）
+  const d = F.defaultAp('sample:swordsman', 30)
+  assert.strictEqual(d.str + d.dex + d.int + d.luk, F.apTotal(30), 'Lv.30 的點數全部分完')
+  assert(d.str > d.int && d.int > d.dex, '照 4：1：2：1 的比例')
+}
+rpg.dispatchAll(8)
+assert(rpg.state.mascots['sample:archer'].exped, '同地圖的造型包角色可以派探險')
+let battles = 0
+for (let t = 0; t < 30 * 3600; t += 5) {
+  clock += 5000
+  for (const e of rpg.tick(5, 'active')) if (e.type === 'battle') {
+    battles++
+    assert(e.battle.enemy.id.startsWith('sample:'), '打的是造型包的怪物')
+  }
+  const m = rpg.mascot()
+  const free = F.apTotal(m.level) - F.AP_STATS.reduce((n, k) => n + m.ap[k], 0)
+  if (free > 0) rpg.addAp({ str: free })
+}
+const s = rpg.state
+assert(battles > 100, `30 小時要打很多場（${battles}）`)
+assert(rpg.mascot().level > 10)
+const packItems = [...s.bag, ...s.pending].filter((it) => it.region === 'sample:island')
+assert(packItems.length > 0, '掉造型包地圖的裝備')
+const excl = packItems.find((it) => it.owner === 'sample:swordsman')
+if (excl) assert(['木劍', '鐵劍', '鋼劍', '秘銀劍', '黃金劍', '布衣', '皮甲', '鎖甲', '秘銀甲', '黃金甲'].includes(excl.name), `專屬裝備用造型包的名字（${excl.name}）`)
+assert(Object.keys(s.collection).some((id) => id.startsWith('sample:')), '探險挖到造型包的收藏品')
+assert(s.materials['sample:island:common'] > 0, '探險挖到造型包的材料')
+const v = rpg.view()
+assert(v.visible.regions.includes('sample:island') && v.visible.mascots.includes('sample:archer'))
+// 存檔再讀
+const saved = JSON.parse(JSON.stringify(rpg.toJSON()))
+const rpg2 = new Rpg({ random, now: () => clock })
+rpg2.load(saved)
+rpg2.setActive('sample:swordsman')
+assert.strictEqual(rpg2.mascot().level, rpg.mascot().level)
+assert.strictEqual(rpg2.state.bag.length, s.bag.length)
+// 第二張地圖（借水域）的角色也能打、能探險
+const fish = new Rpg({ random, now: () => clock })
+fish.setActive('sample:fish')
+assert.strictEqual(fish.region(), 'sample:sea')
+let fishBattles = 0
+for (let t = 0; t < 5 * 3600; t += 5) for (const e of fish.tick(5, 'active')) if (e.type === 'battle') {
+  fishBattles++
+  assert(e.battle.enemy.id.startsWith('sample:sea') || e.battle.enemy.id.startsWith('sample:seaboss'), '打的是第二張地圖的怪物')
+}
+assert(fishBattles > 20)
+console.log(`引擎 OK（打了 ${battles} 場，Lv.${rpg.mascot().level}，造型包裝備 ${packItems.length} 件，收藏 ${Object.keys(s.collection).filter((id) => id.startsWith('sample:')).length} 種）`)
+
+// 造型包拿掉之後讀檔：進度、裝備都收著，不會壞
+assert(S.removePack('sample', userData))
+assert.strictEqual(S.loadPacks(userData).packs.length, 0)
+
+// 編輯器：檔名換成可以當 id、檔名的樣子（中文、空白、大寫都換掉）
+const { safeName } = require('../src/main/skin-editor')
+assert.strictEqual(safeName('Hero Walk 01.PNG'), 'hero-walk-01')
+assert.strictEqual(safeName('中文.png'), 'image', '全部換掉了就用預設的')
+assert.strictEqual(safeName('_x_'), 'x')
+assert.strictEqual(safeName('../../evil'), 'evil', '不會留下路徑')
+// 邊改邊檢查：還沒存的內容（raw）照一樣的規則檢查，每個問題帶著是哪一欄（path）；磁碟上的不受影響
+{
+  const raw = JSON.parse(fs.readFileSync(path.join(sample, 'pack.json'), 'utf8'))
+  raw.characters[0].name = ''
+  raw.maps[0].layers[1].treasures.pop()
+  const r = S.validatePack(sample, { raw, paths: true, maxErrors: 300 })
+  assert(!r.ok)
+  assert(r.problems.some((x) => x.path === 'characters[0].name' && x.msg.includes('一定要填')), '名字空的：哪一欄')
+  assert(r.problems.some((x) => x.path === 'maps[0].layers[1].treasures'), '收藏品少一個：哪一欄')
+  assert(S.validatePack(sample).ok && !S.validatePack(sample).problems, '磁碟上的照樣沒問題；沒要 paths 就不給')
+}
+console.log('編輯器 OK')
+console.log('全部通過')

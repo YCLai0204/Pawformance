@@ -21,6 +21,8 @@ contextBridge.exposeInMainWorld('crabAPI', {
   dropOnDisplay: (id) => ipcRenderer.send('drop-on-display', id),
   getLayout: () => ipcRenderer.invoke('get-layout'),
   getConfig: () => ipcRenderer.invoke('get-config'),
+  packs: () => ipcRenderer.invoke('mascot:packs'),
+  skinSheet: (packId, sheetId) => ipcRenderer.invoke('mascot:sheet', packId, sheetId),
   setInteractive: (value) => ipcRenderer.send('set-interactive', value),
   setHotZone: (zone) => ipcRenderer.send('hot-zone', zone),
   showMenu: () => ipcRenderer.send('show-menu'),

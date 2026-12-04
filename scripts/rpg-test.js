@@ -308,4 +308,167 @@ h2.load({ settings: { title: 'kill1000' }, achievements: { kill100: 5, nope: 1 }
 assert.strictEqual(h2.state.settings.title, 'auto', '沒達成的稱號改回自動')
 assert.deepStrictEqual(Object.keys(h2.state.achievements), ['kill100'], '不認識的成就丟掉')
 assert.strictEqual(h2.state.counters.expeds, 0)
+
+// 能力值（STR、DEX、INT、LUK）
+const F = require(path.join(__dirname, '..', 'src', 'main', 'rpg', 'formulas'))
+const sumAp = (p) => F.AP_STATS.reduce((n, k) => n + p[k], 0)
+const pt = new Rpg({ random, now: () => 1 })
+pt.setActive('bear')
+const pm = pt.mascot()
+assert.deepStrictEqual(pm.ap, F.defaultAp('bear', 1), '新的存檔照 ★ 數給預設加法')
+assert.strictEqual(sumAp(pm.ap), 8, 'Lv.1 有 8 點')
+// 加 1 點就直接加數值，沒有乘法；四項平均加跟以前 ★★ 的成長一樣
+const b0 = F.baseStats(10, { str: 0, dex: 0, int: 0, luk: 0 })
+const b1 = F.baseStats(10, { str: 1, dex: 0, int: 0, luk: 0 })
+assert(Math.abs(b1.atk - b0.atk - F.AP_GAIN.str.atk) < 1e-9, '力量 +1 → 攻擊直接加上去')
+assert(Math.abs(b1.hp - b0.hp - F.AP_GAIN.str.hp) < 1e-9, '力量 +1 → 體力直接加上去')
+const even = F.baseStats(60, { str: 61, dex: 61, int: 61, luk: 61 })
+assert(Math.abs(even.atk - (10 + 2.2 * 59)) < 1e-9 && Math.abs(even.hp - (60 + 14 * 59)) < 1e-9, '平均加 = 以前的 ★★')
+assert(Math.abs(even.def - (6 + 1.4 * 59)) < 1e-9 && Math.abs(even.spd - (10 + 59)) < 1e-9)
+// 重新設定要花收藏點數（等級 × 10），點數不夠就不行
+pt.state.points = 5
+assert.strictEqual(pt.resetAp('clear').ok, false, '收藏點數不夠')
+assert.deepStrictEqual(pm.ap, F.defaultAp('bear', 1), '沒重設成功，能力值不變')
+pt.state.points = 25
+assert.strictEqual(pt.resetAp('oops').ok, false, '不認識的方式不理')
+assert.strictEqual(pt.resetAp('clear').ok, true)
+assert.strictEqual(pt.state.points, 15, 'Lv.1 重設花 10 點')
+assert.strictEqual(pt.apInfo().free, 8)
+// 加點：按「確定」時一次送一整組；不能減、沒有單項上限、不能超過剩下的點數
+assert.strictEqual(pt.addAp({ str: 6 }).ok, true)
+assert.strictEqual(pm.ap.str, 6, '沒有單項上限，想加多少都可以')
+assert.strictEqual(pt.addAp({ str: -1 }).ok, false, '不能減')
+assert.strictEqual(pt.addAp({ nope: 1 }).ok, false, '不認識的能力值不理')
+assert.strictEqual(pt.addAp({ dex: 0.5 }).ok, false, '不是整數不理')
+assert.strictEqual(pt.addAp({}).ok, false, '沒加東西不理')
+assert.strictEqual(pt.addAp('str').ok, false, '格式不對不理')
+assert.strictEqual(pt.addAp({ dex: 2, int: 1 }).ok, false, '超過剩下的點數，整組都不加')
+assert.strictEqual(pm.ap.dex + pm.ap.int, 0)
+// 預覽：算加完的數值，但不會真的加
+const apBefore = { ...pm.ap }
+const stBefore = pt.stats()
+const apPv = pt.previewAp({ dex: 1, int: 1 })
+assert.strictEqual(apPv.ok, true)
+assert(Math.abs(apPv.stats.def - stBefore.def - F.AP_GAIN.int.def) < 1e-9, '預覽：智力 +1 的防禦')
+assert(Math.abs(apPv.stats.spd - stBefore.spd - F.AP_GAIN.dex.spd) < 1e-9, '預覽：敏捷 +1 的速度')
+assert.deepStrictEqual(pm.ap, apBefore, '預覽不會改到能力值')
+assert.strictEqual(pt.stats().def, stBefore.def, '預覽完數值照舊')
+assert.strictEqual(pt.previewAp({ dex: 5 }).ok, false, '預覽超過剩下的點數不算')
+assert.strictEqual(pt.previewAp({ dex: -1 }).ok, false)
+assert.strictEqual(pt.addAp({ dex: 1, int: 1 }).ok, true)
+assert.strictEqual(pt.apInfo().free, 0)
+assert.strictEqual(pt.addAp({ luk: 1 }).ok, false, '點數用完了')
+// 恢復預設也要花點數
+assert.strictEqual(pt.resetAp('default').ok, true)
+assert.deepStrictEqual(pm.ap, F.defaultAp('bear', 1))
+assert.strictEqual(pt.state.points, 5)
+pt.state.points = 100
+pt.resetAp('clear')
+pt.addAp({ str: 2, int: 2 })
+// 升級：不會自動加，新的點數留著自己加
+pt.gainExp(F.expNeed(1))
+assert.strictEqual(pm.level, 2)
+assert.strictEqual(pt.apInfo().free, 4 + 4, '升一級多 4 點，留著')
+const hpBefore = pt.stats().maxHp
+pt.addAp({ str: 1 })
+assert(Math.abs(pt.stats().maxHp - hpBefore - F.AP_GAIN.str.hp) < 1e-9, '加了馬上生效')
+pt.gainExp(1e7)
+assert.strictEqual(pm.level, D.LEVEL_CAP)
+assert.strictEqual(sumAp(pm.ap), 5, '升到滿等也不會自動加')
+pt.addAp({ str: pt.apInfo().free })
+assert.strictEqual(pm.ap.str, F.apTotal(D.LEVEL_CAP) - 2, '剩下的全部加到力量')
+// 轉生回 Lv.1：照比例縮回 8 點
+pt.rebirth()
+assert.strictEqual(pm.level, 1)
+assert.strictEqual(sumAp(pm.ap), 8)
+assert(pm.ap.str >= 7 && pm.ap.dex === 0 && pm.ap.luk === 0, '比例跟轉生前差不多')
+// 存檔：舊存檔沒有能力值就補預設、壞掉的也補預設、正常的照讀、開發中的舊格式丟掉
+const pt3 = new Rpg({ random, now: () => 1 })
+pt3.load({ mascots: { crab: { level: 30, points: { atk: 3 }, autoPoints: true }, bear: { level: 10, ap: { str: 'x' } }, bird: { level: 5, ap: { str: 8, dex: 2, int: 0, luk: 1 } } } })
+assert.deepStrictEqual(pt3.state.mascots.crab.ap, F.defaultAp('crab', 30))
+assert.strictEqual(pt3.state.mascots.crab.points, undefined)
+assert.strictEqual(pt3.state.mascots.crab.autoPoints, undefined)
+assert.deepStrictEqual(pt3.state.mascots.bear.ap, F.defaultAp('bear', 10))
+assert.deepStrictEqual(pt3.state.mascots.bird.ap, { str: 8, dex: 2, int: 0, luk: 1 }, 'Lv.5 有 24 點，照讀')
+pt3.load({ mascots: { salmon: { level: 1, ap: { str: 40, dex: 40, int: 40, luk: 0 } } } })
+assert.strictEqual(sumAp(pt3.state.mascots.salmon.ap), 8, '改過的存檔點數太多會照比例縮回來')
+console.log('能力值 OK')
+// 關掉角色、地圖（設定的「造型包」分頁）
+const hd = new Rpg({ random, now: () => 1 })
+hd.setActive('crab')
+hd.setHidden({ mascots: ['bird', 'spoonbill', 'bear', 'nope'], regions: ['sky', 'nope'] })
+assert.deepStrictEqual(hd.visibleMascots(), D.MASCOT_ORDER.filter((id) => !['bird', 'spoonbill', 'bear'].includes(id)), '不認得的 id 不理')
+assert.deepStrictEqual(hd.visibleRegions(), ['land', 'water'])
+assert.deepStrictEqual(hd.view().visible.regions, ['land', 'water'])
+assert.strictEqual(hd.startExpedition('bear', 1).ok, false, '藏起來的不能派探險')
+hd.dispatchAll(1)
+assert.strictEqual(hd.state.mascots.bear.exped, null, '一鍵派出去會跳過藏起來的')
+assert(hd.state.mascots.turtle.exped, '看得到的照樣派')
+// 探險中被藏起來：時間停住，打開之後接著走
+hd.setHidden({})
+assert.strictEqual(hd.startExpedition('bear', 1).ok, true)
+const bearLeft = hd.state.mascots.bear.exped.left
+hd.setHidden({ mascots: ['bear'] })
+hd.tick(600, 'idle')
+assert.strictEqual(hd.state.mascots.bear.exped.left, bearLeft, '藏起來的探險時間停住')
+assert(hd.state.mascots.turtle.exped.left < 3600, '看得到的照樣走')
+assert.strictEqual(hd.recallExpedition('bear').ok, false, '藏起來的不能叫回來')
+hd.setHidden({})
+hd.tick(600, 'idle')
+assert(hd.state.mascots.bear.exped.left < bearLeft, '打開之後接著走')
+
+// 存檔裡認不得的（造型包被拿掉）：原封不動留著，裝回來就回來
+const gh = new Rpg({ random, now: () => 1 })
+const ghostItem = (id, extra) => ({ id, kind: 'acc', owner: null, region: 'ghost', layer: 0, cycle: 0, power: 1, rarity: 1, name: '幽靈飾品', main: { stat: 'luck', value: 1 }, subs: [], plus: 0, ...extra })
+gh.load({
+  mascots: {
+    crab: { level: 5, equip: { acc1: ghostItem(901) } },
+    'pack:hero': { level: 12, kills: 7, whatever: { a: 1 } },
+  },
+  bag: [ghostItem(902), ghostItem(903, { kind: 'weapon', owner: 'pack:hero' })],
+  pending: [ghostItem(904)],
+  explore: { ghost: { cycle: 1, layer: 2, digs: 3 } },
+  materials: { ghostmat: 5 },
+  collection: { 'ghost-tr': 2 },
+  nextId: 1000,
+})
+assert.strictEqual(gh.state.mascots.crab.equip.acc1, null, '穿著認不得的裝備：先脫下來收著')
+assert.deepStrictEqual(gh.state.stash.map((x) => x.id).sort(), [901, 902, 903, 904], '認不得的裝備都收進 stash')
+assert.strictEqual(gh.state.bag.length, 0)
+assert.deepStrictEqual(gh.state.mascots['pack:hero'], { level: 12, kills: 7, whatever: { a: 1 } }, '認不得的角色原封不動')
+assert.deepStrictEqual(gh.state.explore.ghost, { cycle: 1, layer: 2, digs: 3 })
+assert.strictEqual(gh.state.materials.ghostmat, 5)
+assert.strictEqual(gh.state.collection['ghost-tr'], 2)
+assert.deepStrictEqual(gh.view().visible.mascots, D.MASCOT_ORDER, '認不得的角色不會出現在清單')
+gh.tick(60, 'active') // 跑一下也不會壞
+// 存起來再讀（造型包還是沒裝）：照樣留著
+const ghSave = JSON.parse(JSON.stringify(gh.toJSON()))
+assert.strictEqual(ghSave.stash.length, 4)
+assert(ghSave.mascots['pack:hero'])
+// 造型包裝回來（這裡假裝 ghost 地圖又認得了）：裝備放回背包，屬於還不認得的角色的照樣收著
+D.REGIONS.ghost = { id: 'ghost', name: '幽靈地圖', mascots: [] }
+try {
+  const gh2 = new Rpg({ random, now: () => 1 })
+  gh2.load(ghSave)
+  assert.deepStrictEqual(gh2.state.bag.map((x) => x.id).sort(), [901, 902, 904], '認得了就放回背包')
+  assert.deepStrictEqual(gh2.state.stash.map((x) => x.id), [903], '主人還認不得的照樣收著')
+} finally {
+  delete D.REGIONS.ghost
+}
+// 認得了但背包、暫存區都滿：放不下的繼續收著，不會超過暫存區的上限
+D.REGIONS.ghost = { id: 'ghost', name: '幽靈地圖', mascots: [] }
+try {
+  const full = JSON.parse(JSON.stringify(ghSave))
+  const filler = (id) => ({ id, kind: 'acc', owner: null, region: 'sky', layer: 0, cycle: 0, power: 1, rarity: 0, name: '填', main: { stat: 'luck', value: 1 }, subs: [], plus: 0 })
+  full.bag = Array.from({ length: D.BAG_SIZE }, (_, i) => filler(2000 + i))
+  full.pending = Array.from({ length: D.PENDING_SIZE - 1 }, (_, i) => filler(3000 + i))
+  const gh3 = new Rpg({ random, now: () => 1 })
+  gh3.load(full)
+  assert.strictEqual(gh3.state.bag.length, D.BAG_SIZE)
+  assert.strictEqual(gh3.state.pending.length, D.PENDING_SIZE, '暫存區放到滿為止')
+  assert.strictEqual(gh3.state.stash.length, 3, '放不下的繼續收著（3 件認得的 + 1 件主人還認不得的 - 放進暫存區的 1 件）')
+} finally {
+  delete D.REGIONS.ghost
+}
+console.log('關掉角色、地圖、認不得的存檔 OK')
 console.log('全部通過')

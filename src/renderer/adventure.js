@@ -13,6 +13,9 @@ const Art = window.RpgArt
 let S = null                 // 主程序送來的狀態（engine.js 的 view() 再加上幾個欄位）
 let tab = 'char'
 const ui = {
+  apAdd: {},                 // 能力值：按了「＋」還沒按「確定」的點數 { str: 2, ... }
+  apAddFor: null,            // 上面那些是哪一隻的（換角色就清掉）
+  apPreview: null,           // 加完之後的數值（主程序算的預覽）：{ key, stats }
   bagGroup: 'all',           // 'all' 全部 | 'excl' 專屬 | 'acc' 通用
   bagWho: '',                // 專屬：哪一隻；通用：哪張地圖
   bookRegion: null,          // 圖鑑看哪張地圖（沒選就是現在這隻的地圖）
@@ -91,6 +94,12 @@ function mascotThumb(id, size) {
   const key = `${id}|${size}`
   if (thumbs.has(key)) return thumbs.get(key)
   const px = Math.round(size * Math.max(1, window.devicePixelRatio || 1))
+  // 造型包的角色：站著那個動作的第一格（SkinArt 自己快取；圖還沒載入是空的，載入好會重畫）
+  const def = D.MASCOTS[id]
+  if (def && def.pack) {
+    const a = def.anims.idle
+    return SkinArt.icon(def.pack, a.sheet, a.frames[0], px)
+  }
   let url = ''
   try {
     if (id === 'crab') url = window.CrabArt.renderIcon(px)
@@ -102,10 +111,48 @@ function mascotThumb(id, size) {
 }
 
 const dpr = () => Math.max(1, window.devicePixelRatio || 1)
-const enemyIcon = (id, size) => Art.icon('enemy', D.ENEMIES[id].art, Math.round(size * dpr()))
-const treasureIcon = (id, size, silhouette) => Art.icon('treasure', D.TREASURES[id].art, Math.round(size * dpr()), silhouette ? { silhouette } : {})
-const gearIcon = (it, size) => Art.icon('gear', it, Math.round(size * dpr()))
-const matIcon = (id, size) => Art.icon('material', id, Math.round(size * dpr()))
+// 造型包的東西用造型包的圖（SkinArt）；造型包沒給圖示的，用原本的畫法代替
+const PACK_TREASURE_FALLBACK = { shape: 'jade', c: ['#c9ccd3', '#ffffff'] }
+function enemyIcon(id, size) {
+  const art = D.ENEMIES[id].art
+  if (art.pack) {
+    const a = art.anims.idle
+    return SkinArt.icon(art.pack, a.sheet, a.frames[0], Math.round(size * dpr()))
+  }
+  return Art.icon('enemy', art, Math.round(size * dpr()))
+}
+function treasureIcon(id, size, silhouette) {
+  const art = D.TREASURES[id].art
+  if (art.pack && art.icon) return SkinArt.icon(art.pack, art.icon.sheet, art.icon.frame, Math.round(size * dpr()), silhouette)
+  return Art.icon('treasure', art.pack ? PACK_TREASURE_FALLBACK : art, Math.round(size * dpr()), silhouette ? { silhouette } : {})
+}
+function gearIcon(it, size) {
+  const px = Math.round(size * dpr())
+  const reg = D.REGIONS[it.region]
+  // 專屬裝備：那個角色每一層的圖；飾品：那張地圖每一層的圖
+  const ic = it.kind === 'acc'
+    ? reg && reg.accIcons && reg.accIcons[it.layer]
+    : D.MASCOTS[it.owner] && D.MASCOTS[it.owner][it.kind] && D.MASCOTS[it.owner][it.kind].icons && D.MASCOTS[it.owner][it.kind].icons[it.layer]
+  const pack = it.kind === 'acc' ? reg && reg.pack : D.MASCOTS[it.owner] && D.MASCOTS[it.owner].pack
+  if (pack && ic) return SkinArt.icon(pack, ic.sheet, ic.frame, px)
+  // 沒給圖：照造型包地圖借的天空／大地／水域畫
+  return Art.icon('gear', reg && reg.base ? { ...it, region: reg.base } : it, px)
+}
+/** 材料 id → { 圖示、借哪一種原本的材料的畫法 }（造型包的材料 id 是「地圖 id:common / rare」）。 */
+function matIcon(id, size) {
+  const px = Math.round(size * dpr())
+  for (const r of D.REGION_ORDER) {
+    const reg = D.REGIONS[r]
+    if (!reg.pack) continue
+    for (const k of ['common', 'rare']) {
+      if (reg.materials[k].id !== id) continue
+      const ic = reg.materials[k].icon
+      if (ic) return SkinArt.icon(reg.pack, ic.sheet, ic.frame, px)
+      return Art.icon('material', D.REGIONS[reg.base].materials[k].id, px)
+    }
+  }
+  return Art.icon('material', id, px)
+}
 
 function img(url, size, alt = '') {
   return url ? `<img src="${url}" width="${size}" height="${size}" alt="${esc(alt)}" />` : ''
@@ -144,6 +191,10 @@ function toast(text) {
 function me() {
   return S.mascots[S.active]
 }
+
+/** 看得到的角色和地圖（設定的「造型包」分頁可以一個一個關；材料、背包、圖鑑的總數照樣算全部的）。 */
+const vMascots = () => (S.visible ? S.visible.mascots : D.MASCOT_ORDER)
+const vRegions = () => (S.visible ? S.visible.regions : D.REGION_ORDER)
 
 /**
  * 倒數（休息、下一隻敵人、下一次挖到）：主程序每 5 秒才送一次狀態，中間這邊自己每秒扣，
@@ -215,6 +266,7 @@ function renderHero() {
   $('#off-banner').hidden = !!S.enabled
   $('#bag-dot').hidden = !(S.bagAlert || u.gear || S.pending.length)
   $('#book-dot').hidden = !u.book
+  $('#char-dot').hidden = !(m.apInfo.free > 0)
   $('#tab-dev').hidden = !S.dev
 }
 
@@ -271,11 +323,19 @@ function drawAvatar(now) {
   avatar.blinkT -= dt
   if (avatar.blinkT < 0) avatar.blinkT = rand(2.5, 5.5)
   const id = S.active
-  const fn = drawFn(id)
-  const box = avatarBounds(id)
   const x = cv.getContext('2d')
   x.setTransform(1, 0, 0, 1, 0, 0)
   x.clearRect(0, 0, px, px)
+  // 造型包的角色：播站著的動作，照比例放進圓框
+  const sdef = D.MASCOTS[id]
+  if (sdef && sdef.pack) {
+    const a = sdef.anims.idle
+    const h = (px * 0.9) / Math.max(1, SkinArt.aspect(sdef.pack, a.sheet))
+    SkinArt.drawAnim(x, sdef.pack, a, now / 1000, px / 2, (px + h) / 2, h, 1)
+    return
+  }
+  const fn = drawFn(id)
+  const box = avatarBounds(id)
   if (!fn || !box) return
   const w = box.r - box.l
   const h = box.b - box.t
@@ -334,6 +394,14 @@ function nextGot() {
 }
 
 // ---------------------------------------------------------------- 角色
+
+// 能力值四項：key、名字、英文縮寫
+const AP_ROWS = [
+  ['str', '力量', 'STR'],
+  ['dex', '敏捷', 'DEX'],
+  ['int', '智力', 'INT'],
+  ['luk', '幸運', 'LUK'],
+]
 
 const STAT_ORDER = [
   ['atk', '攻擊', (v) => Math.round(v)],
@@ -400,15 +468,48 @@ function renderChar() {
     </div>`
   }).join('')
 
-  const friends = D.MASCOT_ORDER.map((fid) => {
-    const f = S.mascots[fid]
-    return `<div class="mini ${fid === id ? 'on' : ''}" title="${esc(D.REGIONS[D.MASCOTS[fid].region].name)}">
-      ${img(mascotThumb(fid, 38), 38)}
-      <span>${esc(mname(fid))}</span>
-      <span class="lvl">Lv.${f.level}${f.rebirths ? ` ★${f.rebirths}` : ''}</span>
+  // 能力值（AP）：每加 1 點直接加上 S.apGain 那麼多的數值
+  const ai = m.apInfo
+  // 按了「＋」還沒確定的點數：換了角色、或剩下的點數變少（例如重新設定過）就清掉
+  if (ui.apAddFor !== id) {
+    ui.apAdd = {}
+    ui.apAddFor = id
+  }
+  let pending = Object.values(ui.apAdd).reduce((a, b) => a + b, 0)
+  if (pending > ai.free) {
+    ui.apAdd = {}
+    pending = 0
+  }
+  const room = ai.free - pending
+  // 數值卡的預覽：有還沒確定的點數就請主程序算加完的數值（只算不存），算好再畫一次
+  const pvKey = pending ? `${id}|${JSON.stringify(ui.apAdd)}|${stateAt}` : ''
+  if (pending && (!ui.apPreview || ui.apPreview.key !== pvKey)) refreshApPreview(pvKey)
+  const pv = pending && ui.apPreview && ui.apPreview.stats ? ui.apPreview.stats : null
+  const apRows = AP_ROWS.map(([k, name, abbr]) => {
+    const n = m.ap[k]
+    const add = ui.apAdd[k] || 0
+    // 每點加多少：小數照實際的寫（速度 +0.5），不要四捨五入；負的是代價（力量讓速度慢一點）
+    const gain = Object.entries(S.apGain[k]).map(([stat, v]) => `${(D.STATS[stat] || { name: stat }).name} ${v < 0 ? '−' : '+'}${+Math.abs(v).toFixed(2)}${(D.STATS[stat] || {}).unit || ''}`).join('、')
+    return `<div class="ap-row">
+      <span class="ap-name"><b>${name}</b> <small>${abbr}</small><span class="ap-gain">每點 ${gain}</span></span>
+      <b class="ap-num">${n}${add ? `<span class="ap-add">+${add}</span>` : ''}</b>
+      <button type="button" class="btn round" data-action="pt" data-stat="${k}" data-delta="1" ${room > 0 ? '' : 'disabled'} aria-label="${name}加一點">＋</button>
+      <button type="button" class="btn small ap-more" data-action="pt" data-stat="${k}" data-delta="5" ${room > 1 ? '' : 'disabled'} title="一次加 5 點（剩下不到 5 點就全部加進去）">＋5</button>
     </div>`
   }).join('')
-  const resonance = D.REGION_ORDER.map((r) => `${D.REGIONS[r].name}共鳴 +${S.resonance[r]}%`).join('・')
+
+  // 夥伴：點一下換上桌面（也就是冒險的主角）；探險中的會提早回來
+  const friends = vMascots().map((fid) => {
+    const f = S.mascots[fid]
+    const where = D.REGIONS[D.MASCOTS[fid].region].name
+    const tip = fid === id ? `${mname(fid)}正在桌面上（${where}）` : `點一下把${mname(fid)}換上桌面（${where}）${f.exped ? '，探險中的會提早回來' : ''}`
+    return `<button type="button" class="mini ${fid === id ? 'on' : ''}" data-action="switch-mascot" data-id="${esc(fid)}" title="${esc(tip)}" ${fid === id ? 'aria-current="true"' : ''}>
+      ${img(mascotThumb(fid, 38), 38)}
+      <span>${esc(mname(fid))}</span>
+      <span class="lvl">${fid === id ? '桌面上' : f.exped ? '🧭 探險中' : `Lv.${f.level}${f.rebirths ? ` ★${f.rebirths}` : ''}`}</span>
+    </button>`
+  }).join('')
+  const resonance = vRegions().map((r) => `${D.REGIONS[r].name}共鳴 +${S.resonance[r]}%`).join('・')
 
   const better = betterGear()
   setHTML($('#panel-char'), `
@@ -424,30 +525,62 @@ function renderChar() {
     </section>
     <div class="cols">
       <section class="card">
+        <div class="card-head">
+          <h2><span class="h-icon" aria-hidden="true">🎯</span>能力值 <span class="note">${room ? `<b class="pt-free">還有 ${room} 點可以加</b>` : ai.free ? '點數都分好了，按確定加上去' : '點數都加好了'}</span></h2>
+          <button type="button" class="btn small" data-action="pt-reset-open" title="花收藏點數重新設定能力值">重新設定…</button>
+        </div>
+        <div class="ap-rows">${apRows}</div>
+        ${pending ? `<div class="ap-confirm">
+          <span>這次要加 <b>${pending}</b> 點，確定之後就不能減了</span>
+          <button type="button" class="btn small" data-action="ap-cancel">取消</button>
+          <button type="button" class="btn small primary" data-action="ap-ok">確定</button>
+        </div>` : ''}
+      </section>
+      <section class="card">
         <h2><span class="h-icon" aria-hidden="true">📊</span>數值 <span class="note">${esc(D.MASCOTS[id].trait)}</span></h2>
         <div class="stat-grid">
-          ${STAT_ORDER.map(([k, n, f]) => `<div class="stat"><span>${n}</span><b>${f(st[k])}</b></div>`).join('')}
+          ${STAT_ORDER.map(([k, n, f]) => statCell(k, n, f, st, pv)).join('')}
         </div>
         ${notes.join('')}
       </section>
-      <section class="card">
-        <h2><span class="h-icon" aria-hidden="true">🌟</span>轉生與天賦</h2>
-        <div class="row">
-          <span>轉生 <b>${m.rebirths}</b> / ${D.MAX_REBIRTH} 次${m.expBonus > 1 ? `・經驗 ×${m.expBonus.toFixed(2)}` : ''}</span>
-          <button type="button" class="btn ${canRebirth ? 'primary' : ''} small" data-action="rebirth" ${canRebirth ? '' : 'disabled'}>轉生</button>
-        </div>
-        <p class="note">${m.level >= D.LEVEL_CAP ? (m.rebirths >= D.MAX_REBIRTH ? '已經轉滿 10 次了！' : '到等級上限了，可以轉生：回到 Lv.1，裝備和進度都保留，多 3 點天賦。') : `到 Lv.${D.LEVEL_CAP} 就可以轉生，每轉一次多 3 點${esc(reg.name)}天賦。`}</p>
-        <div class="row"><span class="note">天賦點數：剩 <b>${tp.free}</b>／共 ${tp.total}</span></div>
-        <div class="talents">${talents}</div>
-      </section>
     </div>
     <section class="card">
+      <h2><span class="h-icon" aria-hidden="true">🌟</span>轉生與天賦</h2>
+      <div class="row">
+        <span>轉生 <b>${m.rebirths}</b> / ${D.MAX_REBIRTH} 次${m.expBonus > 1 ? `・經驗 ×${m.expBonus.toFixed(2)}` : ''}</span>
+        <button type="button" class="btn ${canRebirth ? 'primary' : ''} small" data-action="rebirth" ${canRebirth ? '' : 'disabled'}>轉生</button>
+      </div>
+      <p class="note">${m.level >= D.LEVEL_CAP ? (m.rebirths >= D.MAX_REBIRTH ? '已經轉滿 10 次了！' : '到等級上限了，可以轉生：回到 Lv.1，裝備和進度都保留，多 3 點天賦。') : `到 Lv.${D.LEVEL_CAP} 就可以轉生，每轉一次多 3 點${esc(reg.name)}天賦。`}</p>
+      <div class="row"><span class="note">天賦點數：剩 <b>${tp.free}</b>／共 ${tp.total}</span></div>
+      <div class="talents">${talents}</div>
+    </section>
+    <section class="card">
       <div class="card-head">
-        <h2><span class="h-icon" aria-hidden="true">👫</span>夥伴 <span class="note">${resonance}</span></h2>
-        <button type="button" class="btn small" data-action="open-settings">到設定換角色</button>
+        <h2><span class="h-icon" aria-hidden="true">👫</span>夥伴 <span class="note">點一下換上桌面・${resonance}</span></h2>
       </div>
       <div class="friends">${friends}</div>
     </section>`)
+}
+
+/** 數值卡的一格；pv 是按「＋」還沒確定時加完的數值，有變的話顯示加完的數字和差多少。 */
+function statCell(k, name, f, st, pv) {
+  const now = f(st[k])
+  if (!pv) return `<div class="stat"><span>${name}</span><b>${now}</b></div>`
+  const next = f(pv[k])
+  if (next === now) return `<div class="stat"><span>${name}</span><b>${now}</b></div>`
+  const d = pv[k] - st[k]
+  const pctStat = !['atk', 'def', 'maxHp', 'spd'].includes(k)
+  const diff = pctStat ? `${d < 0 ? '−' : '+'}${pct(Math.abs(d))}` : `${d < 0 ? '−' : '+'}${Math.abs(Math.round(pv[k]) - Math.round(st[k]))}`
+  return `<div class="stat preview ${d < 0 ? 'down' : 'up'}"><span>${name}</span><b>${next}<small>${diff}</small></b></div>`
+}
+
+/** 請主程序算加點的預覽（不會真的加）；回來的時候還是同一組才用。 */
+async function refreshApPreview(key) {
+  ui.apPreview = { key, stats: null }
+  const res = await api.act('previewAp', { ...ui.apAdd })
+  if (!ui.apPreview || ui.apPreview.key !== key) return
+  ui.apPreview.stats = res && res.ok ? res.stats : null
+  if (tab === 'char') renderChar()
 }
 
 // ---------------------------------------------------------------- 冒險（地圖）
@@ -534,7 +667,7 @@ function renderStageText() {
   else if (S.nextEncounter !== null) wait = `⚔️ 下一隻敵人大約 ${mmss(left(S.nextEncounter))} 後出現`
   else wait = ''
   setHTML($('#stage-head'), `<b>${esc(D.MAPS[S.region][p.layer].name)}</b><span class="note">${wait}</span>`)
-  const out = D.MASCOT_ORDER.filter((id) => S.mascots[id].exped).length
+  const out = vMascots().filter((id) => S.mascots[id].exped).length
   setHTML($('#stage-foot'), `
     <span class="note">⚔️ 打贏 ${m.kills.toLocaleString()} 場・🧭 ${out ? `${out} 隻夥伴在探險` : '沒有夥伴在探險，挖寶要派夥伴去'}</span>
     <button type="button" class="btn small" data-action="replay" ${S.lastBattle ? '' : 'disabled'}>重播上一場</button>`)
@@ -544,7 +677,7 @@ function renderStageText() {
 
 /** 標頭的探險小標籤：幾隻在外面、最快的多久回來；沒人出去就提醒。 */
 function expedChip() {
-  const out = D.MASCOT_ORDER.map((id) => S.mascots[id].exped).filter(Boolean)
+  const out = vMascots().map((id) => S.mascots[id].exped).filter(Boolean)
   if (!out.length) return '<button type="button" class="chip warn" data-action="tab-exped" title="挖寶要派閒著的夥伴去探險">🧭 沒有夥伴在探險</button>'
   const soon = Math.min(...out.map((e) => e.left))
   return `<button type="button" class="chip" data-action="tab-exped" title="點一下看探險">🧭 ${out.length} 隻在探險・最快 ${hms(left(soon))} 回來</button>`
@@ -643,11 +776,14 @@ function exploreLine(region) {
  */
 function renderExped() {
   const panel = $('#panel-exped')
-  if (!panel.querySelector('.ex-grid')) {
+  // 看得到的夥伴變了（設定裡關掉、打開角色）就整個重建
+  const ids = vMascots().join(',')
+  if (!panel.querySelector('.ex-grid') || panel.dataset.ids !== ids) {
+    panel.dataset.ids = ids
     panel._html = null
-    panel.innerHTML = `<div class="ex-top"></div><div class="ex-grid">${D.MASCOT_ORDER.map((id) => `<div class="ex-slot" data-ex="${id}"></div>`).join('')}</div>`
+    panel.innerHTML = `<div class="ex-top"></div><div class="ex-grid">${vMascots().map((id) => `<div class="ex-slot" data-ex="${id}"></div>`).join('')}</div>`
   }
-  const idle = D.MASCOT_ORDER.filter((id) => id !== S.active && !S.mascots[id].exped).length
+  const idle = vMascots().filter((id) => id !== S.active && !S.mascots[id].exped).length
   setHTML(panel.querySelector('.ex-top'), `
     <section class="card">
       <div class="card-head">
@@ -656,13 +792,13 @@ function renderExped() {
       </div>
       <p class="note">挖寶只在探險裡：桌面上那隻在前線打怪，其他夥伴可以派去這張地圖有夥伴到過的任何一層。時間到帶回強化材料、收藏品和一點經驗（前線的 1/4）；挖掘速度越高挖越多，幸運越高越容易挖到收藏品。只算程式開著的時間。</p>
       <h3 class="ex-sub">🗺️ 探路進度 <span class="note">在最遠那一層探險挖滿次數，這張地圖的夥伴就能再往下一層（只能探到這一輪的第 5 層）</span></h3>
-      <div class="ex-explore">${D.REGION_ORDER.map(exploreLine).join('')}</div>
+      <div class="ex-explore">${vRegions().map(exploreLine).join('')}</div>
       <label class="check">
         <input type="checkbox" data-action="autoExped" ${S.settings.autoExped ? 'checked' : ''} />
         <span><strong>回來後自動再出發</strong><small>同樣的時間；選「跟著前線」的會去現在最遠的那一層</small></span>
       </label>
     </section>`)
-  for (const id of D.MASCOT_ORDER) {
+  for (const id of vMascots()) {
     const slot = panel.querySelector(`[data-ex="${id}"]`)
     if (slot.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') continue
     setHTML(slot, expedCard(id))
@@ -728,6 +864,10 @@ const BG = {
   land: ['#f6e2b8', '#fff3dc', '#b89a6a'],
   water: ['#8fd0ec', '#d8f2fb', '#5aa0c8'],
 }
+/** 地圖的顏色：造型包有給就用造型包的，不然照它借的天空／大地／水域。 */
+const bgColors = (r) => (D.REGIONS[r] && D.REGIONS[r].colors) || BG[(D.REGIONS[r] && D.REGIONS[r].base) || r] || BG.land
+/** 背景的景色（雲、山、水草）照哪一種畫。 */
+const sceneOf = (r) => (D.REGIONS[r] && D.REGIONS[r].base) || r
 const RARITY_COLOR = ['#b9bdc6', '#4d9cf5', '#a96cf5', '#f0b21f']
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -762,7 +902,59 @@ const PUPPET = {
   dolphin: { kind: 'swim', speed: 68, top: 44, scale: 1.15 },
 }
 
-const puppetDef = () => PUPPET[S.active] || PUPPET.crab
+const puppetDef = () => {
+  const def = D.MASCOTS[S.active]
+  if (def && def.pack) return packPuppet(def)
+  return PUPPET[S.active] || PUPPET.crab
+}
+
+// 造型包的角色：移動方式照 pack.json 的 move（walk 用走路的、fly 飛、swim 游），大小是 size
+const packPuppets = new Map()
+function packPuppet(def) {
+  if (!packPuppets.has(def)) {
+    packPuppets.set(def, { kind: def.move === 'fly' ? 'fly' : def.move === 'swim' ? 'swim' : 'crawl', speed: 40, stride: 30, top: def.size, scale: 1, pack: def.pack })
+  }
+  return packPuppets.get(def)
+}
+
+/**
+ * 畫造型包的角色：照現在在做什麼挑動作（戰鬥中攻擊、被打，休息睡覺，飛、游、走、跑、站著），
+ * 沒有的動作用最接近的代替。x 是中心、y 是腳底，k 是再放大幾倍。
+ */
+function drawSkinPuppet(def, x, y, k, o) {
+  const r = roam
+  const a = def.anims
+  const kind = puppetDef().kind
+  let anim = a.idle
+  let t = performance.now() / 1000
+  let once = false
+  const hitBy = play && play.i >= 0 ? play.b.turns[play.i] : null
+  const seed = play ? play.b.t / 1000 + play.i * 31 : 0 // 每一下挑一次版本
+  if (play && play.lunge === 'a' && play.t < TURN * 0.6 && a.attack) {
+    anim = a.attack
+    t = play.t
+    once = true
+  } else if (hitBy && hitBy.who === 'b' && !hitBy.miss && play.t < 0.45 && a.hit) {
+    anim = a.hit
+    t = play.t
+    once = true
+  } else if (o.resting) anim = a.sleep || a.idle
+  else if (kind === 'fly' && r.mode === 'air') anim = a.fly || a.walk
+  else if (kind === 'swim') anim = a.swim || a.walk
+  else if (r.speed > 120 && a.run) anim = a.run
+  else if (r.speed > 3) anim = a.walk
+  const h = def.size * k
+  const dir = o.dir !== undefined ? o.dir : r.dir
+  if (o.shadow !== false && kind !== 'swim') {
+    sc.save()
+    sc.fillStyle = 'rgba(40, 30, 20, 0.16)'
+    sc.beginPath()
+    sc.ellipse(x, y, h * 0.32, h * 0.07, 0, 0, TAU)
+    sc.fill()
+    sc.restore()
+  }
+  SkinArt.drawAnim(sc, def.pack, anim, t, x, y, h, dir, once, seed)
+}
 
 // 閒逛（和接在後面的遇敵）時再縮小一點，場景看起來比較寬；戰鬥畫面另外放大（drawBattle 的 1.2）
 const ROAM_K = 0.7
@@ -1017,6 +1209,8 @@ function animInPlace(dt, moving) {
 
 /** 照現在的動作參數畫吉祥物。x 是中心、y 是腳底（游泳的是肚子底），k 是再放大幾倍。 */
 function drawPuppet(x, y, k = 1, o = {}) {
+  const sdef = D.MASCOTS[S.active]
+  if (sdef && sdef.pack) return drawSkinPuppet(sdef, x, y, k, o)
   const fn = drawFn(S.active)
   if (!fn) return
   const def = puppetDef()
@@ -1148,6 +1342,7 @@ function stepFoe(dt) {
  * a.knock 0～1：被打到往後退、往後仰；a.fall 0～1：被打倒往後倒；back 是「往後」是哪一邊（+1 右、-1 左）。
  */
 function drawFoe(art, cx, by, size, flip, a = {}) {
+  if (art.pack) return drawSkinFoe(art, cx, by, size, flip, a)
   const t = performance.now() / 1000
   const back = a.back || 1
   const still = reduceMotion()
@@ -1187,6 +1382,42 @@ function drawFoe(art, cx, by, size, flip, a = {}) {
   sc.restore()
 }
 
+/**
+ * 造型包的怪物：站著、走進來、攻擊、被打、倒下照造型包的動作播；沒有被打、倒下的動作就用原本的往後退、往後倒。
+ * 圖照比例放進 size 的框裡（太寬的縮小），pack.json 的 scale 再放大縮小。
+ */
+function drawSkinFoe(art, cx, by, size, flip, a = {}) {
+  const A = art.anims
+  let anim = A.idle
+  let t = performance.now() / 1000
+  let once = false
+  if (a.fall && A.die) {
+    anim = A.die
+    t = a.fall * SkinArt.duration(A.die)
+    once = true
+  } else if (a.knock && A.hit) {
+    anim = A.hit
+    t = 0
+  } else if (a.attack !== undefined && A.attack) {
+    anim = A.attack
+    t = a.attack
+    once = true
+  } else if (a.walking && A.walk) anim = A.walk
+  const asp = SkinArt.aspect(art.pack, anim.sheet)
+  const h = Math.min(170, (size * (art.size || 1)) / Math.max(1, asp))
+  const seed = play ? play.b.t / 1000 + play.i * 31 + 7 : enc ? enc.b.t / 1000 : 0 // 每一下挑一次版本
+  const back = a.back || 1
+  sc.save()
+  sc.translate(cx, by)
+  if (a.knock) sc.translate(back * 14 * a.knock, 0)
+  if (a.fall && !A.die) {
+    sc.rotate(back * 0.9 * a.fall)
+    sc.translate(back * 10 * a.fall, 0)
+  }
+  SkinArt.drawAnim(sc, art.pack, anim, t, 0, 0, h, flip ? -1 : 1, once, seed)
+  sc.restore()
+}
+
 const reduceMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
 const reduceMotion = () => reduceMotionQuery.matches
 
@@ -1215,7 +1446,7 @@ function drawEncounter() {
   drawPuppet(mx + shake, e.y, ROAM_K, { dir: e.side, look: e.side, shadow: pd.kind === 'crawl' || (pd.kind === 'fly' && roam.mode === 'ground') })
   // 敵人的圖都朝右；從右邊進來就翻過來，面向吉祥物。撞到之後往後彈一下
   const knock = afterBump > 0 ? Math.max(0, Math.sin(clamp(afterBump / 0.35, 0, 1) * Math.PI)) * 0.7 : 0
-  drawFoe(def.art, ex - shake, enemyY + walkBob, size, e.side > 0, { knock, back: e.side })
+  drawFoe(def.art, ex - shake, enemyY + walkBob, size, e.side > 0, { knock, back: e.side, walking: e.t < ENC.walk })
 
   // 「！」
   const headY = e.y - pd.top * pd.scale * ROAM_K
@@ -1362,7 +1593,7 @@ function drawBattle() {
   const shake = (who) => (hitBy && !hitBy.miss && hitBy.who !== who && play.t < 0.3 ? Math.sin(play.t * 80) * 4 : 0)
 
   // 站的台子
-  sc.fillStyle = BG[S.region][2]
+  sc.fillStyle = bgColors(S.region)[2]
   for (const x of [160, 560]) {
     sc.beginPath()
     sc.ellipse(x, GROUND, 110, 20, 0, 0, TAU)
@@ -1384,7 +1615,8 @@ function drawBattle() {
   sc.save()
   if (dying) sc.globalAlpha = Math.max(0, 1 - play.end * 1.5)
   if (flash) sc.globalAlpha *= 0.45
-  drawFoe(D.ENEMIES[b.enemy.id].art, ex, 172, 120, true, { knock: dying ? 0 : knock, fall: dying ? Math.min(1, play.end * 2.5) : 0, back: 1 })
+  const foeAttack = play.lunge === 'b' && play.t < TURN * 0.6 ? play.t : undefined
+  drawFoe(D.ENEMIES[b.enemy.id].art, ex, 172, 120, true, { knock: dying ? 0 : knock, fall: dying ? Math.min(1, play.end * 2.5) : 0, back: 1, attack: foeAttack })
   sc.restore()
   // 血條
   hpBar(24, 16, mname(S.active), play.hpA, b.me.maxHp, false)
@@ -1432,7 +1664,8 @@ function drawBattle() {
 
 /** 背景：天空有雲飄過、遠方的山丘；大地有遠山和地面的草；水域有光線、泡泡、沙地、水草。 */
 function drawBg(region, t, dark) {
-  const [top, mid, ground] = BG[region]
+  const [top, mid, ground] = bgColors(region)
+  region = sceneOf(region)
   const g = sc.createLinearGradient(0, 0, 0, H)
   g.addColorStop(0, top)
   g.addColorStop(1, mid)
@@ -1732,9 +1965,9 @@ function renderBag() {
   const full = S.bag.length >= D.BAG_SIZE
   let whoOptions = ''
   if (ui.bagGroup === 'excl') {
-    whoOptions = `<select class="small" data-action="bagWho"><option value="">每一隻</option>${D.MASCOT_ORDER.map((id) => `<option value="${id}" ${ui.bagWho === id ? 'selected' : ''}>${esc(mname(id))}</option>`).join('')}</select>`
+    whoOptions = `<select class="small" data-action="bagWho"><option value="">每一隻</option>${vMascots().map((id) => `<option value="${id}" ${ui.bagWho === id ? 'selected' : ''}>${esc(mname(id))}</option>`).join('')}</select>`
   } else if (ui.bagGroup === 'acc') {
-    whoOptions = `<select class="small" data-action="bagWho"><option value="">每張地圖</option>${D.REGION_ORDER.map((r) => `<option value="${r}" ${ui.bagWho === r ? 'selected' : ''}>${esc(D.REGIONS[r].series)}（${esc(D.REGIONS[r].name)}）</option>`).join('')}</select>`
+    whoOptions = `<select class="small" data-action="bagWho"><option value="">每張地圖</option>${vRegions().map((r) => `<option value="${r}" ${ui.bagWho === r ? 'selected' : ''}>${esc(D.REGIONS[r].series)}（${esc(D.REGIONS[r].name)}）</option>`).join('')}</select>`
   }
   const sorts = [['rarity', '稀有度'], ['plus', '強化等級'], ['score', '強度'], ['slot', '裝備欄位'], ['time', '拿到的時間']]
   const mats = D.REGION_ORDER.flatMap((r) => [D.REGIONS[r].materials.common, D.REGIONS[r].materials.rare])
@@ -1786,7 +2019,7 @@ function renderBag() {
 let bookNew = new Set()
 
 function renderBook() {
-  const region = ui.bookRegion || S.region
+  const region = vRegions().includes(ui.bookRegion) ? ui.bookRegion : S.region
   const reg = D.REGIONS[region]
   const map = D.MAPS[region]
   const have = (tr) => S.collection[tr.id] > 0
@@ -1814,7 +2047,7 @@ function renderBook() {
   setHTML($('#panel-book'), `
     <section class="card">
       <div class="toolbar">
-        <div class="seg">${D.REGION_ORDER.map((r) => `<button type="button" data-action="bookRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
+        <div class="seg">${vRegions().map((r) => `<button type="button" data-action="bookRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
         <span class="note">這張地圖 <b>${got}</b> / 20・困難限定 <b>${gotHard}</b> / ${map.length}・全部 <b>${all}</b> / ${total}</span>
       </div>
       ${got === 20 ? `<p class="note good">🏅 集滿了！得到稱號「${esc(reg.title)}」</p>` : `<p class="note">${esc(reg.name)}的收藏品要派${esc(reg.mascots.map(mname).join('、'))}去探險才挖得到。集滿一層，這張地圖的吉祥物幸運 +2%；集滿整張地圖有稱號。最右邊一排是困難以上的輪次才挖得到的（不算在集滿裡）。同一種多的可以到「兌換」換成點數。</p>`}
@@ -1875,10 +2108,10 @@ function renderTrade() {
   const pts = S.points
   const ti = S.tradeIn
   const can = (cost) => (S.enabled && pts >= cost ? '' : 'disabled')
-  const who = (action, cur) => `<select class="small" data-action="${action}" aria-label="給誰">${D.MASCOT_ORDER.map((id) => `<option value="${id}" ${cur === id ? 'selected' : ''}>${esc(mname(id))}${id === S.active ? '（桌面上）' : ''}</option>`).join('')}</select>`
+  const who = (action, cur) => `<select class="small" data-action="${action}" aria-label="給誰">${vMascots().map((id) => `<option value="${id}" ${cur === id ? 'selected' : ''}>${esc(mname(id))}${id === S.active ? '（桌面上）' : ''}</option>`).join('')}</select>`
 
   // 材料：選一張地圖，普通材料和稀有材料各一列
-  const region = ui.tradeRegion || S.region
+  const region = vRegions().includes(ui.tradeRegion) ? ui.tradeRegion : S.region
   const matRow = (kind) => {
     const mt = D.REGIONS[region].materials[kind]
     const def = sh.mats[kind]
@@ -1893,7 +2126,7 @@ function renderTrade() {
   }
 
   // 裝備：給誰、哪一格，會是那隻的地圖最遠那一層的裝備
-  const owner = D.MASCOTS[ui.tradeWho] ? ui.tradeWho : S.active
+  const owner = vMascots().includes(ui.tradeWho) ? ui.tradeWho : S.active
   const slot = ui.tradeSlot || 'weapon'
   const g = sh.gearLevel[owner]
   const oreg = D.REGIONS[D.MASCOTS[owner].region]
@@ -1902,7 +2135,7 @@ function renderTrade() {
   const gearBtns = [1, 2, 3].map((r) => `<button type="button" class="btn small r${r} rbtn" data-action="buy-gear" data-rarity="${r}" ${bagFull ? 'disabled' : can(sh.gear[r])}>${rname(r)} ${sh.gear[r]} 點</button>`).join('')
 
   // 經驗：升下一級所需的一部分
-  const ex = D.MASCOTS[ui.tradeExpWho] ? ui.tradeExpWho : S.active
+  const ex = vMascots().includes(ui.tradeExpWho) ? ui.tradeExpWho : S.active
   const em = S.mascots[ex]
   const capped = !em.need
   const gain = Math.max(1, Math.round(em.need * sh.exp.part))
@@ -1919,7 +2152,7 @@ function renderTrade() {
     <section class="card">
       <div class="card-head">
         <h2><span class="h-icon" aria-hidden="true">🧱</span>換材料</h2>
-        <div class="seg">${D.REGION_ORDER.map((r) => `<button type="button" data-action="tradeRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
+        <div class="seg">${vRegions().map((r) => `<button type="button" data-action="tradeRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
       </div>
       ${matRow('common')}
       ${matRow('rare')}
@@ -2155,6 +2388,21 @@ function rebirthModal() {
     </div>`
 }
 
+function pointResetModal() {
+  const ai = me().apInfo
+  const enough = S.points >= ai.resetCost
+  return `
+    <h3>🎯 重新設定能力值</h3>
+    <div class="fact">${esc(mname(S.active))}現在 Lv.${me().level}，重新設定要花 <b>${ai.resetCost}</b> 點收藏點數（等級 × 10）。你有 ${S.points.toLocaleString()} 點。</div>
+    <p class="note">收藏點數在「兌換」分頁用多的收藏品換。重新設定之後，加點一樣不能減，要再改就要再花點數。</p>
+    ${enough ? '' : '<p class="note bad">收藏點數不夠。</p>'}
+    <div class="buttons">
+      <button type="button" class="btn primary" data-action="pt-reset" data-mode="clear" ${enough ? '' : 'disabled'}>全部退回，自己重新加</button>
+      <button type="button" class="btn" data-action="pt-reset" data-mode="default" ${enough ? '' : 'disabled'} title="照${esc(mname(S.active))}原本的成長方向加好">恢復原本的加法</button>
+      <button type="button" class="btn" data-action="close-modal">算了</button>
+    </div>`
+}
+
 async function renderModal() {
   const back = $('#modal-back')
   if (!ui.modal) {
@@ -2167,6 +2415,7 @@ async function renderModal() {
   else if (md.kind === 'foe' || md.kind === 'entry') html = factModal(md.kind, md.id)
   else if (md.kind === 'cleanup') html = await cleanupModal()
   else if (md.kind === 'rebirth') html = rebirthModal()
+  else if (md.kind === 'pt-reset') html = pointResetModal()
   if (!ui.modal) return
   setHTML($('#modal'), html || '')
   back.hidden = false
@@ -2221,6 +2470,46 @@ document.addEventListener('click', async (e) => {
     case 'take': await act('takePending', id); closeModal(); break
     case 'salvage-one': await act('salvage', [id]); closeModal(); break
     case 'talent': await act('setTalent', el.dataset.id, Number(el.dataset.delta)); break
+    case 'pt': {
+      // 先記著，按「確定」才真的加
+      const k = el.dataset.stat
+      const room = me().apInfo.free - Object.values(ui.apAdd).reduce((a, b) => a + b, 0)
+      const n = Math.min(Number(el.dataset.delta) || 0, room)
+      if (n > 0) ui.apAdd[k] = (ui.apAdd[k] || 0) + n
+      renderChar()
+      break
+    }
+    case 'ap-cancel': ui.apAdd = {}; ui.apPreview = null; renderChar(); break
+    case 'ap-ok': {
+      const res = await act('addAp', { ...ui.apAdd })
+      if (res && res.ok) {
+        ui.apAdd = {}
+        ui.apPreview = null
+        renderChar()
+        toast('能力值加好了')
+      }
+      break
+    }
+    case 'pt-reset-open': openModal({ kind: 'pt-reset' }); break
+    case 'switch-mascot': {
+      const fid = el.dataset.id
+      if (!fid || fid === S.active) break
+      const wasOut = S.mascots[fid] && S.mascots[fid].exped
+      const res = await api.setMascot(fid)
+      if (res && res.state) apply(res.state)
+      if (res && res.ok) toast(`換成${mname(fid)}了${wasOut ? '（探險提早回來）' : ''}`)
+      else if (res && res.reason) toast(res.reason)
+      break
+    }
+    case 'pt-reset': {
+      const res = await act('resetAp', el.dataset.mode)
+      if (res && res.ok) {
+        ui.apAdd = {}
+        closeModal()
+        toast(el.dataset.mode === 'default' ? '恢復成原本的加法了' : '點數都退回來了，在能力值那邊重新加')
+      }
+      break
+    }
     case 'rebirth': openModal({ kind: 'rebirth' }); break
     case 'rebirth-run': await act('rebirth'); closeModal(); break
     case 'cycle': await act('selectLayer', Number(el.dataset.cycle), 0); break
@@ -2263,7 +2552,7 @@ document.addEventListener('click', async (e) => {
     case 'exped-all': {
       // 每隻照自己在畫面上選的出發；沒動過的就照上一趟
       let n = 0
-      for (const mid of D.MASCOT_ORDER) {
+      for (const mid of vMascots()) {
         if (mid === S.active || S.mascots[mid].exped) continue
         const c = expedChoice(mid)
         const [cy, ly] = c.dest === 'follow' ? [null, null] : c.dest.split('-').map(Number)
@@ -2281,7 +2570,7 @@ document.addEventListener('click', async (e) => {
     case 'tradeRegion': ui.tradeRegion = el.dataset.value; renderTrade(); break
     case 'tradeSlot': ui.tradeSlot = el.dataset.value; renderTrade(); break
     case 'buy-mat': {
-      const region = ui.tradeRegion || S.region
+      const region = vRegions().includes(ui.tradeRegion) ? ui.tradeRegion : S.region
       const res = await act('buyMaterial', region, el.dataset.kind, Number(el.dataset.times))
       if (res && res.ok) {
         const mt = D.REGIONS[region].materials[el.dataset.kind]
@@ -2290,14 +2579,14 @@ document.addEventListener('click', async (e) => {
       break
     }
     case 'buy-gear': {
-      const owner = D.MASCOTS[ui.tradeWho] ? ui.tradeWho : S.active
+      const owner = vMascots().includes(ui.tradeWho) ? ui.tradeWho : S.active
       const res = await act('buyGear', owner, ui.tradeSlot || 'weapon', Number(el.dataset.rarity))
       const f = res && res.ok && findItem(res.item)
       if (f) openModal({ kind: 'item', id: f.it.id })
       break
     }
     case 'buy-exp': {
-      const id = D.MASCOTS[ui.tradeExpWho] ? ui.tradeExpWho : S.active
+      const id = vMascots().includes(ui.tradeExpWho) ? ui.tradeExpWho : S.active
       const res = await act('buyExp', id)
       if (res && res.ok) toast(`${mname(id)}經驗增加了`)
       break
@@ -2431,7 +2720,23 @@ api.onBattle((b) => {
   if (tab !== 'map' || document.hidden || !S) return
   if ((!enc && (!play || play.end > 0)) || b.enemy.boss) playNew(b)
 })
-api.get().then((s) => {
+// 造型包的圖載入好了：重畫上面的頭和目前的分頁（setHTML 內容沒變就不會動）
+let skinRedrawTimer = null
+function skinReady() {
+  if (skinRedrawTimer) return
+  skinRedrawTimer = setTimeout(() => {
+    skinRedrawTimer = null
+    if (!S) return
+    renderHero()
+    renderTab()
+    if (ui.modal) renderModal()
+  }, 60)
+}
+
+Promise.all([api.packs ? api.packs().catch(() => []) : [], api.get()]).then(([packs, s]) => {
+  // 造型包的內容加進清單（跟主程序一樣，見 rpg-data.js 的 addPack）
+  for (const p of packs || []) D.addPack(p)
+  SkinArt.setPacks(packs || [], api.skinSheet, skinReady)
   apply(s)
   let saved = 'char'
   try { saved = localStorage.getItem(TAB_KEY) || 'char' } catch (_) { /* 從第一頁開始 */ }

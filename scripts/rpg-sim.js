@@ -2,7 +2,7 @@
 // 冒險模式的節奏模擬：每天開 8 小時（掛著 30%、用電腦 40%、打字 20%、玩遊戲 10%），
 // 自動穿最好的裝備、有材料就強化、頭目出現就挑戰，其他七隻一直派去探險 8 小時（回來自動再出發），
 // 看幾天升到幾級、打到哪一層、勝率多少、材料和收藏品夠不夠。
-// 用法：node scripts/rpg-sim.js [吉祥物] [天數] [亂數種子] [noexped：不派探險 | trade：每天把收藏點數全部換稀有材料]
+// 用法：node scripts/rpg-sim.js [吉祥物] [天數] [亂數種子] [noexped：不派探險 | trade：每天把收藏點數全部換稀有材料 | ap=str,int：前線這隻的能力值只加這幾項]
 // 改了 src/main/rpg/formulas.js 的數字之後跑一下，看節奏有沒有跑掉（目標：第一輪最深層的頭目大約一個月打倒）
 const path = require('path')
 const { Rpg } = require(path.join(__dirname, '..', 'src', 'main', 'rpg', 'engine'))
@@ -22,6 +22,23 @@ rpg.setActive(id)
 rpg.setSetting('autoBoss', true)
 const exped = process.argv[5] !== 'noexped'
 const trade = process.argv.slice(5).includes('trade')
+// 能力值：當作玩家升級就把點數加掉（所有吉祥物，探險的也會升級）。
+// 預設照每隻原本的加法（以前的 ★ 數）；ap=str,int：前線這隻平均加這幾項，看極端的加法會不會太強
+const apArg = process.argv.slice(5).find((a) => a.startsWith('ap='))
+const apWant = apArg ? apArg.slice(3).split(',').filter((k) => F.AP_STATS.includes(k)) : null
+function spendAp() {
+  for (const mid of D.MASCOT_ORDER) {
+    const m = rpg.state.mascots[mid]
+    const free = F.apTotal(m.level) - F.AP_STATS.reduce((n, k) => n + m.ap[k], 0)
+    if (free <= 0) continue
+    const w = mid === id && apWant ? Object.fromEntries(apWant.map((k) => [k, 1])) : F.defaultAp(mid, m.level)
+    m.ap = F.distributeAp(m.ap, free, w)
+  }
+}
+if (apWant) {
+  rpg.mascot().ap = { str: 0, dex: 0, int: 0, luk: 0 }
+  spendAp()
+}
 if (exped) rpg.dispatchAll(8)
 
 const acts = [['idle', 0.3], ['active', 0.4], ['typing', 0.2], ['game', 0.1]]
@@ -78,7 +95,10 @@ for (let d = 1; d <= days; d++) {
       if (e.type === 'exped') stat.exped = (stat.exped || 0) + 1
       if (e.type === 'achieve') achDay.push(`${D.ACHIEVEMENTS.find((a) => a.id === e.id).title}(${d})`)
     }
-    if (t % 1800 === 0) gearUp()
+    if (t % 1800 === 0) {
+      spendAp()
+      gearUp()
+    }
   }
   // trade：每天把多的收藏品換成點數，全部換這張地圖的稀有材料（看兌換會不會讓節奏快太多）
   if (trade) {

@@ -421,7 +421,104 @@ main {
   border: 2px dashed var(--card-border);
 }
 
-/* ---------------------------------------------------------------- 天賦、夥伴 */
+/* ---------------------------------------------------------------- 能力值 */
+
+.pt-free {
+  color: var(--pink);
+}
+
+.ap-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.ap-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  gap: 6px;
+  align-items: center;
+  padding: 3px 4px 3px 10px;
+  border-radius: 10px;
+  background: var(--control);
+  font-size: 12px;
+}
+
+.ap-name small {
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.ap-num {
+  text-align: right;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ap-name {
+  min-width: 0;
+}
+
+.ap-gain {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ap-row .round {
+  width: 24px;
+  height: 24px;
+}
+
+.ap-more {
+  padding: 2px 8px;
+}
+
+.ap-add {
+  margin-left: 3px;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+.ap-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  padding: 6px 6px 6px 10px;
+  border-radius: 10px;
+  border: 1px dashed var(--accent);
+  font-size: 12px;
+}
+
+/* 文字太長就自己換行，按鈕維持原本的大小、靠右 */
+.ap-confirm span {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+
+.ap-confirm .btn {
+  flex: none;
+  white-space: nowrap;
+}
+
+.stat.preview b small {
+  margin-left: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.stat.preview.up b {
+  color: var(--accent);
+}
+
+.stat.preview.down b {
+  color: var(--danger);
+}
+
+/* ---------------------------------------------------------------- 天賦、夥伴 *//* ---------------------------------------------------------------- 天賦、夥伴 */
 
 .talents {
   display: flex;
@@ -517,6 +614,24 @@ main {
 .mini.on {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+/* 夥伴是按鈕：點一下換上桌面 */
+button.mini {
+  font: inherit;
+  font-size: 11px;
+  color: inherit;
+  cursor: pointer;
+  transition: border-color 120ms ease, transform 120ms ease;
+}
+
+button.mini:hover:not(.on) {
+  border-color: var(--card-border);
+  transform: translateY(-1px);
+}
+
+button.mini.on {
+  cursor: default;
 }
 
 .mini img {

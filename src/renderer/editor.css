@@ -1,0 +1,832 @@
+/*
+ * 造型包編輯器：顏色、卡片、按鈕跟設定視窗共用（settings.css），這裡只放編輯器自己的版面。
+ * 上面一條工具列，左邊分頁，右邊內容；圖片、動畫兩頁再分成左邊清單、右邊細節。
+ */
+
+body {
+  user-select: auto;
+}
+
+code {
+  font-family: Consolas, "Cascadia Mono", monospace;
+  font-size: 12px;
+  background: var(--control);
+  border-radius: 6px;
+  padding: 0 4px;
+}
+
+input[type="text"],
+input[type="number"],
+textarea {
+  background: var(--control);
+  border: 1.5px solid var(--card-border);
+  border-radius: 8px;
+  padding: 4px 8px;
+  min-width: 0;
+}
+
+input[type="number"] {
+  width: 76px;
+}
+
+textarea {
+  resize: vertical;
+  font: inherit;
+  color: inherit;
+  width: 100%;
+}
+
+input[type="color"] {
+  width: 40px;
+  height: 26px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 6px;
+  background: var(--control);
+  padding: 1px;
+}
+
+/* 表單：一隻怪物、頭目、收藏品的小區塊 */
+.ed-sub {
+  border: 1.5px dashed var(--card-border);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ed-sub h3 {
+  font-size: 13px;
+}
+
+.ed-sub .card {
+  box-shadow: none;
+}
+
+.ed-layer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ed-id {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 動作列表：一列一個動作 */
+.ed-slots {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ed-slot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 10px;
+}
+
+.ed-slot .ed-item-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ed-slot .ed-item-text small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ed-slot canvas {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  background: var(--control);
+}
+
+.ed-slot.empty .ed-item-text > span {
+  color: var(--muted);
+}
+
+.ed-slot.bad .ed-item-text small {
+  color: var(--danger);
+}
+
+/* 裝備、飾品：第幾層、名字、圖示排成三欄 */
+.ed-gear {
+  display: grid;
+  grid-template-columns: 50px minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.ed-icon-btn {
+  width: 42px;
+  height: 42px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--control);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  flex: none;
+}
+
+.ed-icon-btn:hover {
+  background: var(--control-hover);
+}
+
+.ed-icon-btn canvas {
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+
+.ed-icon-btn small {
+  font-size: 10px;
+  color: var(--muted);
+  line-height: 1.1;
+}
+
+/* 收藏品：稀有度、圖示、欄位 */
+.ed-treasure {
+  display: grid;
+  grid-template-columns: 40px 44px minmax(0, 1fr);
+  gap: 8px;
+  align-items: start;
+}
+
+.ed-treasure-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ed-rarity {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  padding-top: 10px;
+}
+
+/* 地圖清單左邊的小色塊（自己選的顏色） */
+.ed-swatch {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--control);
+}
+
+input.bad {
+  border-color: var(--danger);
+}
+
+input:disabled {
+  opacity: 0.6;
+}
+
+/* ---------------------------------------------------------------- 工具列 */
+
+.ed-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 10px;
+  border-bottom: 1.5px solid var(--card-border);
+}
+
+.ed-spacer {
+  flex: 1;
+}
+
+.ed-status {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ed-status.dirty {
+  color: var(--pink);
+  font-weight: 600;
+}
+
+.ed-error {
+  color: var(--danger);
+  font-size: 12px;
+  white-space: pre-line;
+}
+
+.ed-error:empty {
+  display: none;
+}
+
+/* ---------------------------------------------------------------- 重新啟動、還沒打開 */
+
+.ed-restart {
+  flex: none;
+  padding: 8px 14px 0;
+}
+
+.ed-start {
+  max-width: 620px;
+  gap: 12px;
+}
+
+/* 管理頁的卡片不要拉太寬 */
+#view-installed .card,
+#view-builtin .card {
+  max-width: 760px;
+}
+
+/* ---------------------------------------------------------------- 打開之後 */
+
+.ed-work {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+
+.ed-nav {
+  flex: none;
+  width: 184px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 8px;
+  border-right: 1.5px solid var(--card-border);
+}
+
+.ed-nav button {
+  border: none;
+  background: none;
+  text-align: left;
+  padding: 7px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.ed-nav button:hover {
+  background: var(--control);
+}
+
+.ed-nav button.on {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.ed-nav-group {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  margin: 8px 10px 0;
+  letter-spacing: 0.05em;
+}
+
+.ed-nav-group:first-child {
+  margin-top: 0;
+}
+
+/* 右邊：編輯時上面多一條工具列，底下是目前這一頁 */
+.ed-pane {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.ed-view {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ed-view.ed-split {
+  flex-direction: row;
+  overflow: hidden;
+  padding: 0;
+  gap: 0;
+}
+
+.ed-side {
+  flex: none;
+  width: 250px;
+  overflow: auto;
+  padding: 12px;
+  border-right: 1.5px solid var(--card-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ed-main {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ed-field {
+  display: grid;
+  grid-template-columns: 70px 1fr;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.ed-field > :first-child {
+  font-weight: 600;
+}
+
+.ed-field > small {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/*
+ * 有說明的欄位：說明放在輸入框的上面（使用者要的，先看到這一欄是做什麼的再填），
+ * 欄位名稱跟輸入框對齊在同一列
+ */
+.ed-field:has(> small) > small {
+  grid-row: 1;
+  margin-bottom: -2px; /* 說明貼近底下的輸入框 */
+}
+
+/* 有說明的欄位跟上一欄多空一點，看得出說明是下面這一欄的 */
+.ed-field:has(> small) {
+  margin-top: 6px;
+}
+
+/* 欄位名稱一定是第一個（輸入框也可能是 span，例如 id 欄位，所以照位置分） */
+.ed-field:has(> small) > :first-child {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.ed-field:has(> small) > :not(:first-child):not(small) {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.ed-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.ed-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.ed-note {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.ed-empty {
+  color: var(--muted);
+  padding: 30px 10px;
+  text-align: center;
+}
+
+/* 清單：圖片、動畫、已安裝的造型包 */
+.ed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ed-list button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 1.5px solid transparent;
+  background: none;
+  text-align: left;
+  padding: 5px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+
+.ed-list button:hover {
+  background: var(--control);
+}
+
+.ed-list button.on {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
+.ed-list canvas {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 6px;
+  background: var(--control);
+}
+
+.ed-list .ed-item-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ed-list .ed-item-text small {
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ed-group {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  margin: 8px 4px 0;
+}
+
+/* 裝好的造型包：每一個右邊兩個按鈕 */
+.ed-item-buttons {
+  flex: none;
+  display: flex;
+  gap: 6px;
+}
+
+/* 圖：棋盤格底色，看得出透明的地方 */
+.ed-canvas-box {
+  overflow: auto;
+  max-height: 460px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 10px;
+  background-color: #cfd3da;
+  background-image:
+    linear-gradient(45deg, #b9bec7 25%, transparent 25%, transparent 75%, #b9bec7 75%),
+    linear-gradient(45deg, #b9bec7 25%, transparent 25%, transparent 75%, #b9bec7 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 8px 8px;
+}
+
+.ed-canvas-box canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.ed-canvas-box.pick canvas {
+  cursor: pointer;
+}
+
+/* 動畫：格子一格一格排成一條 */
+.ed-frames {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ed-frame {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--control);
+  font-size: 11px;
+}
+
+.ed-frame.now {
+  border-color: var(--pink);
+}
+
+.ed-frame canvas {
+  width: 48px;
+  height: 48px;
+  image-rendering: pixelated;
+}
+
+.ed-frame input[type="number"] {
+  width: 58px;
+  padding: 1px 4px;
+  font-size: 11px;
+}
+
+.ed-frame-tools {
+  display: flex;
+  gap: 2px;
+}
+
+.ed-frame-tools button {
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0 4px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+
+.ed-frame-tools button:hover {
+  background: var(--control-hover);
+  color: var(--text);
+}
+
+.ed-anim-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 12px;
+  align-items: start;
+}
+
+.ed-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  position: sticky;
+  top: 0;
+}
+
+.ed-preview .ed-canvas-box {
+  max-height: none;
+}
+
+.ed-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ed-tabs button {
+  border: 1.5px solid var(--card-border);
+  background: var(--control);
+  border-radius: 999px;
+  padding: 2px 12px;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.ed-tabs button.on {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #1f2a17;
+  font-weight: 700;
+}
+
+/* 檢查結果 */
+.ed-check ul {
+  padding-left: 18px;
+  font-size: 12px;
+}
+
+.ed-check .ok {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.ed-check .bad li {
+  color: var(--danger);
+}
+
+.ed-check .warn li {
+  color: var(--muted);
+}
+
+/* ---------------------------------------------------------------- 對話框 */
+
+.ed-dialog {
+  margin: auto;
+  border: 1.5px solid var(--card-border);
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--text);
+  padding: 16px 18px;
+  width: 440px;
+  max-width: calc(100vw - 40px);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.35);
+}
+
+.ed-dialog.wide {
+  width: 760px;
+}
+
+.ed-dialog::backdrop {
+  background: rgba(20, 16, 30, 0.45);
+}
+
+.ed-dialog form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ed-dialog .ed-canvas-box {
+  max-height: 360px;
+}
+
+.ed-dialog-buttons {
+  justify-content: flex-end;
+}
+
+/*
+ * Lv.1 的點數：上面一條 8 格的點數條（照分到哪一項上色）加上還剩幾點，下面四個輸入框。
+ * 點數條固定寬度、固定一列，打字時版面不會動
+ */
+.ed-ap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ed-ap-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  align-self: flex-start;
+  padding: 4px 12px 4px 8px;
+  border-radius: 999px;
+  background: var(--control);
+  border: 1.5px solid var(--card-border);
+}
+
+.ed-pips {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.ed-pip {
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1.5px dashed var(--muted); /* 還沒分的點：虛線空格 */
+}
+
+/* 四個輸入框窄一點，一列放得下 */
+.ed-ap input[type="number"] {
+  width: 52px;
+}
+
+.ed-pip.str,
+.ed-pip.dex,
+.ed-pip.int,
+.ed-pip.luk {
+  border: none;
+}
+
+.ed-pip.faint {
+  opacity: 0.35;
+}
+
+/* 四項的顏色：力量紅、敏捷綠、智力藍、幸運黃（點數條和輸入框前面的小圓點一樣） */
+.ed-pip.str,
+.ed-dot.str {
+  background: #ff7f8a;
+}
+
+.ed-pip.dex,
+.ed-dot.dex {
+  background: #7fcf5f;
+}
+
+.ed-pip.int,
+.ed-dot.int {
+  background: #6aa8ff;
+}
+
+.ed-pip.luk,
+.ed-dot.luk {
+  background: #ffc23d;
+}
+
+.ed-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+}
+
+.ed-ap-left {
+  min-width: 64px;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+}
+
+.ed-ap-left.ok {
+  color: var(--accent);
+}
+
+.ed-ap-left.bad {
+  color: var(--pink);
+}
+
+/*
+ * 邊改邊檢查：有問題的欄位標紅框，清單、分頁、動作列加一個小紅點（滑鼠移上去看原因）。
+ * 只用外框、陰影和絕對定位的小圓點，不改變大小，打字時版面不會跳
+ */
+input.has-problem,
+select.has-problem,
+textarea.has-problem,
+.ed-icon-btn.has-problem {
+  border-color: var(--danger);
+}
+
+.ed-sub.has-problem,
+.ed-treasure.has-problem,
+.ed-row.has-problem,
+.ed-slot.has-problem {
+  box-shadow: inset 3px 0 0 var(--danger);
+  border-radius: 8px;
+}
+
+.ed-list button,
+.ed-tabs button,
+.ed-nav button {
+  position: relative;
+}
+
+.ed-list button.has-problem::after,
+.ed-tabs button.has-problem::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+/* 左邊的頁面：有幾個問題 */
+.ed-nav button[data-count]::after {
+  content: attr(data-count);
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* 上面工具列的檢查結果 */
+.ed-check-btn {
+  min-width: 96px;
+  color: var(--accent);
+}
+
+.ed-check-btn.bad {
+  color: var(--danger);
+}
+
+/* 檢查結果清單：每一條按一下跳到那一欄 */
+.ed-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.ed-link:hover {
+  text-decoration: underline;
+}
+
+/* 跳到那一欄時閃一下 */
+@keyframes ed-flash {
+  0%, 60% { box-shadow: 0 0 0 3px var(--pink); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+
+.ed-flash {
+  animation: ed-flash 1.4s ease-out;
+}

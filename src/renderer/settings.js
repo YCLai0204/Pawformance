@@ -99,7 +99,38 @@ const DEFAULT_TEXT = {
   perch: '視窗移動時會跟著走，視窗關掉或被蓋住就離開',
 }
 
-const mascotText = (id) => ({ ...DEFAULT_TEXT, ...(MASCOTS.find((m) => m.id === id) || {}) })
+// 造型包的角色（id 是「造型包:角色」）還沒載入資料、或沒有爬牆的圖時的說明（docs/skins.md「解鎖的動作」）
+const PACK_TEXT = {
+  roamOn: '造型包的角色目前只會在工具列上走',
+  roamOff: '造型包的角色目前只會在工具列上走',
+  noWindows: true,
+  perchTitle: '到其他視窗上',
+  perch: '造型包的角色目前不會到其他視窗上',
+}
+const isPack = (id) => typeof id === 'string' && id.includes(':')
+const packMascot = (id) => (state && state.packMascots || []).find((m) => m.id === id)
+/** 造型包角色的說明：照移動方式和給了哪些圖（climb、hang、sit）說會做什麼。 */
+function packText(id) {
+  const name = (packMascot(id) || {}).name || ''
+  const c = packChars.get(id)
+  const a = (c && c.anims) || {}
+  if (c && c.move === 'swim') {
+    return c.aquatic
+      ? { ...DEFAULT_TEXT, name, noWindows: true, roamOn: '把整個畫面當成海慢慢游，累了回到工具列的淺水裡', roamOff: a.leap ? '關掉的話在工具列的淺水裡游，偶爾跳出水面' : '關掉的話在工具列的淺水裡游', perchTitle: '到其他視窗上', perch: '這個角色一直待在水裡，不會到其他視窗上' }
+      : { ...DEFAULT_TEXT, name, noWindows: true, roamOn: '把整個畫面當成海慢慢游，累了回到工具列的淺水裡休息', roamOff: '關掉的話在工具列上走，偶爾下到淺水裡游', perchTitle: '到其他視窗上', perch: '游的角色不會到其他視窗上' }
+  }
+  if (c && c.move === 'fly') {
+    return { ...DEFAULT_TEXT, name, roamOn: '在畫面上飛來飛去，累了就找地方停', roamOff: '關掉的話只在底下的工具列上走走、飛一下', perchTitle: '停在其他視窗的標題列上', perch: '視窗移動時會跟著走，視窗關掉或被蓋住就飛走' }
+  }
+  if (!c || c.move !== 'walk' || !a.climb) return { ...DEFAULT_TEXT, ...PACK_TEXT, name, roamOn: '這個角色沒有爬牆的圖，只會在工具列上走', roamOff: '這個角色沒有爬牆的圖，只會在工具列上走' }
+  return a.hang
+    ? { ...DEFAULT_TEXT, name, roamOn: '沿著螢幕四周爬：爬上牆壁、倒掛在天花板上', roamOff: '關掉的話只在底下的工具列上走', perchTitle: '爬到其他視窗上', perch: '爬到視窗正上方再跳下去，之後沿著視窗四周爬' }
+    : { ...DEFAULT_TEXT, name, roamOn: '沿著螢幕四周走：扒著牆往上爬，但不會倒掛', roamOff: '關掉的話只在底下的工具列上走', perchTitle: '爬到其他視窗上', perch: `從視窗側邊爬上去${a.sit ? '坐著' : '待著'}` }
+}
+const mascotText = (id) => (isPack(id) ? packText(id) : { ...DEFAULT_TEXT, ...(MASCOTS.find((m) => m.id === id) || {}) })
+
+// 造型包的資料（畫縮圖用）：id → 角色（含動作）
+const packChars = new Map()
 
 const $ = (sel) => document.querySelector(sel)
 const $$ = (sel) => Array.from(document.querySelectorAll(sel))
@@ -129,6 +160,7 @@ function render(next) {
 
   for (const box of $$('input[type=checkbox][data-key]')) box.checked = !!c[box.dataset.key]
 
+  buildPicker()
   renderMascots(c.mascot)
   renderHello()
   renderSalmonEgg()
@@ -233,14 +265,15 @@ let helloId = null
 function renderHello() {
   if (!state) return
   const id = state.config.mascot
-  if (id !== helloId) {
-    helloId = id
+  const thumbKey = `${id}|${isPack(id) ? !!mascotThumb(id, 46) : ''}`
+  if (thumbKey !== helloId) {
+    helloId = thumbKey
     const url = mascotThumb(id, 46)
     const img = $('#hello-img')
     img.hidden = !url
     if (url) img.src = url
   }
-  const name = (MASCOTS.find((m) => m.id === id) || {}).name || ''
+  const name = mascotText(id).name || ''
   const load = state.metrics && state.metrics.load
   const mood = !(load >= 0) ? '今天也一起加油！'
     : load < 25 ? '電腦很悠閒，我也慢慢晃～'
@@ -327,6 +360,12 @@ $('.tabs').addEventListener('keydown', (e) => {
 const THUMB = 46
 function mascotThumb(id, size = THUMB) {
   const px = Math.round(size * Math.max(1, window.devicePixelRatio || 1))
+  if (isPack(id)) {
+    const c = packChars.get(id)
+    if (!c) return null
+    const a = c.anims.idle
+    return window.SkinArt.icon(id.split(':')[0], a.sheet, a.frames[0], px) || null
+  }
   try {
     if (id === 'crab') return window.CrabArt.renderIcon(px)
     if (id === 'bird') return window.BirdArt.renderIcon(px)
@@ -364,10 +403,16 @@ function mascotTile(m) {
   return b
 }
 
-// 一類一排：左邊是分類名稱（空中、水裡、地上），右邊是這一類的角色
-$('#mascot').replaceChildren(
-  ...GROUPS.map((g) => {
-    const list = MASCOTS.filter((m) => m.group === g.id)
+// 一類一排：左邊是分類名稱（空中、水裡、地上、造型包），右邊是這一類的角色
+let pickerKey = ''
+function buildPicker() {
+  const packs = (state && state.packMascots) || []
+  const key = JSON.stringify(packs) + '|' + packs.map((m) => !!mascotThumb(m.id)).join('')
+  if (key === pickerKey) return
+  pickerKey = key
+  const groups = GROUPS.concat(packs.length ? [{ id: 'pack', name: '造型包' }] : [])
+  $('#mascot').replaceChildren(...groups.map((g) => {
+    const list = g.id === 'pack' ? packs.map((m) => ({ id: m.id, name: m.name })) : MASCOTS.filter((m) => m.group === g.id)
     if (!list.length) return null
     const row = document.createElement('div')
     row.className = 'mascot-group'
@@ -376,13 +421,28 @@ $('#mascot').replaceChildren(
     const label = document.createElement('span')
     label.className = 'mascot-group-name'
     label.textContent = g.name
+    // 一排超過三隻（造型包可能很多個角色）：左邊的分類名稱跨過每一列，多的換到下一列右邊
+    label.style.gridRow = `span ${Math.max(1, Math.ceil(list.length / 3))}`
     row.append(label, ...list.map(mascotTile))
     return row
-  }).filter(Boolean)
-)
+  }).filter(Boolean))
+  if (state) renderMascots(state.config.mascot)
+}
+buildPicker()
+
+// 造型包（裝新的、啟用停用、關掉原本的地圖和角色、編輯器）在另一個視窗
+$('#open-skins').addEventListener('click', () => api.openSkinEditor())
 
 /** 角色縮圖：選到的那一格亮起來。 */
 function renderMascots(id) {
+  // 造型包視窗關掉的角色不顯示；一排都關掉就整排藏起來
+  const hidden = (state.content && state.content.hidden.mascots) || []
+  for (const b of $$('#mascot .mascot')) b.hidden = hidden.includes(b.dataset.value)
+  for (const row of $$('#mascot .mascot-group')) row.hidden = !row.querySelector('.mascot:not([hidden])')
+  // 看得到的第一排上面不畫分隔線（前面幾排都藏起來的時候，例如原本的角色全部關掉）
+  const rows = $$('#mascot .mascot-group')
+  const first = rows.find((r) => !r.hidden)
+  for (const row of rows) row.classList.toggle('first', row === first)
   for (const b of $$('#mascot .mascot')) {
     const on = b.dataset.value === id
     b.classList.toggle('on', on)
@@ -443,6 +503,18 @@ $('#relaunch').addEventListener('click', () => api.relaunch())
 
 api.onState(render)
 api.onMetrics(renderMetrics)
+if (api.packs) {
+  api.packs().then((packs) => {
+    for (const p of packs || []) for (const c of p.characters) packChars.set(c.id, c)
+    window.SkinArt.setPacks(packs || [], api.skinSheet, () => {
+      if (!state) return
+      buildPicker()
+      renderHello()
+    })
+    if (state) render(state)
+  }).catch(() => {})
+}
+
 api.get().then((s) => {
   render(s)
   let saved = 'mascot'
