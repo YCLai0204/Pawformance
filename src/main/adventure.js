@@ -371,6 +371,15 @@ function createAdventure(hooks) {
       m.level = D.LEVEL_CAP
       m.exp = 0
       m.hp = rpg.stats().maxHp
+    } else if (cmd === 'unlock') {
+      // 這張地圖這一輪的每一層都打開，站到最後一層（測層數多的地圖）
+      m.prog.maxLayer = D.MAPS[rpg.region()].length - 1
+      m.prog.cycle = m.prog.maxCycle
+      m.prog.layer = m.prog.maxLayer
+      m.prog.wins = 0
+    } else if (cmd === 'book') {
+      // 圖鑑每一層收前一半的收藏品（測圖鑑的版面）
+      for (const L of D.MAPS[rpg.region()]) for (const tr of L.treasures.slice(0, Math.ceil(L.treasures.length / 2))) rpg.state.collection[tr.id] = 1
     } else if (cmd === 'boss') {
       m.prog.wins = Math.max(m.prog.wins, 30)
       m.prog.cycle = m.prog.maxCycle

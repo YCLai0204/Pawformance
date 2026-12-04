@@ -626,7 +626,7 @@ function renderMap() {
     <section class="card">
       <h2><span class="h-icon" aria-hidden="true">🗺️</span>${esc(reg.name)} <span class="note">${esc(reg.intro)}</span></h2>
       ${p.maxCycle > 0 ? `<div class="row"><span class="row-label">輪次</span><div class="seg">${cycles}</div></div>` : ''}
-      <div class="layers">${layers}</div>
+      <div class="layers" style="--cols: ${Math.min(5, map.length)}">${layers}</div>
     </section>
     <div class="cols">
       <section class="card">
@@ -793,7 +793,7 @@ function renderExped() {
         <button type="button" class="btn small ${idle ? 'primary' : ''}" data-action="exped-all" ${idle && S.enabled ? '' : 'disabled'}>閒著的全部出發${idle ? `（${idle} 隻）` : ''}</button>
       </div>
       <p class="note">挖寶只在探險裡：桌面上那隻在前線打怪，其他夥伴可以派去這張地圖有夥伴到過的任何一層。時間到帶回強化材料、收藏品和一點經驗（前線的 1/4）；挖掘速度越高挖越多，幸運越高越容易挖到收藏品。只算程式開著的時間。</p>
-      <h3 class="ex-sub">🗺️ 探路進度 <span class="note">在最遠那一層探險挖滿次數，這張地圖的夥伴就能再往下一層（只能探到這一輪的第 5 層）</span></h3>
+      <h3 class="ex-sub">🗺️ 探路進度 <span class="note">在最遠那一層探險挖滿次數，這張地圖的夥伴就能再往下一層（只能探到這一輪的最後一層）</span></h3>
       <div class="ex-explore">${vRegions().map(exploreLine).join('')}</div>
       <label class="check">
         <input type="checkbox" data-action="autoExped" ${S.settings.autoExped ? 'checked' : ''} />
@@ -2026,6 +2026,9 @@ function renderBook() {
   const map = D.MAPS[region]
   const have = (tr) => S.collection[tr.id] > 0
   const got = map.reduce((n, L) => n + L.treasures.filter(have).length, 0)
+  const mapTotal = map.reduce((n, L) => n + L.treasures.length, 0)
+  // 集滿整張地圖的稱號只有原本的三張地圖有（成就），造型包的地圖沒有
+  const titled = !reg.pack
   const gotHard = map.filter((L) => L.hard && have(L.hard)).length
   const all = D.REGION_ORDER.reduce((n, r) => n + D.MAPS[r].reduce((k, L) => k + L.treasures.filter(have).length + (L.hard && have(L.hard) ? 1 : 0), 0), 0)
   const total = Object.keys(D.TREASURES).length
@@ -2050,9 +2053,9 @@ function renderBook() {
     <section class="card">
       <div class="toolbar">
         <div class="seg">${vRegions().map((r) => `<button type="button" data-action="bookRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
-        <span class="note">這張地圖 <b>${got}</b> / 20・困難限定 <b>${gotHard}</b> / ${map.length}・全部 <b>${all}</b> / ${total}</span>
+        <span class="note">這張地圖 <b>${got}</b> / ${mapTotal}・困難限定 <b>${gotHard}</b> / ${map.filter((L) => L.hard).length}・全部 <b>${all}</b> / ${total}</span>
       </div>
-      ${got === 20 ? `<p class="note good">🏅 集滿了！得到稱號「${esc(reg.title)}」</p>` : `<p class="note">${esc(reg.name)}的收藏品要派${esc(reg.mascots.map(mname).join('、'))}去探險才挖得到。集滿一層，這張地圖的吉祥物幸運 +2%；集滿整張地圖有稱號。最右邊一排是困難以上的輪次才挖得到的（不算在集滿裡）。同一種多的可以到「兌換」換成點數。</p>`}
+      ${got === mapTotal ? `<p class="note good">🏅 集滿了！${titled ? `得到稱號「${esc(reg.title)}」` : ''}</p>` : `<p class="note">${esc(reg.name)}的收藏品要派${esc(reg.mascots.map(mname).join('、'))}去探險才挖得到。集滿一層，這張地圖的吉祥物幸運 +2%${titled ? '；集滿整張地圖有稱號' : ''}。最右邊一排是困難以上的輪次才挖得到的（不算在集滿裡）。同一種多的可以到「兌換」換成點數。</p>`}
     </section>
     <section class="card">${rows}</section>`)
 }
@@ -2226,7 +2229,7 @@ function renderDev() {
       <section class="card">
         <h2><span class="h-icon" aria-hidden="true">⬆️</span>等級與時間</h2>
         <div class="buttons">
-          ${btn('level', '升一級')}${btn('cap', `直接 Lv.${D.LEVEL_CAP}（測轉生）`)}
+          ${btn('level', '升一級')}${btn('cap', `直接 Lv.${D.LEVEL_CAP}（測轉生）`)}${btn('unlock', '這張地圖每一層都打開')}${btn('book', '圖鑑每層收一半')}
           ${btn('min10', '快轉 10 分鐘')}${btn('hour', '快轉 1 小時')}
         </div>
       </section>
