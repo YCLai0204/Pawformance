@@ -120,6 +120,7 @@ function skinMascotDef(c) {
     pack,
     anims: c.anims,
     climber: c.move === 'walk' && !!c.anims.climb && !c.anims.hang,
+    noRoam: c.move === 'walk' && !c.anims.climb, // 沒有爬牆的圖只在工具列上走（同主程序的 packCanRoam）
     aquatic: swim && c.aquatic,
     waterDepth: swim && c.aquatic ? 20 : undefined, // 魚泡在深一點的水裡（同鮭魚、海豚）
     leap: swim && c.anims.leap ? { height: Math.round(c.size * 2) } : undefined,
@@ -496,7 +497,15 @@ function topH() {
  * 新增動物時，在 step() 裡依這個判斷分成「工具列」與「整個畫面」兩種動作即可。
  */
 function roamFree() {
-  return freeLayout || (expanded && !!config.roamScreen)
+  return freeLayout || (expanded && canRoam())
+}
+
+/**
+ * 這隻能不能在整個畫面活動：設定有開，而且不是沒有爬牆圖的造型包走路型（主程序的 freeRoam 也是這樣判斷）。
+ * 拖曳時視窗會暫時蓋滿所有螢幕，這時候要跟主程序一致，不然丟出去照「整個畫面」的方式飛，放開後視窗縮回工具列，位置就被重設了。
+ */
+function canRoam() {
+  return !!config.roamScreen && !mascotDef().noRoam
 }
 
 function groundY() {
@@ -5141,13 +5150,13 @@ window.addEventListener('mouseup', (e) => {
       bird.mode = 'fly'
       bird.target = null
       bird.flightT = 0
-      bird.route = config.roamScreen ? 1 : 0
+      bird.route = canRoam() ? 1 : 0
       bird.vx = v.vx
       bird.vy = v.vy
       bird.thrownT = thrown ? 0.7 : 0
       actor.lift = Math.max(actor.lift, 0.01)
       // 到處飛的時候整台螢幕都是範圍，放開就可以把視窗縮回這台螢幕
-      if (expanded && config.roamScreen) dropOnDisplay(cur.id)
+      if (expanded && canRoam()) dropOnDisplay(cur.id)
     }
   } else {
     actor.vx = v.vx
