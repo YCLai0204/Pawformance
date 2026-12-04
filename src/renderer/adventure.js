@@ -527,7 +527,7 @@ function renderChar() {
       <section class="card">
         <div class="card-head">
           <h2><span class="h-icon" aria-hidden="true">🎯</span>能力值 <span class="note">${room ? `<b class="pt-free">還有 ${room} 點可以加</b>` : ai.free ? '點數都分好了，按確定加上去' : '點數都加好了'}</span></h2>
-          <button type="button" class="btn small" data-action="pt-reset-open" title="花收藏點數重新設定能力值">重新設定…</button>
+          <button type="button" class="btn small" data-action="pt-reset-open" title="花收藏點數重新設定能力值">重新設定</button>
         </div>
         <div class="ap-rows">${apRows}</div>
         ${pending ? `<div class="ap-confirm">
