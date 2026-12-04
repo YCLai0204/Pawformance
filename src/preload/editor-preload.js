@@ -26,6 +26,8 @@ contextBridge.exposeInMainWorld('editorAPI', {
   onSkinsState: (cb) => ipcRenderer.on('skins:state', (_e, data) => cb(data)),
   updateSkins: (patch) => ipcRenderer.invoke('skins:update', patch),
   importSkin: () => ipcRenderer.invoke('skins:import'),
+  installExample: () => ipcRenderer.invoke('skins:example-install'),
+  exportExample: () => ipcRenderer.invoke('skins:example-export'),
   removeSkin: (id) => ipcRenderer.invoke('skins:remove', id),
   openSkinsFolder: () => ipcRenderer.send('skins:folder'),
   relaunch: () => ipcRenderer.send('skins:relaunch'),

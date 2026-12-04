@@ -674,6 +674,53 @@ function relaunch() {
   app.quit()
 }
 
+/**
+ * 範例造型包（examples/skins/example，npm run example-pack 產生）：打包後在 resources\example-skin
+ * （extraResources，在 asar 外面，跟 probe.ps1 一樣），開發時直接用專案裡的。
+ */
+function exampleSkinDir() {
+  const packed = path.join(process.resourcesPath || '', 'example-skin')
+  if (process.resourcesPath && fs.existsSync(path.join(packed, 'pack.json'))) return packed
+  return path.join(app.getAppPath(), 'examples', 'skins', 'example')
+}
+
+/** 把範例造型包裝進來；已經裝了的話先問（重新裝會換回原本的樣子，改過的會不見）。 */
+async function installExampleSkin(parent) {
+  const dir = exampleSkinDir()
+  if (!fs.existsSync(path.join(dir, 'pack.json'))) return { ok: false, errors: ['找不到範例造型包'] }
+  if (skinList().some((x) => x.id === 'example')) {
+    const res = await dialog.showMessageBox(parent, {
+      type: 'question',
+      title: '範例造型包',
+      message: '已經裝了範例造型包',
+      detail: '重新裝會換回原本的樣子，在編輯器裡改過的地方會不見。要重新裝嗎？',
+      buttons: ['重新裝', '取消'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    })
+    if (res.response !== 0) return { ok: false, canceled: true }
+  }
+  return importSkin(dir, parent)
+}
+
+/** 把範例造型包複製到選的地方，打開來看 pack.json 和圖怎麼寫。 */
+async function exportExampleSkin(parent) {
+  const src = exampleSkinDir()
+  if (!fs.existsSync(path.join(src, 'pack.json'))) return { ok: false, error: '找不到範例造型包' }
+  const res = await dialog.showOpenDialog(parent, { title: '選要把範例造型包放在哪裡（會在裡面建一個「範例造型包」資料夾）', properties: ['openDirectory', 'createDirectory'] })
+  if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true }
+  const target = path.join(res.filePaths[0], '範例造型包')
+  if (fs.existsSync(target)) return { ok: false, error: '那裡已經有「範例造型包」資料夾了，換個地方' }
+  try {
+    fs.cpSync(src, target, { recursive: true })
+  } catch (err) {
+    return { ok: false, error: `複製失敗（${err.message}）` }
+  }
+  shell.showItemInFolder(path.join(target, 'pack.json'))
+  return { ok: true, dir: target }
+}
+
 /** 刪掉造型包（先問一次）。 */
 async function removeSkin(id, parent) {
   const item = skinList().find((x) => x.id === id)
@@ -1351,6 +1398,8 @@ if (!app.requestSingleInstanceLock()) {
       state: skinsWindowState,
       update: (patch) => applySettings(patch),
       importSkin: (parent) => importSkin(undefined, parent),
+      installExample: (parent) => installExampleSkin(parent),
+      exportExample: (parent) => exportExampleSkin(parent),
       removeSkin: (id, parent) => removeSkin(id, parent),
       openSkinsFolder: () => {
         const dir = skins.skinsDir(app.getPath('userData'))

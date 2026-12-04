@@ -71,6 +71,7 @@ function freeImagePath(dir, base, folder) {
  *   importSkin(parent)       匯入（跳出選資料夾），removeSkin(id, parent) 刪掉（先問一次）
  *   openSkinsFolder()        在檔案總管打開裝造型包的資料夾
  *   relaunch()               重新啟動
+ *   installExample(parent)   把範例造型包裝進來，exportExample(parent) 複製到選的地方
  *   changed()                造型包的檔案改了（新增、複製、儲存）：要重新啟動才生效
  *   disablePack(id)          停用這個造型包（複製出來的先停用）
  */
@@ -487,6 +488,15 @@ function createSkinEditor(opts) {
     if (r.ok && id === editId()) closePack('正在編的造型包刪掉了')
     return { ...r, state: opts.state() }
   })
+  // 範例造型包：裝進來（同匯入）、匯出到資料夾
+  ipcMain.handle('skins:example-install', async (e) => {
+    if (!owns(e)) return { ok: false }
+    const r = await opts.installExample(win)
+    if (r.ok && r.id === editId()) closePack('範例造型包重新裝過了')
+    return { ...r, state: opts.state() }
+  })
+  ipcMain.handle('skins:example-export', (e) => (owns(e) ? opts.exportExample(win) : { ok: false }))
+
   ipcMain.on('skins:folder', (e) => {
     if (owns(e)) opts.openSkinsFolder()
   })

@@ -1278,6 +1278,23 @@ $('#skin-import').addEventListener('click', async () => {
   if (res && res.state) setSkins(res.state)
 })
 $('#skin-folder').addEventListener('click', () => api.openSkinsFolder())
+
+// 範例造型包：裝進來（已經裝了的話主程序會先問）、匯出到資料夾看檔案怎麼寫
+$('#example-install').addEventListener('click', async () => {
+  const res = await api.installExample()
+  const out = $('#example-result')
+  if (!res || res.canceled) out.textContent = ''
+  else if (res.ok) out.textContent = `${res.replaced ? '換回原本的' : '裝好了'}「範例造型包」，重新啟動後就能在設定選它的角色、在冒險打「後院」。`
+  else out.textContent = `沒有裝好：${(res.errors || []).slice(0, 3).join('；')}`
+  if (res && res.state) setSkins(res.state)
+})
+$('#example-export').addEventListener('click', async () => {
+  const res = await api.exportExample()
+  const out = $('#example-result')
+  if (!res || res.canceled) out.textContent = ''
+  else if (res.ok) out.textContent = `匯出到 ${res.dir}，裡面的「說明.md」寫了每一個欄位的意思。`
+  else out.textContent = res.error || '沒有匯出'
+})
 $('#relaunch').addEventListener('click', () => api.relaunch())
 
 // 原本角色的縮圖（同設定視窗的 mascotThumb）
