@@ -80,8 +80,8 @@ function gearUp() {
 }
 
 const doRebirth = process.argv.slice(5).includes('rebirth')
-// 天賦先點戰鬥用的（天空：速度、爆擊、閃避；大地：防禦、體力，最後才挖寶；水域：爆傷、回復，最後才幸運）
-const TALENT_ORDER = { sky: ['gale', 'hawk', 'glide'], land: ['shell', 'sturdy', 'digger'], water: ['wave', 'tide', 'pearl'] }
+// 天賦先點戰鬥用的（天空：速度、爆擊、閃避；大地：攻擊、防禦、體力；水域：爆傷、回復，最後才幸運）
+const TALENT_ORDER = { sky: ['gale', 'hawk', 'glide'], land: ['claw', 'shell', 'sturdy'], water: ['wave', 'tide', 'pearl'] }
 function spendTalents() {
   const order = TALENT_ORDER[rpg.region()]
   let any = true

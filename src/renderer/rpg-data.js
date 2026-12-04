@@ -76,7 +76,8 @@
       talents: [
         { id: 'shell', name: '硬殼', stat: 'defP', per: 3 },
         { id: 'sturdy', name: '厚實', stat: 'hpP', per: 3 },
-        { id: 'digger', name: '掘土', stat: 'dig', per: 3 },
+        // 2026-12-04 原本是「掘土」（挖掘 +3），換成攻擊：大地本來完全沒有加攻擊的天賦，轉生後打頭目比天空、水域慢很多
+        { id: 'claw', name: '利爪', stat: 'atkP', per: 3 },
       ],
       title: '大地收藏家',
     },

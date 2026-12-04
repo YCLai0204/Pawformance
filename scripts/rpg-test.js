@@ -66,6 +66,9 @@ assert.strictEqual(rpg.setTalent('shell', 1).ok, true)
 assert.strictEqual(rpg.setTalent('sturdy', 1).ok, false, '點數用完了')
 assert.strictEqual(rpg.setTalent('gale', 1).ok, false, '別的地區的天賦不能點')
 assert.strictEqual(rpg.resonance('land'), 1)
+// 大地的天賦：利爪加攻擊
+assert(D.REGIONS.land.talents.some((t) => t.id === 'claw' && t.stat === 'atkP'))
+assert(!D.REGIONS.land.talents.some((t) => t.id === 'digger'), '掘土拿掉了')
 
 // 背包滿了
 s.bag.length = 0
@@ -86,6 +89,17 @@ b.setActive('crab')
 assert.strictEqual(b.mascot().rebirths, 1)
 assert.strictEqual(b.state.bag.length, D.BAG_SIZE)
 assert.strictEqual(b.state.pending.length, 1)
+// 舊存檔點在「掘土」的天賦點數退回來重點，紀錄裡說一聲
+{
+  const old = JSON.parse(JSON.stringify(json))
+  old.mascots.crab.rebirths = 2
+  old.mascots.crab.talents = { digger: 4, shell: 2 }
+  b.load(old)
+  b.setActive('crab')
+  assert.deepStrictEqual(b.mascot().talents, { shell: 2 }, '掘土的點數拿掉')
+  assert.strictEqual(b.talentPoints().free, 4, '退回 4 點可以重新點')
+  assert(b.state.log.some((l) => l.text.includes('掘土') && l.text.includes('利爪')), '紀錄裡說掘土換成利爪')
+}
 b.load(null)
 assert.strictEqual(b.mascot().level, 1, '讀不懂的存檔從頭開始')
 b.load({ mascots: { crab: { level: 7 } }, bag: [{ junk: true }] })

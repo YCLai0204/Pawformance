@@ -147,6 +147,23 @@ class Rpg {
       delete s.mascots[id].points // 開發中的舊格式（乘法的能力點數），用不到了
       delete s.mascots[id].autoPoints
     }
+    // 天賦只留這個地區現在有的、每項 0～TALENT_MAX；拿掉的天賦點過的點數退回來重點
+    // （2026-12-04 大地的「掘土」換成「利爪」）
+    const refunds = []
+    for (const id of D.MASCOT_ORDER) {
+      const mm = s.mascots[id]
+      const have = new Set(D.REGIONS[D.MASCOTS[id].region].talents.map((t) => t.id))
+      const talents = {}
+      const gone = {}
+      for (const [k, v] of Object.entries(mm.talents)) {
+        const n = Number.isInteger(v) ? Math.max(0, Math.min(D.TALENT_MAX, v)) : 0
+        if (have.has(k)) talents[k] = n
+        else if (n > 0) gone[k] = n
+      }
+      mm.talents = talents
+      const back = Object.values(gone).reduce((a, b) => a + b, 0)
+      if (back > 0) refunds.push({ id, back, digger: !!gone.digger })
+    }
     // 認不得的角色（造型包被拿掉）：原封不動留在存檔裡，不顯示；同一個造型包裝回來就回來
     for (const [id, m] of Object.entries(raw.mascots || {})) {
       if (!D.MASCOTS[id] && m && typeof m === 'object') s.mascots[id] = m
@@ -205,6 +222,12 @@ class Rpg {
     this.state = s
     // 舊存檔沒有能力點數：照以前的 ★ 數補上預設的分配，數值跟以前差不多
     for (const id of D.MASCOT_ORDER) this.syncAp(id)
+    for (const r of refunds) {
+      const name = D.MASCOTS[r.id].name
+      this.log('rebirth', r.digger
+        ? `大地的天賦「掘土」換成「利爪」了，${name}點過的 ${r.back} 點天賦退回來，可以重新點`
+        : `${name}有 ${r.back} 點天賦點在已經拿掉的天賦上，退回來了，可以重新點`)
+    }
   }
 
   toJSON() {
