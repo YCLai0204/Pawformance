@@ -137,6 +137,12 @@ function skinMascotDef(c) {
 }
 
 let lastPokeAt = -Infinity // 上一次被戳的時間（造型包的角色播 startle 用）
+
+/**
+ * 造型包角色的動畫時鐘：每一格照播放速度累加（同原本的動物用 actor.phase 累加）。
+ * 不能用「頁面開了多久 × 速度」：走路的速度跟著負載每一格都在變，頁面開久了乘起來差一點點就跳好幾格，看起來一直抖。
+ */
+const skinClock = { t: 0, last: 0 }
 const STARTLE_MS = 700
 
 /** 照姿勢挑造型包的動作，沒有的用最接近的代替（docs/skins.md「基本動作」的表）。 */
@@ -201,7 +207,10 @@ function drawSkinMascot(c, pack, cx, o) {
   }
   // 扒著牆、倒掛時腳在動才播，停著就停在第一格
   const moving = o.speed > 1 || (o.pose !== 'climb' && o.pose !== 'ceiling')
-  const t = clock !== null ? clock : moving ? (o.time / 1000) * rate : 0
+  const dt = skinClock.last ? Math.min(0.1, Math.max(0, (o.time - skinClock.last) / 1000)) : 0
+  skinClock.last = o.time
+  skinClock.t += dt * rate
+  const t = clock !== null ? clock : moving ? skinClock.t : 0
   if (swim) {
     // 游泳型：跟綠蠵龜一樣身體順著游的方向斜（正的角度不管朝哪邊都是頭朝下，所以乘上方向），繞著身體中間轉
     cx.save()
