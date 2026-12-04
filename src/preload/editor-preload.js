@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('editorAPI', {
   copyPack: (srcId, info) => ipcRenderer.invoke('editor:copy', srcId, info),
   exportPack: (id) => ipcRenderer.invoke('editor:export', id),
   save: (raw) => ipcRenderer.invoke('editor:save', raw),
+  check: (raw) => ipcRenderer.invoke('editor:check', raw),
   setDirty: (v) => ipcRenderer.send('editor:dirty', v),
   image: (file) => ipcRenderer.invoke('editor:image', file),
   addImage: (folder) => ipcRenderer.invoke('editor:add-image', folder),

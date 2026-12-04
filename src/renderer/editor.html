@@ -43,6 +43,7 @@
       <button type="button" class="btn small" id="btn-copy" disabled>複製這個造型包</button>
       <span class="ed-spacer"></span>
       <span class="ed-status" id="status"></span>
+      <button type="button" class="btn small ed-check-btn" id="btn-check" hidden>✓ 檢查通過</button>
       <button type="button" class="btn small" id="btn-export" disabled>匯出</button>
       <button type="button" class="btn small" id="btn-folder" disabled>在檔案總管打開</button>
       <button type="button" class="btn small primary" id="btn-save" disabled>儲存</button>
@@ -90,14 +91,14 @@
     <section class="ed-view" id="view-info">
       <div class="card">
         <h2>基本資料</h2>
-        <label class="ed-field"><span>id</span><input type="text" id="info-id" readonly /><small>存檔裡用 id 分辨造型包，也是資料夾的名稱，建好之後不能改；要換 id 請用「複製這個造型包」</small></label>
-        <label class="ed-field"><span>名字</span><input type="text" id="info-name" maxlength="30" /></label>
-        <label class="ed-field"><span>作者</span><input type="text" id="info-author" maxlength="30" /></label>
+        <label class="ed-field"><span>id</span><input type="text" id="info-id" readonly data-path="id" /><small>存檔裡用 id 分辨造型包，也是資料夾的名稱，建好之後不能改；要換 id 請用「複製這個造型包」</small></label>
+        <label class="ed-field"><span>名字</span><input type="text" id="info-name" maxlength="30" data-path="name" /></label>
+        <label class="ed-field"><span>作者</span><input type="text" id="info-author" maxlength="30" data-path="author" /></label>
         <p class="hint" id="info-dir"></p>
         <p class="hint" id="info-counts"></p>
       </div>
       <div class="card">
-        <h2>檢查結果（上次儲存時）</h2>
+        <h2>檢查結果（邊改邊檢查，跟匯入時的規則一樣）</h2>
         <div id="info-check" class="ed-check"></div>
       </div>
     </section>

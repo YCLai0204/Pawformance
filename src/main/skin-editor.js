@@ -332,6 +332,18 @@ function createSkinEditor(opts) {
     return { ok: true, check: check() }
   })
 
+  // 邊改邊檢查：畫面上還沒存的內容照匯入的規則檢查一次（圖片照樣讀資料夾裡的），回傳每個問題在哪一欄
+  ipcMain.handle('editor:check', (e, raw) => {
+    if (!owns(e) || !dir || !raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+    if (Buffer.byteLength(JSON.stringify(raw)) > skins.LIMITS.packJson) return { ok: false, problems: [{ path: '', msg: 'pack.json 太大了（上限 1 MB）' }], warnings: [] }
+    try {
+      const r = skins.validatePack(dir, { raw, maxErrors: 300, paths: true })
+      return { ok: r.ok, problems: r.problems, warnings: r.warnings }
+    } catch (err) {
+      return { ok: false, problems: [{ path: '', msg: `檢查失敗（${err.message}）` }], warnings: [] }
+    }
+  })
+
   ipcMain.on('editor:dirty', (e, v) => {
     if (owns(e)) dirty = !!v
   })

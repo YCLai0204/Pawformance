@@ -36,6 +36,21 @@ const MAX_ENEMIES = 5
 // ---------------------------------------------------------------- 欄位小工具
 
 /**
+ * 每個表單物件在 pack.json 的哪裡（例如 maps[0].layers[1].enemies[0]），畫的時候記下來；
+ * 欄位的 data-path 就是「物件的路徑.欄位名」，邊改邊檢查（editor.js 的 applyMarks）照這個標出有問題的欄位。
+ */
+const PATHS = new WeakMap()
+function setPath(obj, p) {
+  if (obj && typeof obj === 'object') PATHS.set(obj, p)
+  return obj
+}
+function keyPath(obj, key) {
+  const base = PATHS.get(obj)
+  if (base === undefined) return undefined
+  return Array.isArray(obj) ? `${base}[${key}]` : `${base}.${key}`
+}
+
+/**
  * 一列：左邊名稱，右邊輸入，底下小字說明。用 div 不用 label：右邊常常是好幾個控制項（勾選、按鈕），
  * 包在 label 裡的話點左邊的字會去按到第一個（例如點「顏色」就把自己選顏色關掉）。
  */
@@ -45,7 +60,8 @@ function field(label, control, note) {
 
 /** 文字欄位：空的選填欄位直接拿掉。onInput 給清單即時更新名字用。 */
 function textIn(obj, key, { max, multiline = false, placeholder, required = false, onInput } = {}) {
-  const i = multiline ? el('textarea', { rows: 3, maxlength: max, placeholder }) : el('input', { type: 'text', maxlength: max, placeholder })
+  const dp = keyPath(obj, key)
+  const i = multiline ? el('textarea', { rows: 3, maxlength: max, placeholder, 'data-path': dp }) : el('input', { type: 'text', maxlength: max, placeholder, 'data-path': dp })
   i.value = typeof obj[key] === 'string' ? obj[key] : ''
   i.classList.toggle('bad', required && !i.value.trim())
   i.addEventListener('input', () => {
@@ -60,7 +76,7 @@ function textIn(obj, key, { max, multiline = false, placeholder, required = fals
 
 /** 數字欄位：超過範圍就用最接近的；空的拿掉（用預設值，placeholder 寫預設是多少）。 */
 function numIn(obj, key, min, max, { step = 1, int = true, placeholder } = {}) {
-  const i = el('input', { type: 'number', min, max, step, placeholder })
+  const i = el('input', { type: 'number', min, max, step, placeholder, 'data-path': keyPath(obj, key) })
   if (typeof obj[key] === 'number') i.value = obj[key]
   i.addEventListener('change', () => {
     if (i.value === '') delete obj[key]
@@ -78,7 +94,7 @@ function numIn(obj, key, min, max, { step = 1, int = true, placeholder } = {}) {
 
 /** 下拉選單：options 是 [值, 名字]；none 有給的話多一個「沒有」（選了就拿掉這一欄）。 */
 function selectIn(obj, key, options, { none, onChange } = {}) {
-  const s = el('select', {},
+  const s = el('select', { 'data-path': keyPath(obj, key) },
     none ? el('option', { value: '', text: none, selected: obj[key] === undefined }) : null,
     options.map(([v, t]) => el('option', { value: v, text: t, selected: obj[key] === v })))
   s.addEventListener('change', () => {
@@ -95,7 +111,7 @@ function selectIn(obj, key, options, { none, onChange } = {}) {
  * 存檔裡用 id 記進度，玩過之後改 id 進度會對不上，所以旁邊寫提醒。
  */
 function idIn(obj, used, onRename) {
-  const i = el('input', { type: 'text', maxlength: 40, spellcheck: 'false' })
+  const i = el('input', { type: 'text', maxlength: 40, spellcheck: 'false', 'data-path': keyPath(obj, 'id') })
   i.value = obj.id || ''
   const err = el('span', { class: 'ed-error' })
   i.addEventListener('change', () => {
@@ -166,7 +182,7 @@ let iconPick = null // { done(icon | null), folder }
 
 /** 圖示按鈕：顯示選到的那一格，沒選的話寫「程式畫的」；按下去打開選圖示的小視窗。arr[idx] 也可以（武器的 5 個圖示）。 */
 function iconBtn(holder, key, folder = 'items', onChange) {
-  const b = el('button', { type: 'button', class: 'ed-icon-btn', title: '選圖示（點一下）' })
+  const b = el('button', { type: 'button', class: 'ed-icon-btn', title: '選圖示（點一下）', 'data-path': keyPath(holder, key) })
   const paint = () => {
     b.textContent = ''
     const v = holder[key]
@@ -239,6 +255,7 @@ $('#icon-add').addEventListener('click', async () => {
 function animsCard(owner, groups, required, keyBase, folder, back) {
   if (!isObj(owner.anims)) owner.anims = {}
   const anims = owner.anims
+  const ap = keyPath(owner, 'anims')
   const box = el('div', { class: 'ed-slots' })
   const go = (act) => {
     curSlot = `${keyBase}.${act}`
@@ -254,7 +271,7 @@ function animsCard(owner, groups, required, keyBase, folder, back) {
       const m = readSpec(Array.isArray(v) ? v[0] : v)
       const info = n && m.sheet ? sheetInfo(m.sheet) : null
       const need = required.includes(act)
-      box.append(el('div', { class: `ed-slot${n ? '' : ' empty'}${need && !n ? ' bad' : ''}` },
+      box.append(el('div', { class: `ed-slot${n ? '' : ' empty'}${need && !n ? ' bad' : ''}`, 'data-path': ap && `${ap}.${act}` },
         info && info.ready && m.frames.length ? thumb(info, m.frames[0], 32) : el('canvas', { width: 32, height: 32 }),
         el('span', { class: 'ed-item-text' }, el('span', { text: `${ACT_NAMES[act] || act}（${act}）` }),
           el('small', { text: n ? `${m.frames.length} 格${n > 1 ? `，${n} 個版本` : ''}` : need ? '一定要有' : `沒有：${FALLBACK[act] || '用代替的'}` })),
@@ -298,7 +315,7 @@ function renderChars() {
     const info = idle && idle.sheet ? sheetInfo(idle.sheet) : null
     const name = el('span', { text: c.name || '（沒有名字）' })
     labels[ci] = name
-    list.append(el('button', { type: 'button', class: ci === curChar ? 'on' : '', onclick: () => { curChar = ci; renderChars() } },
+    list.append(el('button', { type: 'button', class: ci === curChar ? 'on' : '', 'data-path': `characters[${ci}]`, onclick: () => { curChar = ci; renderChars() } },
       info && info.ready && idle.frames.length ? thumb(info, idle.frames[0], 36) : el('canvas', { width: 36, height: 36 }),
       el('span', { class: 'ed-item-text' }, name, el('small', { text: `${c.id || ''}・${mapName(c.map)}` }))))
   })
@@ -313,6 +330,7 @@ function renderChars() {
     return
   }
   const ci = curChar
+  setPath(c, `characters[${ci}]`)
   const back = { view: 'chars', label: `角色「${c.name || c.id}」` }
   const maps = asArray(pack.maps).filter(isObj)
   // 基本
@@ -347,6 +365,7 @@ function renderChars() {
     markDirty()
     renderChars()
   } }), el('span', { class: 'ed-note', text: '刪掉之後記得儲存；冒險的進度還留在存檔裡' })))
+  applyMarks()
 }
 
 // ---------------------------------------------------------------- Lv.1 的點數
@@ -403,7 +422,7 @@ function apField(c) {
     markDirty()
     paint()
   }
-  const row = el('div', { class: 'ed-row' })
+  const row = el('div', { class: 'ed-row', 'data-path': keyPath(c, 'ap') })
   for (const [k, label] of AP_ROWS) {
     const i = el('input', { type: 'number', min: 0, max: AP_START, step: 1 })
     i.value = vals[k]
@@ -434,8 +453,8 @@ const mapName = (id) => {
  * 所以改了其中一個，沒填的就補上預設的名字；5 個都跟預設一樣的話整個拿掉。
  * get() / set(names | undefined) 讀寫那個清單，defaults 是預設的 5 個名字（同 skins.js）。
  */
-function namesInputs(get, set, defaults, i) {
-  const n = el('input', { type: 'text', maxlength: 16, placeholder: defaults[i] })
+function namesInputs(get, set, defaults, i, path) {
+  const n = el('input', { type: 'text', maxlength: 16, placeholder: defaults[i], 'data-path': path && `${path}[${i}]` })
   const cur = get()
   n.value = Array.isArray(cur) && typeof cur[i] === 'string' && cur[i] !== defaults[i] ? cur[i] : ''
   n.addEventListener('input', () => {
@@ -461,6 +480,9 @@ function gearCard(c, kind) {
   }
   const defaults = Array.from({ length: 5 }, (_, j) => `${c.name || '角色'}的${weapon ? '武器' : '護身'} ${j + 1}`)
   const icons = Array.isArray(g.icons) ? g.icons : Array(5).fill(null)
+  const gp = `${PATHS.get(c)}.${kind}`
+  setPath(g, gp)
+  setPath(icons, `${gp}.icons`)
   const rows = el('div', { class: 'ed-gear' })
   for (let i = 0; i < 5; i++) {
     rows.append(el('span', { class: 'ed-note', text: `第 ${i + 1} 層` }),
@@ -468,7 +490,7 @@ function gearCard(c, kind) {
         if (v) g.names = v
         else delete g.names
         commit()
-      }, defaults, i),
+      }, defaults, i, `${gp}.names`),
       iconBtn(icons, i, 'items', () => {
         g.icons = icons
         commit()
@@ -551,7 +573,7 @@ function renderMaps() {
     const name = el('span', { text: m.name || '（沒有名字）' })
     labels[mi] = name
     const base = (BASE_NAMES.find(([b]) => b === m.base) || [, '？'])[1]
-    list.append(el('button', { type: 'button', class: mi === curMap ? 'on' : '', onclick: () => { curMap = mi; renderMaps() } },
+    list.append(el('button', { type: 'button', class: mi === curMap ? 'on' : '', 'data-path': `maps[${mi}]`, onclick: () => { curMap = mi; renderMaps() } },
       el('span', { class: 'ed-swatch', style: undefined }),
       el('span', { class: 'ed-item-text' }, name, el('small', { text: `${m.id || ''}・${base}` }))))
     const sw = list.lastChild.querySelector('.ed-swatch')
@@ -569,10 +591,11 @@ function renderMaps() {
     return
   }
   const mi = curMap
+  setPath(m, `maps[${mi}]`)
   const back = { view: 'maps', label: `地圖「${m.name || m.id}」` }
 
   // 顏色：三個（上面、中間、地面），沒勾就照借的天空／大地／水域
-  const colorBox = el('div', { class: 'ed-row' })
+  const colorBox = el('div', { class: 'ed-row', 'data-path': `maps[${mi}].colors` })
   const useColors = el('input', { type: 'checkbox', checked: Array.isArray(m.colors) })
   const drawColors = () => {
     colorBox.textContent = ''
@@ -608,19 +631,20 @@ function renderMaps() {
 
   // 材料、飾品
   if (!isObj(m.materials)) m.materials = {}
+  setPath(m.materials, `maps[${mi}].materials`)
   const mat = (k, label) => {
     if (!isObj(m.materials[k])) m.materials[k] = {}
     return field(label, el('div', { class: 'ed-row' }, textIn(m.materials[k], 'name', { max: 12, required: true }), iconBtn(m.materials[k], 'icon')))
   }
   const accRows = el('div', { class: 'ed-gear' })
   const accDefaults = Array.from({ length: 5 }, (_, j) => `${m.name || ''}飾品 ${j + 1}`)
-  const accIcons = Array.isArray(m.accIcons) ? m.accIcons : Array(5).fill(null)
+  const accIcons = setPath(Array.isArray(m.accIcons) ? m.accIcons : Array(5).fill(null), `maps[${mi}].accIcons`)
   for (let i = 0; i < 5; i++) {
     accRows.append(el('span', { class: 'ed-note', text: `第 ${i + 1} 層` }),
       namesInputs(() => m.accNames, (v) => {
         if (v) m.accNames = v
         else delete m.accNames
-      }, accDefaults, i),
+      }, accDefaults, i, `maps[${mi}].accNames`),
       iconBtn(accIcons, i, 'items', () => {
         m.accIcons = accIcons
         if (accIcons.every((x) => !x)) delete m.accIcons
@@ -637,7 +661,7 @@ function renderMaps() {
   while (m.layers.length < 5) m.layers.push({ name: `第 ${m.layers.length + 1} 層`, enemies: [], treasures: [] })
   if (curLayer > 4) curLayer = 0
   const tabs = el('div', { class: 'ed-tabs' })
-  m.layers.slice(0, 5).forEach((L, li) => tabs.append(el('button', { type: 'button', class: li === curLayer ? 'on' : '', text: `第 ${li + 1} 層${isObj(L) && L.name ? `・${L.name}` : ''}`, onclick: () => { curLayer = li; renderMaps() } })))
+  m.layers.slice(0, 5).forEach((L, li) => tabs.append(el('button', { type: 'button', class: li === curLayer ? 'on' : '', 'data-path': `maps[${mi}].layers[${li}]`, text: `第 ${li + 1} 層${isObj(L) && L.name ? `・${L.name}` : ''}`, onclick: () => { curLayer = li; renderMaps() } })))
   box.append(el('div', { class: 'card' }, el('h2', { text: '每一層（固定 5 層）' }), tabs, layerForm(m, mi, curLayer, back)))
 
   // 刪掉：有角色在用的不能刪
@@ -647,11 +671,14 @@ function renderMaps() {
     markDirty()
     renderMaps()
   } }), el('span', { class: 'ed-note', text: users.length ? `${users.map((c) => c.name || c.id).join('、')} 屬於這張地圖，先換到別的地圖才能刪` : '刪掉之後記得儲存；冒險的進度還留在存檔裡' })))
+  applyMarks()
 }
 
 /** 一層：名字、怪物（1～5 種）、頭目、4 個收藏品、困難以上才有的收藏品。 */
 function layerForm(m, mi, li, back) {
   const L = isObj(m.layers[li]) ? m.layers[li] : (m.layers[li] = { name: `第 ${li + 1} 層` })
+  const lp = `maps[${mi}].layers[${li}]`
+  setPath(L, lp)
   if (!Array.isArray(L.enemies)) L.enemies = []
   if (!Array.isArray(L.treasures)) L.treasures = []
   const out = el('div', { class: 'ed-layer' })
@@ -659,6 +686,7 @@ function layerForm(m, mi, li, back) {
   // 怪物
   L.enemies.forEach((e, ei) => {
     if (!isObj(e)) return
+    setPath(e, `${lp}.enemies[${ei}]`)
     out.append(foeForm(e, `怪物 ${ei + 1}`, `m${mi}.${li}.e${ei}`, back, L.enemies.length > 1 ? () => {
       L.enemies.splice(ei, 1)
       markDirty()
@@ -673,11 +701,12 @@ function layerForm(m, mi, li, back) {
     } }), el('span', { class: 'ed-note', text: `每層 1～${MAX_ENEMIES} 種，隨機出現` })))
   // 頭目
   if (!isObj(L.boss)) L.boss = newFoe(freeLocalId(`${m.id}-${li + 1}-boss`, usedIds('foe')), '頭目')
+  setPath(L.boss, `${lp}.boss`)
   out.append(foeForm(L.boss, '頭目', `m${mi}.${li}.boss`, back, null, true))
   // 收藏品
   while (L.treasures.length < 4) L.treasures.push({ id: freeLocalId(`${m.id}-${li + 1}-t${L.treasures.length + 1}`, usedIds('treasure')), name: `${RARITY_NAMES[L.treasures.length]}收藏品` })
   const tbox = el('div', { class: 'ed-sub' }, el('h3', { text: '收藏品（普通、稀有、史詩、傳說各一個）' }))
-  L.treasures.slice(0, 4).forEach((t, ti) => { if (isObj(t)) tbox.append(treasureForm(t, RARITY_NAMES[ti])) })
+  L.treasures.slice(0, 4).forEach((t, ti) => { if (isObj(t)) tbox.append(treasureForm(setPath(t, `${lp}.treasures[${ti}]`), RARITY_NAMES[ti])) })
   // 困難以上才挖得到的
   const hard = el('input', { type: 'checkbox', checked: isObj(L.hard) })
   hard.addEventListener('change', () => {
@@ -687,14 +716,14 @@ function layerForm(m, mi, li, back) {
     renderMaps()
   })
   tbox.append(el('label', { class: 'ed-inline' }, hard, '還有一個困難以上才挖得到的收藏品'))
-  if (isObj(L.hard)) tbox.append(treasureForm(L.hard, '困難'))
+  if (isObj(L.hard)) tbox.append(treasureForm(setPath(L.hard, `${lp}.hard`), '困難'))
   out.append(tbox)
   return out
 }
 
 /** 一隻怪物或頭目：id、名字、小知識、大小、動作。 */
 function foeForm(e, title, keyBase, back, onRemove, boss) {
-  return el('div', { class: 'ed-sub' },
+  return el('div', { class: 'ed-sub', 'data-path': PATHS.get(e) },
     el('div', { class: 'ed-row' }, el('h3', { text: `${title}：${e.name || e.id || ''}` }),
       onRemove ? el('button', { type: 'button', class: 'btn small danger', text: '拿掉這種怪物', onclick: onRemove }) : null),
     field('id', idIn(e, () => usedIds('foe', e.id)), '怪物、頭目的 id 整個造型包不能重複'),
@@ -706,7 +735,7 @@ function foeForm(e, title, keyBase, back, onRemove, boss) {
 
 /** 一個收藏品：id、名字、小知識、圖示。 */
 function treasureForm(t, label) {
-  return el('div', { class: 'ed-treasure' },
+  return el('div', { class: 'ed-treasure', 'data-path': PATHS.get(t) },
     el('span', { class: 'ed-rarity', text: label }),
     iconBtn(t, 'icon'),
     el('div', { class: 'ed-treasure-fields' },

@@ -232,5 +232,16 @@ assert.strictEqual(safeName('Hero Walk 01.PNG'), 'hero-walk-01')
 assert.strictEqual(safeName('中文.png'), 'image', '全部換掉了就用預設的')
 assert.strictEqual(safeName('_x_'), 'x')
 assert.strictEqual(safeName('../../evil'), 'evil', '不會留下路徑')
+// 邊改邊檢查：還沒存的內容（raw）照一樣的規則檢查，每個問題帶著是哪一欄（path）；磁碟上的不受影響
+{
+  const raw = JSON.parse(fs.readFileSync(path.join(sample, 'pack.json'), 'utf8'))
+  raw.characters[0].name = ''
+  raw.maps[0].layers[1].treasures.pop()
+  const r = S.validatePack(sample, { raw, paths: true, maxErrors: 300 })
+  assert(!r.ok)
+  assert(r.problems.some((x) => x.path === 'characters[0].name' && x.msg.includes('一定要填')), '名字空的：哪一欄')
+  assert(r.problems.some((x) => x.path === 'maps[0].layers[1].treasures'), '收藏品少一個：哪一欄')
+  assert(S.validatePack(sample).ok && !S.validatePack(sample).problems, '磁碟上的照樣沒問題；沒要 paths 就不給')
+}
 console.log('編輯器 OK')
 console.log('全部通過')

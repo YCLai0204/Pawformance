@@ -117,18 +117,25 @@ function folderSize(dir) {
 /**
  * 檢查一個造型包資料夾。回傳 { ok, pack（整理好的）, errors, warnings, info }。
  * info 是設定視窗列表用的：名字、作者、幾張地圖、幾個角色、多大。
+ * 編輯器邊改邊檢查用 opts：raw 是還沒存的 pack.json 內容（圖片照樣讀資料夾裡的），maxErrors 是最多列幾個錯誤，
+ * paths 是 true 的話另外回傳 problems: [{ path, msg }]（哪一欄、什麼問題，編輯器拿來標欄位）。
  */
-function validatePack(dir) {
+function validatePack(dir, opts = {}) {
   const errors = []
   const warnings = []
+  const problems = []
+  const maxErrors = opts.maxErrors || 30
   const err = (where, msg) => {
-    if (errors.length < 30) errors.push(where ? `${where}：${msg}` : msg)
+    if (errors.length < maxErrors) {
+      errors.push(where ? `${where}：${msg}` : msg)
+      problems.push({ path: where || '', msg })
+    }
   }
-  const result = (pack, info) => ({ ok: !errors.length && !!pack, pack: errors.length ? null : pack, errors, warnings, info })
+  const result = (pack, info) => ({ ok: !errors.length && !!pack, pack: errors.length ? null : pack, errors, warnings, info, ...(opts.paths ? { problems } : {}) })
 
-  let raw
+  let raw = opts.raw
   const jsonPath = path.join(dir, 'pack.json')
-  try {
+  if (!raw) try {
     const st = fs.statSync(jsonPath)
     if (st.size > LIMITS.packJson) {
       err('pack.json', `太大了（${Math.round(st.size / 1024)} KB，上限 1 MB）`)

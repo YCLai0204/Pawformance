@@ -118,7 +118,179 @@ function markDirty() {
     api.setDirty(true)
   }
   renderChrome()
+  scheduleCheck()
 }
+
+// ---------------------------------------------------------------- 邊改邊檢查
+
+/**
+ * 改了東西停一下（CHECK_DELAY）就把畫面上還沒存的內容送給主程序照匯入的規則檢查（docs/skins.md 第 6c 步），
+ * 回來的每個問題有 path（例如 maps[0].layers[1].enemies[0].name），畫面上 data-path 對得上的欄位就標紅框，
+ * 滑鼠移上去看原因；左邊的頁面、清單、每一層的分頁有問題的也標出來。只改外框和小圓點，不多出整行的字，打字時版面不會跳。
+ */
+const CHECK_DELAY = 500
+let problems = []   // [{ path, msg }]
+let checkWarns = [] // 提醒（不擋載入）
+let checkTimer = null
+let checkSeq = 0
+let checked = false // 這個造型包檢查過了沒（還沒回來之前不顯示「檢查通過」）
+
+function scheduleCheck() {
+  clearTimeout(checkTimer)
+  checkTimer = setTimeout(runCheck, CHECK_DELAY)
+}
+
+async function runCheck() {
+  if (!pack) return
+  const seq = ++checkSeq
+  const res = await api.check(pack)
+  if (seq !== checkSeq || !res || !pack) return // 檢查的時候又改了：等下一次
+  problems = res.problems || []
+  checkWarns = res.warnings || []
+  checked = true
+  applyMarks()
+  renderCheckBadge()
+  if (view === 'info') renderCheckList()
+}
+
+/** 「maps[0].layers[1].name」→ ['maps', 0, 'layers', 1, 'name'] */
+function parsePath(p) {
+  const out = []
+  String(p || '').replace(/([^.[\]]+)|\[(\d+)\]/g, (m, name, idx) => {
+    out.push(idx !== undefined ? Number(idx) : name)
+    return ''
+  })
+  return out
+}
+
+/** 錯誤的 path 屬於畫面上 data-path 這一欄（一樣，或是它底下的）。 */
+const underPath = (err, at) => err === at || err.startsWith(`${at}.`) || err.startsWith(`${at}[`)
+
+/** 問題在哪一頁：角色、地圖、圖片，其他的在基本資料。 */
+function pageOf(p) {
+  const head = parsePath(p)[0]
+  return head === 'characters' ? 'chars' : head === 'maps' ? 'maps' : head === 'sheets' ? 'sheets' : 'info'
+}
+
+/** 畫面上有 data-path 的欄位、清單、分頁：有問題的標起來（滑鼠移上去看原因）。每次畫完頁面都要叫一次。 */
+function applyMarks() {
+  for (const e of document.querySelectorAll('[data-path]')) {
+    const at = e.dataset.path
+    if (flash && at === flash.path && performance.now() < flash.until) e.classList.add('ed-flash')
+    const mine = problems.filter((p) => underPath(p.path, at))
+    e.classList.toggle('has-problem', mine.length > 0)
+    if (e.dataset.title0 === undefined) e.dataset.title0 = e.title || ''
+    e.title = mine.length ? mine.slice(0, 5).map((p) => `${describePath(p.path, at)}${p.msg}`).join('\n') : e.dataset.title0
+  }
+  // 左邊的頁面：有幾個問題
+  for (const b of $$('.ed-nav button[data-edit]')) {
+    const n = problems.filter((p) => pageOf(p.path) === b.dataset.view).length
+    if (n) b.dataset.count = n > 99 ? '99+' : String(n)
+    else delete b.dataset.count
+  }
+}
+
+/** 上面工具列的「檢查」：幾個問題，按一下到基本資料看清單。 */
+function renderCheckBadge() {
+  const b = $('#btn-check')
+  b.hidden = !pack || !checked
+  b.classList.toggle('bad', problems.length > 0)
+  b.textContent = problems.length ? `⚠ ${problems.length} 個問題` : '✓ 檢查通過'
+}
+
+const FIELD_NAMES = {
+  id: 'id', name: '名字', author: '作者', format: 'format', fact: '小知識', trait: '個性', size: '大小', map: '地圖',
+  ap: 'Lv.1 的點數', move: '移動方式', aquatic: '一直待在水裡', weapon: '專屬武器', armor: '專屬護身', names: '名字', icons: '圖示',
+  sig: '特色', main: '主要數值', base: '類型', intro: '介紹', colors: '顏色', materials: '材料', common: '材料', rare: '稀有材料',
+  icon: '圖示', accNames: '飾品名字', accIcons: '飾品圖示', series: '飾品系列', scale: '大小', file: '檔案', frameW: '每格寬',
+  frameH: '每格高', anchorY: '腳底往上', delays: '每格時間', fps: '每秒幾格', anims: '動作', layers: '每一層', enemies: '怪物',
+  treasures: '收藏品', boss: '頭目', hard: '困難收藏品', sheets: '圖片', maps: '地圖', characters: '角色', frames: '格子',
+}
+
+/** path → 看得懂的位置（「角色「測試劍士」› 動作 站著（idle）› 」）；from 是已經在那一欄了，前面的就不寫。 */
+function describePath(p, from = '') {
+  const t = parsePath(p)
+  const skip = parsePath(from).length
+  const parts = []
+  let obj = pack
+  for (let i = 0; i < t.length; i++) {
+    const k = t[i]
+    const next = obj && typeof obj === 'object' ? obj[k] : undefined
+    let label = null
+    if (typeof k === 'number') {
+      const parent = t[i - 1]
+      const nm = isObj(next) && (next.name || next.id) ? `「${next.name || next.id}」` : ''
+      if (parent === 'characters') label = `角色${nm || ` ${k + 1}`}`
+      else if (parent === 'maps') label = `地圖${nm || ` ${k + 1}`}`
+      else if (parent === 'layers') label = `第 ${k + 1} 層`
+      else if (parent === 'enemies') label = `怪物 ${k + 1}${nm}`
+      else if (parent === 'treasures') label = `${['普通', '稀有', '史詩', '傳說'][k] || `第 ${k + 1} 個`}收藏品${nm}`
+      else if (Array.isArray(obj) && t[i - 2] === 'anims') label = `版本 ${k + 1}`
+      else label = `第 ${k + 1} 個`
+    } else if (['characters', 'maps', 'layers', 'enemies', 'treasures'].includes(k) && typeof t[i + 1] === 'number') {
+      label = null // 跟後面的編號一起寫
+    } else if (t[i - 1] === 'anims') label = `${ACT_NAMES[k] || k}（${k}）`
+    else if (t[i - 1] === 'sheets') label = `圖片「${k}」`
+    else if (k === 'boss') label = `頭目${isObj(next) && next.name ? `「${next.name}」` : ''}`
+    else if (k === 'sheets' && t.length === 1) label = '圖片'
+    else label = FIELD_NAMES[k] || k
+    if (label && i >= skip) parts.push(label)
+    obj = next
+  }
+  return parts.length ? `${parts.join(' › ')}：` : ''
+}
+
+/** 檢查結果的清單（基本資料頁）：照頁面分組，點一下跳到那一欄。 */
+function renderCheckList() {
+  const box = $('#info-check')
+  box.textContent = ''
+  if (!checked) {
+    box.append(el('p', { class: 'ed-note', text: '檢查中' }))
+    return
+  }
+  if (!problems.length) box.append(el('p', { class: 'ok', text: '✓ 檢查通過，存了重新啟動就會載入（停用的話在「已安裝的造型包」打開）' }))
+  else {
+    box.append(el('p', { text: `有 ${problems.length} 個地方要改，造型包才會載入（點一下跳過去）：` }))
+    const names = { info: '基本資料', chars: '角色', maps: '地圖', sheets: '圖片' }
+    for (const pg of ['info', 'chars', 'maps', 'sheets']) {
+      const list = problems.filter((p) => pageOf(p.path) === pg)
+      if (!list.length) continue
+      box.append(el('div', { class: 'ed-group', text: `${names[pg]}（${list.length}）` }),
+        el('ul', { class: 'bad' }, list.map((p) => el('li', {}, el('button', { type: 'button', class: 'ed-link', onclick: () => goToProblem(p.path) },
+          `${describePath(p.path)}${p.msg}`)))))
+    }
+  }
+  if (checkWarns.length) box.append(el('p', { class: 'ed-note', text: '提醒（不影響載入）：' }), el('ul', { class: 'warn' }, checkWarns.map((t) => el('li', { text: t }))))
+}
+
+/** 跳到出問題的那一欄：換到那一頁、選到那個角色／地圖／那一層，捲過去閃一下。 */
+function goToProblem(p) {
+  const t = parsePath(p)
+  const pg = pageOf(p)
+  if (pg === 'chars') curChar = t[1]
+  if (pg === 'maps') {
+    curMap = t[1]
+    if (t[2] === 'layers' && typeof t[3] === 'number') curLayer = t[3]
+  }
+  if (pg === 'sheets' && t[1]) curSheet = t[1]
+  showView(pg)
+  requestAnimationFrame(() => {
+    // 對得上的欄位裡挑最接近的（data-path 最長的）
+    let best = null
+    for (const e of document.querySelectorAll(`#view-${pg} [data-path]`)) {
+      if (underPath(p, e.dataset.path) && (!best || e.dataset.path.length > best.dataset.path.length)) best = e
+    }
+    if (!best) return
+    best.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(best.tagName)) best.focus({ preventScroll: true })
+    best.classList.remove('ed-flash')
+    void best.offsetWidth
+    best.classList.add('ed-flash')
+    // 縮圖載入好時頁面會再畫一次：閃的時間內重畫的話新的那一欄也要閃
+    flash = { path: best.dataset.path, until: performance.now() + 1400 }
+  })
+}
+let flash = null
 
 // ---------------------------------------------------------------- 圖片
 
@@ -298,10 +470,12 @@ function animSlots() {
   const add = (group, who, anims, keyBase) => {
     if (!isObj(anims)) return
     for (const act of Object.keys(anims)) {
-      out.push({ key: `${keyBase}.${act}`, group, label: `${who ? `${who} › ` : ''}${ACT_NAMES[act] || act}（${act}）`, holder: anims, name: act })
+      out.push({ key: `${keyBase}.${act}`, group, label: `${who ? `${who} › ` : ''}${ACT_NAMES[act] || act}（${act}）`, holder: anims, name: act, path: `${pathBase}.anims.${act}` })
     }
   }
+  let pathBase = ''
   ;(Array.isArray(pack.characters) ? pack.characters : []).forEach((ch, ci) => {
+    pathBase = `characters[${ci}]`
     if (isObj(ch)) add(`角色：${ch.name || ch.id || ci + 1}`, '', ch.anims, `c${ci}`)
   })
   ;(Array.isArray(pack.maps) ? pack.maps : []).forEach((m, mi) => {
@@ -310,8 +484,10 @@ function animSlots() {
       if (!isObj(L)) return
       const group = `怪物：${m.name || m.id || mi + 1} 第 ${li + 1} 層`
       ;(Array.isArray(L.enemies) ? L.enemies : []).forEach((en, ei) => {
+        pathBase = `maps[${mi}].layers[${li}].enemies[${ei}]`
         if (isObj(en)) add(group, en.name || en.id, en.anims, `m${mi}.${li}.e${ei}`)
       })
+      pathBase = `maps[${mi}].layers[${li}].boss`
       if (isObj(L.boss)) add(group, `${L.boss.name || L.boss.id}（頭目）`, L.boss.anims, `m${mi}.${li}.boss`)
     })
   })
@@ -409,6 +585,11 @@ function load(res) {
   packDir = res.dir
   packId = res.id
   lastCheck = res.check || null
+  problems = []
+  checkWarns = []
+  checked = false
+  clearTimeout(checkTimer)
+  checkTimer = setTimeout(runCheck, 50)
   dirty = false
   api.setDirty(false)
   images.clear()
@@ -438,6 +619,9 @@ function unload(why) {
   $('#nav-start').hidden = false
   for (const b of $$('[data-edit]')) b.hidden = true
   setStatus('')
+  problems = []
+  checked = false
+  renderCheckBadge()
   $('#welcome-error').textContent = why || ''
   if (EDIT_VIEWS.includes(view)) showView('start')
   else renderChrome()
@@ -459,6 +643,7 @@ async function save() {
   }
   dirty = false
   lastCheck = res.check
+  scheduleCheck()
   const t = new Date()
   const problems = res.check && res.check.ok ? '' : `檢查有 ${(res.check && res.check.errors.length) || 0} 個問題（見「基本資料」）`
   const time = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`
@@ -498,6 +683,7 @@ function renderView() {
   else if (view === 'maps') renderMaps()
   else if (view === 'sheets') renderSheets()
   else if (view === 'anims') renderAnims()
+  applyMarks()
 }
 
 // ---- 基本資料
@@ -512,12 +698,8 @@ function renderInfo() {
   const nMaps = Array.isArray(pack.maps) ? pack.maps.length : 0
   const nChars = Array.isArray(pack.characters) ? pack.characters.length : 0
   $('#info-counts').textContent = `圖片 ${nSheets} 張、地圖 ${nMaps} 張、角色 ${nChars} 個。地圖（每層的怪物、頭目、收藏品）在「地圖」頁，角色在「角色」頁，圖在「圖片」頁切格子，動畫在「動畫」頁組。`
-  const box = $('#info-check')
-  box.textContent = ''
-  if (!lastCheck) return
-  if (lastCheck.ok) box.append(el('p', { class: 'ok', text: '✓ 檢查通過，重新啟動後就會載入（停用的話在「已安裝的造型包」打開）' }))
-  else box.append(el('p', { text: `有 ${lastCheck.errors.length} 個地方要改才會載入：` }), el('ul', { class: 'bad' }, lastCheck.errors.map((t) => el('li', { text: t }))))
-  if (lastCheck.warnings.length) box.append(el('p', { class: 'ed-note', text: '提醒：' }), el('ul', { class: 'warn' }, lastCheck.warnings.map((t) => el('li', { text: t }))))
+  renderCheckList()
+  applyMarks()
 }
 
 $('#info-name').addEventListener('input', (e) => {
@@ -548,7 +730,7 @@ function renderSheets() {
     for (const sid of group) {
       const info = sheetInfo(sid)
       const sub = !info ? '格式不對' : info.im && info.im.error ? info.im.error : info.ready ? `${info.w}×${info.h}，${info.count} 格` : '載入中'
-      list.append(el('button', { type: 'button', class: sid === curSheet ? 'on' : '', onclick: () => { curSheet = sid; renderSheets() } },
+      list.append(el('button', { type: 'button', class: sid === curSheet ? 'on' : '', 'data-path': `sheets.${sid}`, onclick: () => { curSheet = sid; renderSheets() } },
         info && info.ready ? thumb(info, 0, 36) : el('canvas', { width: 36, height: 36 }),
         el('span', { class: 'ed-item-text' }, el('span', { text: sid }), el('small', { text: sub }))))
     }
@@ -585,7 +767,7 @@ function renderSheetDetail() {
   })
   card.append(el('h2', { text: '這張圖' }),
     el('div', { class: 'ed-row' }, el('label', { class: 'ed-inline' }, 'id', idIn), idErr),
-    el('p', { class: 'ed-note', text: `檔案：${sh.file || '（沒有）'}${info && info.ready ? `，${info.w}×${info.h} px` : ''}` }),
+    el('p', { class: 'ed-note', 'data-path': `sheets.${sid}.file`, text: `檔案：${sh.file || '（沒有）'}${info && info.ready ? `，${info.w}×${info.h} px` : ''}` }),
     el('div', { class: 'ed-row' }, el('label', { class: 'ed-inline' }, '放在', folderSelect(sid)),
       el('span', { class: 'ed-note', text: '換一類的話圖片檔案會搬到那個資料夾（images/角色 characters、怪物 monsters、道具 items、其他 other）' })))
   if (!info || !info.ready) {
@@ -593,8 +775,8 @@ function renderSheetDetail() {
     return
   }
   // 每格大小：直接填 px，或填幾欄幾列算出來
-  const num = (value, min, max, onChange) => {
-    const i = el('input', { type: 'number', value, min, max })
+  const num = (value, min, max, onChange, key) => {
+    const i = el('input', { type: 'number', value, min, max, 'data-path': key ? `sheets.${sid}.${key}` : undefined })
     i.addEventListener('change', () => {
       const v = Math.round(Number(i.value))
       if (Number.isFinite(v)) onChange(Math.max(min, Math.min(max, v)))
@@ -609,8 +791,8 @@ function renderSheetDetail() {
   }
   card.append(
     el('div', { class: 'ed-row' },
-      el('label', { class: 'ed-inline' }, '每格寬', num(info.frameW, 1, info.w, (v) => setSheet({ frameW: v })), 'px'),
-      el('label', { class: 'ed-inline' }, '每格高', num(info.frameH, 1, info.h, (v) => setSheet({ frameH: v })), 'px'),
+      el('label', { class: 'ed-inline' }, '每格寬', num(info.frameW, 1, info.w, (v) => setSheet({ frameW: v }), 'frameW'), 'px'),
+      el('label', { class: 'ed-inline' }, '每格高', num(info.frameH, 1, info.h, (v) => setSheet({ frameH: v }), 'frameH'), 'px'),
       el('span', { class: 'ed-note', text: '或' }),
       el('label', { class: 'ed-inline' }, '幾欄', num(info.cols, 1, info.w, (v) => setSheet({ frameW: Math.floor(info.w / v) }))),
       el('label', { class: 'ed-inline' }, '幾列', num(info.rows, 1, info.h, (v) => setSheet({ frameH: Math.floor(info.h / v) }))),
@@ -618,7 +800,7 @@ function renderSheetDetail() {
     el('div', { class: 'ed-row' },
       el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: info.faceLeft, onchange: (e) => setSheet({ faceLeft: e.target.checked ? true : undefined }) }),
         el('span', {}, el('strong', { text: '圖是面向左邊的' }), el('small', { text: '程式預設圖面向右，勾了會自動翻過來（很多遊戲素材的圖面向左）' }))),
-      el('label', { class: 'ed-inline' }, '腳底往上', num(info.anchorY, 0, info.frameH, (v) => setSheet({ anchorY: v || undefined })), 'px'),
+      el('label', { class: 'ed-inline' }, '腳底往上', num(info.anchorY, 0, info.frameH, (v) => setSheet({ anchorY: v || undefined }), 'anchorY'), 'px'),
       el('span', { class: 'ed-note', text: '綠色虛線是腳底（圖下面有影子、留白的話往上調）' })),
   )
   const zoomSel = el('select', { onchange: (e) => { sheetZoom = e.target.value; renderSheetDetail() } },
@@ -644,6 +826,7 @@ function renderSheetDetail() {
   requestAnimationFrame(() => {
     canvasBox.append(sheetCanvas(info, fitZoom(sheetZoom, info.w, Math.max(200, canvasBox.clientWidth - 4)), null, null))
   })
+  applyMarks()
 }
 
 /** 這張圖放在哪一類：換了就把檔案搬過去（主程序也改磁碟上的 pack.json，不會有找不到圖的時候）。 */
@@ -831,7 +1014,7 @@ function renderAnims() {
     const n = Array.isArray(v) ? v.length : 1
     const m = readSpec(Array.isArray(v) ? v[0] : v)
     const info = m.sheet ? sheetInfo(m.sheet) : null
-    list.append(el('button', { type: 'button', class: s.key === curSlot ? 'on' : '', onclick: () => { curSlot = s.key; curVariant = 0; renderAnims() } },
+    list.append(el('button', { type: 'button', class: s.key === curSlot ? 'on' : '', 'data-path': s.path, onclick: () => { curSlot = s.key; curVariant = 0; renderAnims() } },
       info && info.ready && m.frames.length ? thumb(info, m.frames[0], 36) : el('canvas', { width: 36, height: 36 }),
       el('span', { class: 'ed-item-text' }, el('span', { text: s.label }), el('small', { text: v ? `${m.frames.length} 格${n > 1 ? `，${n} 個版本` : ''}` : '還沒有' }))))
   }
@@ -999,6 +1182,7 @@ function renderAnimDetail() {
   requestAnimationFrame(() => {
     pickBox.append(sheetCanvas(info, fitZoom('auto', info.w, Math.max(160, pickBox.clientWidth - 4)), m.frames, addFrame))
   })
+  applyMarks()
 }
 
 // 預覽一直播：只畫動畫那一頁的預覽 canvas
@@ -1246,6 +1430,11 @@ $('#btn-copy').addEventListener('click', () => { if (pack) openNameDialog({ kind
 $('#btn-export').addEventListener('click', () => { if (pack) exportPack(packId) })
 $('#start-new').addEventListener('click', () => openNameDialog({ kind: 'new' }))
 $('#btn-save').addEventListener('click', save)
+// 上面的「⚠ N 個問題」：到基本資料看清單
+$('#btn-check').addEventListener('click', () => {
+  showView('info')
+  $('#info-check').scrollIntoView({ block: 'start', behavior: 'smooth' })
+})
 $('#btn-folder').addEventListener('click', () => api.showFolder())
 for (const b of $$('.ed-nav button')) b.addEventListener('click', () => showView(b.dataset.view))
 document.addEventListener('keydown', (e) => {

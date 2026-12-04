@@ -741,3 +741,92 @@ input:disabled {
 .ed-ap-left.bad {
   color: var(--pink);
 }
+
+/*
+ * 邊改邊檢查：有問題的欄位標紅框，清單、分頁、動作列加一個小紅點（滑鼠移上去看原因）。
+ * 只用外框、陰影和絕對定位的小圓點，不改變大小，打字時版面不會跳
+ */
+input.has-problem,
+select.has-problem,
+textarea.has-problem,
+.ed-icon-btn.has-problem {
+  border-color: var(--danger);
+}
+
+.ed-sub.has-problem,
+.ed-treasure.has-problem,
+.ed-row.has-problem,
+.ed-slot.has-problem {
+  box-shadow: inset 3px 0 0 var(--danger);
+  border-radius: 8px;
+}
+
+.ed-list button,
+.ed-tabs button,
+.ed-nav button {
+  position: relative;
+}
+
+.ed-list button.has-problem::after,
+.ed-tabs button.has-problem::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+/* 左邊的頁面：有幾個問題 */
+.ed-nav button[data-count]::after {
+  content: attr(data-count);
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--danger);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+/* 上面工具列的檢查結果 */
+.ed-check-btn {
+  min-width: 96px;
+  color: var(--accent);
+}
+
+.ed-check-btn.bad {
+  color: var(--danger);
+}
+
+/* 檢查結果清單：每一條按一下跳到那一欄 */
+.ed-link {
+  border: none;
+  background: none;
+  padding: 0;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.ed-link:hover {
+  text-decoration: underline;
+}
+
+/* 跳到那一欄時閃一下 */
+@keyframes ed-flash {
+  0%, 60% { box-shadow: 0 0 0 3px var(--pink); }
+  100% { box-shadow: 0 0 0 3px transparent; }
+}
+
+.ed-flash {
+  animation: ed-flash 1.4s ease-out;
+}

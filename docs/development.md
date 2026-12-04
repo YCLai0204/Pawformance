@@ -68,7 +68,7 @@ src/
     tray-icon.js      備用的點陣系統匣圖示（Canvas 版還沒畫好或畫失敗時才用）
     adventure.js      冒險模式在主程序這邊：每 5 秒推進遊戲、存檔、冒險視窗和它的 IPC、請吉祥物冒提示
     skins.js          造型包：檢查 pack.json、匯入、刪除、讀圖
-    skin-editor.js    造型包視窗在主程序這邊：管理（裝好的造型包、原本的內容）的 IPC，編輯器選資料夾、讀寫 pack.json 和圖片（只限打開的那個資料夾）
+    skin-editor.js    造型包視窗在主程序這邊：管理（裝好的造型包、原本的內容）的 IPC，編輯器讀寫 pack.json 和圖片（只限正在編的那個造型包）、邊改邊檢查（editor:check）
     rpg/
       engine.js       冒險的遊戲邏輯（經驗、遇敵、掉寶、探險挖寶、背包、強化、分解、兌換、轉生、天賦），不碰 Electron
       formulas.js     數值公式（升級經驗、能力值換成數值、敵人的數值、裝備）
