@@ -547,10 +547,10 @@ function renderChar() {
     <section class="card">
       <h2><span class="h-icon" aria-hidden="true">🌟</span>轉生與天賦</h2>
       <div class="row">
-        <span>轉生 <b>${m.rebirths}</b> / ${D.MAX_REBIRTH} 次${m.expBonus > 1 ? `・經驗 ×${m.expBonus.toFixed(2)}` : ''}</span>
+        <span>轉生 <b>${m.rebirths}</b> / ${D.MAX_REBIRTH} 次${m.rebirths ? `・攻防體速 +${m.rebirths * S.rebirth.stat}%` : ''}${m.expBonus > 1 ? `・經驗 ×${m.expBonus.toFixed(2)}` : ''}</span>
         <button type="button" class="btn ${canRebirth ? 'primary' : ''} small" data-action="rebirth" ${canRebirth ? '' : 'disabled'}>轉生</button>
       </div>
-      <p class="note">${m.level >= D.LEVEL_CAP ? (m.rebirths >= D.MAX_REBIRTH ? '已經轉滿 10 次了！' : '到等級上限了，可以轉生：回到 Lv.1，裝備和進度都保留，多 3 點天賦。') : `到 Lv.${D.LEVEL_CAP} 就可以轉生，每轉一次多 3 點${esc(reg.name)}天賦。`}</p>
+      <p class="note">${m.level >= D.LEVEL_CAP ? (m.rebirths >= D.MAX_REBIRTH ? '已經轉滿 10 次了！' : `到等級上限了，可以轉生：回到 Lv.1，裝備和進度都保留，攻防體速 +${S.rebirth.stat}%、多 ${S.rebirth.talents} 點天賦。`) : `到 Lv.${D.LEVEL_CAP} 就可以轉生，每轉一次攻防體速 +${S.rebirth.stat}%、多 ${S.rebirth.talents} 點${esc(reg.name)}天賦。`}</p>
       <div class="row"><span class="note">天賦點數：剩 <b>${tp.free}</b>／共 ${tp.total}</span></div>
       <div class="talents">${talents}</div>
     </section>
@@ -2380,7 +2380,7 @@ function rebirthModal() {
   const reg = D.REGIONS[S.region]
   return `
     <h3>🌟 轉生</h3>
-    <div class="fact">${esc(mname(S.active))}會回到 Lv.1。裝備、背包、材料、圖鑑、地圖打到哪裡都會保留。<br>轉生後經驗多 15%（最多算 5 轉），還有 3 點${esc(reg.name)}天賦可以點。</div>
+    <div class="fact">${esc(mname(S.active))}會回到 Lv.1。裝備、背包、材料、圖鑑、地圖打到哪裡都會保留。<br>每轉一次：攻擊、防禦、體力、速度 +${S.rebirth.stat}%，經驗多 ${Math.round(S.rebirth.expStep * 100)}%（最多算 ${S.rebirth.expMax} 轉），還有 ${S.rebirth.talents} 點${esc(reg.name)}天賦可以點。</div>
     <p class="note">等級變低了，會先回到第 1 層冒險，之後可以自己選更深的層。</p>
     <div class="buttons">
       <button type="button" class="btn primary" data-action="rebirth-run">轉生！</button>

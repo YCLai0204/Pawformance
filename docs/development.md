@@ -265,7 +265,10 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 ```bash
 node scripts/rpg-test.js            # 動作都還正常
 node scripts/rpg-sim.js crab 40 1   # 每天 8 小時，40 天的節奏
+node scripts/rpg-sim.js crab 1000 1 x rebirth   # 長期：Lv.60 卡住 3 天就轉生、自己選層，看普通 3 以後的節奏
 ```
+
+改了普通 3 以後的數字（`SOFT_SLOPE`、`GEAR_SLOPE`、轉生的好處）要用 `rebirth` 跑天空、大地、水域各一隻，對照 docs/rpg.md「普通 3 以後」的表。
 
 ### 測試分頁（開發版才有）
 

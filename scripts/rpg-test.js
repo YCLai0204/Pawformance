@@ -66,9 +66,36 @@ assert.strictEqual(rpg.setTalent('shell', 1).ok, true)
 assert.strictEqual(rpg.setTalent('sturdy', 1).ok, false, '點數用完了')
 assert.strictEqual(rpg.setTalent('gale', 1).ok, false, '別的地區的天賦不能點')
 assert.strictEqual(rpg.resonance('land'), 1)
+// 轉生的好處：每轉攻防體速 +3%、經驗每轉 +20%（最多算 10 轉 = 3 倍）
+assert(Math.abs(rpg.expBonus() - 1.2) < 1e-9, '轉 1 次經驗 ×1.2')
+{
+  const m = rpg.mascot()
+  const before = rpg.stats()
+  m.rebirths = 2
+  const after = rpg.stats()
+  assert(after.atk > before.atk && after.def > before.def && after.maxHp > before.maxHp && after.spd > before.spd, '多轉一次攻防體速都變高')
+  m.rebirths = 10
+  assert(Math.abs(rpg.expBonus() - 3) < 1e-9, '10 轉經驗 3 倍')
+  m.rebirths = 1
+}
 // 大地的天賦：利爪加攻擊
 assert(D.REGIONS.land.talents.some((t) => t.id === 'claw' && t.stat === 'atkP'))
 assert(!D.REGIONS.land.talents.some((t) => t.id === 'digger'), '掘土拿掉了')
+// 普通 3 以後（超過 Lv.70）敵人的數值長慢一點，但越深還是越強
+{
+  const F = require(path.join(__dirname, '..', 'src', 'main', 'rpg', 'formulas'))
+  assert.strictEqual(F.enemyPower(70), 70)
+  assert(Math.abs(F.enemyPower(106) - (70 + 36 * F.SOFT_SLOPE)) < 1e-9)
+  assert(F.SOFT_SLOPE < 1 && F.GEAR_SLOPE < F.SOFT_SLOPE, '裝備比敵人長得更慢，不然會一路打穿')
+  assert(Math.abs(F.enemyStats(1, 3, false).atk - (10 + 2.2 * (F.enemyPower(106) - 1)) * 0.55) < 1e-9, '困難 1 第 1 層照長慢的等級算')
+  assert.strictEqual(F.enemyStats(35, 0, false).atk, (10 + 2.2 * 34) * 0.55, '普通 1、2 不變')
+  for (let lv = 2; lv <= 300; lv++) assert(F.enemyStats(lv, 0, false).hp > F.enemyStats(lv - 1, 0, false).hp, '越深一定越強')
+  // 裝備：Lv.70 以內照原本，超過的照 GEAR_SLOPE 長
+  const mk = (power) => F.makeItem({ id: 1, kind: 'weapon', owner: 'crab', region: 'land', layer: 0, cycle: 0, power, rarity: 0, random: () => 0, time: 0 })
+  assert.strictEqual(mk(70).main.base, Math.max(1, Math.round(0.3 * (10 + 2.2 * 70))))
+  assert.strictEqual(mk(170).main.base, Math.max(1, Math.round(0.3 * (10 + 2.2 * F.gearPower(170)))))
+  assert.strictEqual(mk(170).power, 170, '裝備上顯示的等級不變')
+}
 
 // 背包滿了
 s.bag.length = 0

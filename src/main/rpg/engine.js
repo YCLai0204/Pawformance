@@ -38,8 +38,9 @@ const WIN_EXP = 15
 const BOSS_EXP = 150
 const DROP_CHANCE = 0.25
 const TREASURE_CHANCE = 0.15
-const REBIRTH_EXP_STEP = 0.15
-const REBIRTH_EXP_MAX = 5                // 經驗加成最多算幾轉
+const REBIRTH_EXP_STEP = 0.2             // 每轉一次經驗多幾成
+const REBIRTH_EXP_MAX = 10               // 經驗加成最多算幾轉（10 轉 = 3 倍）
+const REBIRTH_STAT = 3                   // 每轉一次攻防體速 +幾 %
 const TALENT_PER_REBIRTH = 3
 const RESONANCE_MAX = 20
 const COLLECT_LUCK = 2                   // 集滿一層，那張地圖的吉祥物幸運 +2
@@ -307,6 +308,8 @@ class Rpg {
     for (const tal of reg.talents) add(tal.stat, (m.talents[tal.id] || 0) * tal.per)
     // 地區共鳴：同地區的吉祥物轉生次數加起來
     add(reg.resonance, this.resonance(this.region(id)))
+    // 轉生：每轉一次攻防體速 +REBIRTH_STAT %
+    for (const k of ['atkP', 'defP', 'hpP', 'spdP']) pct[k] += m.rebirths * REBIRTH_STAT
     // 圖鑑：集滿一層，這張地圖的吉祥物幸運 +2
     st.luck += this.completedLayers(this.region(id)) * COLLECT_LUCK
     // 旅行者：兩個飾品來自不同地圖
@@ -1343,6 +1346,7 @@ class Rpg {
       completed: Object.fromEntries(D.REGION_ORDER.map((r) => [r, this.completedLayers(r)])),
       winsForBoss: WINS_FOR_BOSS,
       restSec: REST_SEC,
+      rebirth: { stat: REBIRTH_STAT, expStep: REBIRTH_EXP_STEP, expMax: REBIRTH_EXP_MAX, talents: TALENT_PER_REBIRTH },
       lastBattle: this.lastBattle,
       apGain: F.AP_GAIN,
       visible: { mascots: this.visibleMascots(), regions: this.visibleRegions() },

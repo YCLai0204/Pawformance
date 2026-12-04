@@ -135,10 +135,30 @@ function displayLevel(level, cycle) {
   return level + cycle * CYCLE_LEVELS
 }
 
+// 普通 3 以後（超過 Lv.70）敵人的數值長慢一點：超過的等級只算 SOFT_SLOPE 倍。
+// 等級照樣往上顯示、越深一定越強，只是吉祥物最多 Lv.60，照原本的速度長下去轉生 10 次也追不上
+// （2026-12-04 模擬：困難 1 要 254～781 天才進得去，10 轉用完也只到困難 1 第 1～2 層）
+const SOFT_LEVEL = 70
+const SOFT_SLOPE = 0.8
+// 裝備也要跟著長慢，而且要比敵人更慢：裝備的攻擊、攻擊 %、爆傷會乘在一起（長得比直線快），
+// 跟敵人一樣快的話打過某一層之後拿到的裝備讓下一層更好打，一路打穿（模擬看到一年打到困難 98）。
+// 0.8／0.3 是 2026-12-04 用 rpg-sim 的 rebirth 試出來的（見 docs/rpg.md「普通 3 以後」）
+const GEAR_SLOPE = 0.3
+
+/** 敵人的數值用的等級：Lv.70 以內照原本，超過的部分長慢一點。 */
+function enemyPower(lv) {
+  return lv <= SOFT_LEVEL ? lv : SOFT_LEVEL + (lv - SOFT_LEVEL) * SOFT_SLOPE
+}
+
+/** 裝備的數值用的等級：Lv.70 以內照原本，超過的部分比敵人長得更慢。 */
+function gearPower(lv) {
+  return lv <= SOFT_LEVEL ? lv : SOFT_LEVEL + (lv - SOFT_LEVEL) * GEAR_SLOPE
+}
+
 /** 敵人的數值。level 是這一層裡的等級（第一輪的等級），cycle 是第幾輪。 */
 function enemyStats(level, cycle, boss) {
   const k = boss ? BOSS_K : ENEMY_K
-  const n = displayLevel(level, cycle) - 1
+  const n = enemyPower(displayLevel(level, cycle)) - 1
   const hp = (60 + 14 * n) * k.hp
   return {
     atk: (10 + 2.2 * n) * k.atk,
@@ -189,6 +209,8 @@ const round1 = (v) => Math.round(v * 10) / 10
  */
 function makeItem({ id, kind, owner, region, layer, cycle, power, rarity, random, time }) {
   const rm = RARITY_MULT[rarity]
+  // 數值照敵人用的等級算（超過 Lv.70 長慢一點），不然敵人長慢了、裝備照原本的速度長，越後面越容易
+  const p = gearPower(power)
   const pick = (arr) => arr[Math.floor(random() * arr.length)]
   let name
   let main
@@ -197,13 +219,13 @@ function makeItem({ id, kind, owner, region, layer, cycle, power, rarity, random
     const reg = D.REGIONS[region]
     name = reg.accNames[layer]
     const stat = pick(reg.seriesStats)
-    main = { stat, base: round1(PCT_VALUE[stat](power) * rm) }
+    main = { stat, base: round1(PCT_VALUE[stat](p) * rm) }
   } else {
     const def = D.MASCOTS[owner][kind]
     name = def.names[layer]
     const stat = kind === 'weapon' ? 'atk' : def.main
-    main = { stat, base: Math.max(1, Math.round(MAIN_FLAT[stat](power) * rm)) }
-    if (def.sig) sig = { stat: def.sig, value: round1(PCT_VALUE[def.sig](power) * 0.5 * rm) }
+    main = { stat, base: Math.max(1, Math.round(MAIN_FLAT[stat](p) * rm)) }
+    if (def.sig) sig = { stat: def.sig, value: round1(PCT_VALUE[def.sig](p) * 0.5 * rm) }
   }
   const subs = []
   const used = new Set([main.stat])
@@ -212,7 +234,7 @@ function makeItem({ id, kind, owner, region, layer, cycle, power, rarity, random
     const pool = SUB_POOL.filter((s) => !used.has(s))
     const stat = pick(pool)
     used.add(stat)
-    subs.push({ stat, value: round1(PCT_VALUE[stat](power) * 0.35 * rm) })
+    subs.push({ stat, value: round1(PCT_VALUE[stat](p) * 0.35 * rm) })
   }
   return { id, kind, owner: owner || null, region, layer, cycle, power, rarity, name, main, sig, subs, plus: 0, locked: false, isNew: true, t: time }
 }
@@ -269,4 +291,9 @@ module.exports = {
   salvageYield,
   MAX_PLUS,
   CYCLE_LEVELS,
+  SOFT_LEVEL,
+  SOFT_SLOPE,
+  enemyPower,
+  gearPower,
+  GEAR_SLOPE,
 }
