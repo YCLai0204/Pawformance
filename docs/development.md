@@ -47,6 +47,8 @@ npm run dist
 
 產生的 `dist\Pawformance <版本>.exe`（約 70 MB）是免安裝的可攜檔，複製到別台 Windows 電腦上雙擊就能跑。
 
+`build.extraResources` 除了 `probe.ps1`，還把範例造型包（`examples/skins/example`）放到 exe 的 `resources\example-skin`（asar 外面），造型包視窗的「範例造型包」從那裡裝進來、匯出（main.js 的 `exampleSkinDir`，開發時直接用專案裡的）。範例造型包的圖是用 Pawformance 自己的畫法畫的（`npm run example-pack`，跟 `npm run icon` 一樣在隱藏視窗裡畫），改了畫法或造型包的格式就重跑一次。
+
 > `build.electronDist` 特意指向 `node_modules/electron/dist`。electron-builder 預設會再去 GitHub 抓一份 115MB 的 Electron，而它的 8 執行緒分段下載器在某些網路環境會整個卡死（而且不會逾時重試）。`npm install` 早就把同版本抓好了，直接用現成的既快又不會卡。
 
 設定存在 `%APPDATA%\Pawformance\settings.json`。改名前的舊設定（`%APPDATA%\Monitor-CPU`，更早是 `%APPDATA%\crab-monitor`）會在第一次啟動時自動複製過來（用複製的，舊版 exe 的設定不會不見），見 `main.js` 的 `LEGACY_NAMES`。
@@ -102,12 +104,16 @@ src/
     rpg-art.js     冒險的 Q 版圖：敵人、收藏品、裝備、材料
 scripts/
   make-icon.js     用 paw.js 產生 build/icon.ico
+  example-pack.js  產生範例造型包（example-pack-page.js 在隱藏視窗裡畫圖，說明.md 從 example-pack-readme.md 複製）
+  skin-sample.js   產生替代圖測試包（開發測試用，放在 .tmp）
+  skin-test.js     造型包的檢查、匯入、讀圖、引擎測試
   rpg-sim.js       冒險的節奏模擬（幾天升到幾級、打到哪一層、勝率）
   rpg-test.js      冒險引擎的動作檢查
 build/
   icon.ico         exe 圖示（16–256px）
   icon.png         256px 預覽
 docs/              說明文件與 README 用的圖片（不會被打包進 exe）
+examples/skins/example/  範例造型包（npm run example-pack 產生，會打包進 exe 的 resources\example-skin）
 ```
 
 ---
