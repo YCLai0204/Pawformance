@@ -656,7 +656,7 @@ function renderMaps() {
     drawColors()
   })
   drawColors()
-  box.append(el('div', { class: 'card' },
+  const infoCard = el('div', { class: 'card' },
     el('h2', { text: '地圖' }),
     field('id', idIn(m, () => usedIds('map', m.id), (old, v) => {
       // 角色的地圖跟著改
@@ -666,7 +666,7 @@ function renderMaps() {
     field('類型', selectIn(m, 'base', BASE_NAMES), '跟原本的天空、大地、水域哪一張一樣：決定天賦、飾品的詞條和地區共鳴，沒選顏色的話也用它的顏色'),
     field('介紹', textIn(m, 'intro', { max: 200, multiline: true, placeholder: '地圖頁上的一段介紹' })),
     field('顏色', colorBox, '戰鬥畫面的背景'),
-  ))
+  )
 
   // 材料、飾品
   if (!isObj(m.materials)) m.materials = {}
@@ -690,11 +690,11 @@ function renderMaps() {
         if (accIcons.every((x) => !x)) delete m.accIcons
       }))
   }
-  box.append(el('div', { class: 'card' },
+  const lootCard = el('div', { class: 'card' },
     el('h2', { text: '材料和飾品' }),
     mat('common', '材料'), mat('rare', '稀有材料'),
     field('飾品系列', textIn(m, 'series', { max: 12, placeholder: `${m.name || ''}飾品` }), '這張地圖的飾品系列叫什麼（背包裡的飾品寫「通用・系列名」）；底下是 5 個飾品的名字和圖示，越深的層掉越後面的'),
-    accRows))
+    accRows)
 
   // 每一層：3～10 層，可以加、拿掉、往前往後移
   if (!Array.isArray(m.layers)) m.layers = []
@@ -721,16 +721,30 @@ function renderMaps() {
     el('button', { type: 'button', class: 'btn small', text: '往後移', disabled: curLayer >= nL - 1, onclick: swap(1) }),
     el('button', { type: 'button', class: 'btn small danger', text: '拿掉這一層', disabled: nL <= MIN_LAYERS, onclick: layerOp(() => m.layers.splice(curLayer, 1)) }),
     el('span', { class: 'ed-note', text: `${MIN_LAYERS}～${MAX_LAYERS} 層；一輪的 Lv.1～35 照層數平均分，越後面的層越強` }))
-  box.append(el('div', { class: 'card' }, el('h2', { text: `每一層（${nL} 層）` }), tabs, layerTools,
-    nL ? layerForm(m, mi, curLayer, back) : el('p', { class: 'ed-empty', text: '還沒有任何一層，按「加一層」' })))
+  const layersCard = () => el('div', { class: 'card' }, tabs, layerTools,
+    nL ? layerForm(m, mi, curLayer, back) : el('p', { class: 'ed-empty', text: '還沒有任何一層，按「加一層」' }))
 
   // 刪掉：有角色在用的不能刪
   const users = asArray(pack.characters).filter((c) => isObj(c) && c.map === m.id)
-  box.append(el('div', { class: 'ed-row' }, el('button', { type: 'button', class: 'btn small danger', text: '刪掉這張地圖', disabled: users.length > 0, onclick: () => {
+  const deleteRow = el('div', { class: 'ed-row' }, el('button', { type: 'button', class: 'btn small danger', text: '刪掉這張地圖', disabled: users.length > 0, onclick: () => {
     maps.splice(mi, 1)
     markDirty()
     renderMaps()
-  } }), el('span', { class: 'ed-note', text: users.length ? `${users.map((c) => c.name || c.id).join('、')} 屬於這張地圖，先換到別的地圖才能刪` : '刪掉之後記得儲存；冒險的進度還留在存檔裡' })))
+  } }), el('span', { class: 'ed-note', text: users.length ? `${users.map((c) => c.name || c.id).join('、')} 屬於這張地圖，先換到別的地圖才能刪` : '刪掉之後記得儲存；冒險的進度還留在存檔裡' }))
+
+  // 上面的分頁：一次只看一部分（有問題的分頁標小紅點）
+  const P = `maps[${mi}]`
+  const MAP_TABS = [
+    ['info', '基本資料', [`${P}.id`, `${P}.name`, `${P}.base`, `${P}.intro`, `${P}.colors`]],
+    ['loot', '材料和飾品', [`${P}.materials`, `${P}.series`, `${P}.accNames`, `${P}.accIcons`]],
+    ['layers', `每一層（${nL}）`, [`${P}.layers`]],
+  ]
+  if (!MAP_TABS.some(([k]) => k === mapTab)) mapTab = 'info'
+  box.prepend(el('div', { class: 'ed-pagetabs', role: 'tablist' }, ...MAP_TABS.map(([k, label, paths]) =>
+    el('button', { type: 'button', role: 'tab', class: k === mapTab ? 'on' : '', 'data-path': paths.join('|'), text: label, onclick: () => { mapTab = k; renderMaps() } }))))
+  if (mapTab === 'info') box.append(infoCard, deleteRow)
+  else if (mapTab === 'loot') box.append(lootCard)
+  else box.append(layersCard())
   applyMarks()
 }
 
@@ -743,26 +757,44 @@ function layerForm(m, mi, li, back) {
   if (!Array.isArray(L.treasures)) L.treasures = []
   const out = el('div', { class: 'ed-layer' })
   out.append(field('這層的名字', textIn(L, 'name', { max: 16, required: true })))
-  // 怪物
-  L.enemies.forEach((e, ei) => {
-    if (!isObj(e)) return
-    setPath(e, `${lp}.enemies[${ei}]`)
-    out.append(foeForm(e, `怪物 ${ei + 1}`, `m${mi}.${li}.e${ei}`, back, L.enemies.length > 1 ? () => {
-      L.enemies.splice(ei, 1)
-      markDirty()
-      renderMaps()
-    } : null))
-  })
-  out.append(el('div', { class: 'ed-row' },
-    el('button', { type: 'button', class: 'btn small', text: '加一種怪物', disabled: L.enemies.length >= MAX_ENEMIES, onclick: () => {
-      L.enemies.push(newFoe(freeLocalId(`${m.id}-${li + 1}-mob`, usedIds('foe')), '怪物'))
-      markDirty()
-      renderMaps()
-    } }), el('span', { class: 'ed-note', text: `每層 1～${MAX_ENEMIES} 種，隨機出現` })))
-  // 頭目
   if (!isObj(L.boss)) L.boss = newFoe(freeLocalId(`${m.id}-${li + 1}-boss`, usedIds('foe')), '頭目')
   setPath(L.boss, `${lp}.boss`)
-  out.append(foeForm(L.boss, '頭目', `m${mi}.${li}.boss`, back, null, true))
+  L.enemies.forEach((e, ei) => { if (isObj(e)) setPath(e, `${lp}.enemies[${ei}]`) })
+  // 這一層裡的分頁：怪物、頭目、收藏品
+  const SUBS = [
+    ['foes', `怪物（${L.enemies.length}）`, [`${lp}.enemies`]],
+    ['boss', `頭目：${L.boss.name || L.boss.id || ''}`, [`${lp}.boss`]],
+    ['treasures', `收藏品（${L.treasures.length}）`, [`${lp}.treasures`, `${lp}.hard`]],
+  ]
+  if (!SUBS.some(([k]) => k === layerTab)) layerTab = 'foes'
+  out.append(el('div', { class: 'ed-subtabs', role: 'tablist' }, ...SUBS.map(([k, label, paths]) =>
+    el('button', { type: 'button', role: 'tab', class: k === layerTab ? 'on' : '', 'data-path': paths.join('|'), text: label, onclick: () => { layerTab = k; renderMaps() } }))))
+  if (layerTab === 'foes') {
+    // 一次看一種怪物：上面一排選哪一種
+    if (curFoe >= L.enemies.length) curFoe = Math.max(0, L.enemies.length - 1)
+    const pick = el('div', { class: 'ed-tabs' })
+    L.enemies.forEach((e, ei) => pick.append(el('button', { type: 'button', class: ei === curFoe ? 'on' : '', 'data-path': `${lp}.enemies[${ei}]`, text: `怪物 ${ei + 1}${isObj(e) && e.name ? `・${e.name}` : ''}`, onclick: () => { curFoe = ei; renderMaps() } })))
+    out.append(pick, el('div', { class: 'ed-row' },
+      el('button', { type: 'button', class: 'btn small', text: '加一種怪物', disabled: L.enemies.length >= MAX_ENEMIES, onclick: () => {
+        L.enemies.push(newFoe(freeLocalId(`${m.id}-${li + 1}-mob`, usedIds('foe')), '怪物'))
+        curFoe = L.enemies.length - 1
+        markDirty()
+        renderMaps()
+      } }), el('span', { class: 'ed-note', text: `每層 1～${MAX_ENEMIES} 種，隨機出現` })))
+    const e = L.enemies[curFoe]
+    if (isObj(e)) {
+      out.append(foeForm(e, `怪物 ${curFoe + 1}`, `m${mi}.${li}.e${curFoe}`, back, L.enemies.length > 1 ? () => {
+        L.enemies.splice(curFoe, 1)
+        markDirty()
+        renderMaps()
+      } : null))
+    }
+    return out
+  }
+  if (layerTab === 'boss') {
+    out.append(foeForm(L.boss, '頭目', `m${mi}.${li}.boss`, back, null, true))
+    return out
+  }
   // 收藏品：1～4 個，各自選稀有度
   const tbox = el('div', { class: 'ed-sub', 'data-path': `${lp}.treasures` }, el('h3', { text: `收藏品（${L.treasures.length} 個，每層 1～${MAX_TREASURES} 個）` }),
     el('p', { class: 'ed-note', text: '挖到時先抽稀有度：這層有的話給那一個，沒有的話往下找最接近的，再沒有才往上找。' }))

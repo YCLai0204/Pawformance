@@ -68,6 +68,9 @@ let addFolder = 'characters' // 「圖片」頁加圖、拼圖放到哪一類（
 let animReturn = null        // 從地圖、角色的表單跳到「動畫」頁：{ view, label }，上面有按鈕回去
 let curMap = 0               // 「地圖」頁選到第幾張地圖、第幾層（表單在 editor-forms.js）
 let curLayer = 0
+let mapTab = 'info'         // 地圖頁上面的分頁：info（基本資料）、loot（材料和飾品）、layers（每一層）
+let layerTab = 'foes'       // 每一層裡的分頁：foes（怪物）、boss（頭目）、treasures（收藏品）
+let curFoe = 0              // 怪物分頁選到第幾種怪物
 let curChar = 0              // 「角色」頁選到第幾個
 
 // ---------------------------------------------------------------- 小工具
@@ -165,6 +168,8 @@ function parsePath(p) {
 
 /** 錯誤的 path 屬於畫面上 data-path 這一欄（一樣，或是它底下的）。 */
 const underPath = (err, at) => err === at || err.startsWith(`${at}.`) || err.startsWith(`${at}[`)
+/** 一個元素管哪幾欄：data-path 可以用「|」隔開好幾個（例如分頁「材料和飾品」管材料、飾品名字、飾品圖示）。 */
+const pathsOf = (e) => e.dataset.path.split('|')
 
 /** 問題在哪一頁：角色、地圖、圖片，其他的在基本資料。 */
 function pageOf(p) {
@@ -175,12 +180,13 @@ function pageOf(p) {
 /** 畫面上有 data-path 的欄位、清單、分頁：有問題的標起來（滑鼠移上去看原因）。每次畫完頁面都要叫一次。 */
 function applyMarks() {
   for (const e of document.querySelectorAll('[data-path]')) {
-    const at = e.dataset.path
-    if (flash && at === flash.path && performance.now() < flash.until) e.classList.add('ed-flash')
-    const mine = problems.filter((p) => underPath(p.path, at))
+    const ats = pathsOf(e)
+    if (flash && e.dataset.path === flash.path && performance.now() < flash.until) e.classList.add('ed-flash')
+    const mine = problems.filter((p) => ats.some((at) => underPath(p.path, at)))
     e.classList.toggle('has-problem', mine.length > 0)
     if (e.dataset.title0 === undefined) e.dataset.title0 = e.title || ''
-    e.title = mine.length ? mine.slice(0, 5).map((p) => `${describePath(p.path, at)}${p.msg}`).join('\n') : e.dataset.title0
+    const from = ats.length === 1 ? ats[0] : '' // 管好幾欄的（分頁）從頭寫位置
+    e.title = mine.length ? mine.slice(0, 5).map((p) => `${describePath(p.path, from)}${p.msg}`).join('\n') : e.dataset.title0
   }
   // 左邊的頁面：有幾個問題
   for (const b of $$('.ed-nav button[data-edit]')) {
@@ -270,7 +276,16 @@ function goToProblem(p) {
   if (pg === 'chars') curChar = t[1]
   if (pg === 'maps') {
     curMap = t[1]
-    if (t[2] === 'layers' && typeof t[3] === 'number') curLayer = t[3]
+    // 換到對的分頁：材料和飾品、每一層（怪物、頭目、收藏品），其他的在基本資料
+    if (t[2] === 'layers') {
+      mapTab = 'layers'
+      if (typeof t[3] === 'number') curLayer = t[3]
+      if (t[4] === 'enemies') {
+        layerTab = 'foes'
+        if (typeof t[5] === 'number') curFoe = t[5]
+      } else if (t[4] === 'boss') layerTab = 'boss'
+      else if (t[4] === 'treasures' || t[4] === 'hard') layerTab = 'treasures'
+    } else mapTab = ['materials', 'series', 'accNames', 'accIcons'].includes(t[2]) ? 'loot' : 'info'
   }
   if (pg === 'sheets' && t[1]) curSheet = t[1]
   showView(pg)
@@ -278,9 +293,11 @@ function goToProblem(p) {
     // 對得上的欄位裡挑最接近的（data-path 最長的）
     let best = null
     for (const e of document.querySelectorAll(`#view-${pg} [data-path]`)) {
-      if (underPath(p, e.dataset.path) && (!best || e.dataset.path.length > best.dataset.path.length)) best = e
+      const hit = pathsOf(e).filter((at) => underPath(p, at)).sort((a, b) => b.length - a.length)[0]
+      if (hit && (!best || hit.length > best.len)) best = { e, len: hit.length }
     }
     if (!best) return
+    best = best.e
     best.scrollIntoView({ block: 'center', behavior: 'smooth' })
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(best.tagName)) best.focus({ preventScroll: true })
     best.classList.remove('ed-flash')
@@ -467,28 +484,33 @@ function fitZoom(setting, w, avail) {
  */
 function animSlots() {
   const out = [{ key: 'scratch', group: '', label: '試播（不會存）', holder: { get anim() { return scratch }, set anim(v) { scratch = v } }, name: 'anim' }]
-  const add = (group, who, anims, keyBase) => {
+  // folders：左邊清單的資料夾（key 記打開了沒有、label 顯示、path 標有沒有問題）
+  const add = (group, who, anims, keyBase, folders) => {
     if (!isObj(anims)) return
     for (const act of Object.keys(anims)) {
-      out.push({ key: `${keyBase}.${act}`, group, label: `${who ? `${who} › ` : ''}${ACT_NAMES[act] || act}（${act}）`, holder: anims, name: act, path: `${pathBase}.anims.${act}` })
+      out.push({ key: `${keyBase}.${act}`, group, label: `${who ? `${who} › ` : ''}${ACT_NAMES[act] || act}（${act}）`, act: `${ACT_NAMES[act] || act}（${act}）`, holder: anims, name: act, path: `${pathBase}.anims.${act}`, folders })
     }
   }
   let pathBase = ''
+  const charsFolder = { key: 'chars', label: '角色', path: 'characters' }
   ;(Array.isArray(pack.characters) ? pack.characters : []).forEach((ch, ci) => {
     pathBase = `characters[${ci}]`
-    if (isObj(ch)) add(`角色：${ch.name || ch.id || ci + 1}`, '', ch.anims, `c${ci}`)
+    if (isObj(ch)) add(`角色：${ch.name || ch.id || ci + 1}`, '', ch.anims, `c${ci}`, [charsFolder, { key: `c${ci}`, label: ch.name || ch.id || `角色 ${ci + 1}`, path: `characters[${ci}].anims` }])
   })
   ;(Array.isArray(pack.maps) ? pack.maps : []).forEach((m, mi) => {
     if (!isObj(m) || !Array.isArray(m.layers)) return
+    const mapFolder = { key: `m${mi}`, label: `地圖：${m.name || m.id || mi + 1}`, path: `maps[${mi}].layers` }
     m.layers.forEach((L, li) => {
       if (!isObj(L)) return
       const group = `怪物：${m.name || m.id || mi + 1} 第 ${li + 1} 層`
+      const lp = `maps[${mi}].layers[${li}]`
+      const layerFolder = { key: `m${mi}.${li}`, label: `第 ${li + 1} 層${L.name ? `・${L.name}` : ''}`, path: `${lp}.enemies|${lp}.boss` }
       ;(Array.isArray(L.enemies) ? L.enemies : []).forEach((en, ei) => {
-        pathBase = `maps[${mi}].layers[${li}].enemies[${ei}]`
-        if (isObj(en)) add(group, en.name || en.id, en.anims, `m${mi}.${li}.e${ei}`)
+        pathBase = `${lp}.enemies[${ei}]`
+        if (isObj(en)) add(group, en.name || en.id, en.anims, `m${mi}.${li}.e${ei}`, [mapFolder, layerFolder, { key: `m${mi}.${li}.e${ei}`, label: en.name || en.id || `怪物 ${ei + 1}`, path: `${pathBase}.anims` }])
       })
-      pathBase = `maps[${mi}].layers[${li}].boss`
-      if (isObj(L.boss)) add(group, `${L.boss.name || L.boss.id}（頭目）`, L.boss.anims, `m${mi}.${li}.boss`)
+      pathBase = `${lp}.boss`
+      if (isObj(L.boss)) add(group, `${L.boss.name || L.boss.id}（頭目）`, L.boss.anims, `m${mi}.${li}.boss`, [mapFolder, layerFolder, { key: `m${mi}.${li}.boss`, label: `👑 ${L.boss.name || L.boss.id || '頭目'}`, path: `${pathBase}.anims` }])
     })
   })
   return out
@@ -999,26 +1021,76 @@ $('#stitch-ok').addEventListener('click', async () => {
 
 // ---- 動畫
 
+/** 動畫頁左邊打開的資料夾（key）；選到的那個動作所在的資料夾會自己打開。 */
+const animOpen = new Set()
+
+/** 縮排幾層（CSP 不准 style 屬性，用 element.style 設）。 */
+function indent(e, depth) {
+  e.style.paddingLeft = `${8 + depth * 16}px`
+  return e
+}
+
 function renderAnims() {
   const list = $('#anim-list')
   list.textContent = ''
   const slots = animSlots()
   if (!slots.some((s) => s.key === curSlot)) curSlot = 'scratch'
-  let group = null
-  for (const s of slots) {
-    if (s.group !== group) {
-      group = s.group
-      if (group) list.append(el('div', { class: 'ed-group', text: group }))
-    }
+  const cur = slots.find((s) => s.key === curSlot)
+  if (cur && cur.folders) for (const f of cur.folders) animOpen.add(f.key)
+
+  // 一個動作：縮圖、名字、幾格
+  const item = (s, depth) => {
     const v = s.holder[s.name]
     const n = Array.isArray(v) ? v.length : 1
     const m = readSpec(Array.isArray(v) ? v[0] : v)
     const info = m.sheet ? sheetInfo(m.sheet) : null
-    list.append(el('button', { type: 'button', class: s.key === curSlot ? 'on' : '', 'data-path': s.path, onclick: () => { curSlot = s.key; curVariant = 0; renderAnims() } },
+    return indent(el('button', { type: 'button', class: s.key === curSlot ? 'on' : '', 'data-path': s.path, onclick: () => { curSlot = s.key; curVariant = 0; renderAnims() } },
       info && info.ready && m.frames.length ? thumb(info, m.frames[0], 36) : el('canvas', { width: 36, height: 36 }),
-      el('span', { class: 'ed-item-text' }, el('span', { text: s.label }), el('small', { text: v ? `${m.frames.length} 格${n > 1 ? `，${n} 個版本` : ''}` : '還沒有' }))))
+      el('span', { class: 'ed-item-text' }, el('span', { text: s.act || s.label }), el('small', { text: v ? `${m.frames.length} 格${n > 1 ? `，${n} 個版本` : ''}` : '還沒有' }))), depth)
   }
+  // 照 folders 排成一棵樹
+  const root = { kids: new Map(), items: [] }
+  for (const s of slots) {
+    if (!s.folders) {
+      list.append(item(s, 0)) // 試播
+      continue
+    }
+    let node = root
+    for (const f of s.folders) {
+      if (!node.kids.has(f.key)) node.kids.set(f.key, { f, kids: new Map(), items: [] })
+      node = node.kids.get(f.key)
+    }
+    node.items.push(s)
+  }
+  const countOf = (node) => node.items.length + [...node.kids.values()].reduce((a, k) => a + countOf(k), 0)
+  const draw = (node, depth, into) => {
+    for (const k of node.kids.values()) {
+      const open = animOpen.has(k.f.key)
+      into.append(indent(el('button', { type: 'button', class: `ed-folder${open ? ' open' : ''}`, 'data-path': k.f.path, 'aria-expanded': String(open), onclick: () => {
+        if (open) animOpen.delete(k.f.key)
+        else animOpen.add(k.f.key)
+        renderAnims()
+      } },
+      el('span', { class: 'ed-folder-arrow', text: open ? '▾' : '▸' }),
+      el('span', { class: 'ed-folder-icon', text: open ? '📂' : '📁' }),
+      el('span', { class: 'ed-item-text' }, el('span', { text: k.f.label }), el('small', { text: `${countOf(k)} 個動作` }))), depth))
+      if (open) {
+        draw(k, depth + 1, into)
+        for (const s of k.items) into.append(item(s, depth + 1))
+      }
+    }
+  }
+  draw(root, 0, list)
   if (slots.length === 1) list.append(el('p', { class: 'hint', text: '角色、怪物的動作在「角色」「地圖」頁按「加上」新增；現在可以先用試播組動畫看看。' }))
+  else list.prepend(el('div', { class: 'ed-row ed-folder-tools' },
+    el('button', { type: 'button', class: 'btn small', text: '全部打開', onclick: () => {
+      for (const s of slots) for (const f of s.folders || []) animOpen.add(f.key)
+      renderAnims()
+    } }),
+    el('button', { type: 'button', class: 'btn small', text: '全部收起', onclick: () => {
+      animOpen.clear()
+      renderAnims()
+    } })))
   renderAnimDetail()
 }
 

@@ -470,6 +470,45 @@ input:disabled {
   text-overflow: ellipsis;
 }
 
+/* 動畫頁左邊的資料夾：點一下打開、收起 */
+.ed-list button.ed-folder {
+  font-weight: 700;
+}
+
+.ed-folder-arrow {
+  flex: none;
+  width: 10px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.ed-folder-icon {
+  flex: none;
+  width: 26px;
+  text-align: center;
+  font-size: 18px;
+}
+
+/* 全部打開／全部收起：清單上面一排小按鈕（不要套到清單項目的樣子） */
+.ed-folder-tools {
+  margin-bottom: 4px;
+  flex-direction: row;
+}
+
+.ed-list .ed-folder-tools button {
+  width: auto;
+  flex: 1;
+  justify-content: center;
+  border: 1.5px solid var(--card-border);
+  background: var(--control);
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.ed-list .ed-folder-tools button:hover {
+  background: var(--control-hover);
+}
+
 .ed-group {
   font-size: 12px;
   font-weight: 700;
@@ -578,6 +617,67 @@ input:disabled {
 
 .ed-preview .ed-canvas-box {
   max-height: none;
+}
+
+/* 地圖頁上面的分頁（基本資料、材料和飾品、每一層）：一次只看一部分 */
+.ed-pagetabs {
+  display: flex;
+  gap: 2px;
+  border-bottom: 1.5px solid var(--card-border);
+}
+
+.ed-pagetabs button {
+  position: relative;
+  border: none;
+  background: none;
+  padding: 8px 16px 7px;
+  margin-bottom: -1.5px;
+  border-bottom: 3px solid transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ed-pagetabs button:hover {
+  color: var(--text);
+}
+
+.ed-pagetabs button.on {
+  color: var(--text);
+  border-bottom-color: var(--accent);
+}
+
+/* 每一層裡的分頁（怪物、頭目、收藏品）：一排相連的按鈕 */
+.ed-subtabs {
+  display: inline-flex;
+  margin: 4px 0 2px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 10px;
+  overflow: hidden;
+  align-self: flex-start;
+}
+
+.ed-subtabs button {
+  position: relative;
+  border: none;
+  background: var(--control);
+  padding: 6px 14px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ed-subtabs button + button {
+  border-left: 1.5px solid var(--card-border);
+}
+
+.ed-subtabs button:hover {
+  background: var(--control-hover);
+}
+
+.ed-subtabs button.on {
+  background: var(--accent-soft);
+  font-weight: 700;
 }
 
 .ed-tabs {
@@ -776,7 +876,9 @@ textarea.has-problem,
 }
 
 .ed-list button.has-problem::after,
-.ed-tabs button.has-problem::after {
+.ed-tabs button.has-problem::after,
+.ed-pagetabs button.has-problem::after,
+.ed-subtabs button.has-problem::after {
   content: '';
   position: absolute;
   top: 4px;
