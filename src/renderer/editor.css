@@ -121,7 +121,8 @@ input[type="color"] {
 /* 裝備、飾品：第幾層、名字、圖示排成三欄 */
 .ed-gear {
   display: grid;
-  grid-template-columns: 50px minmax(0, 1fr) 44px;
+  /* 左邊寫用在哪幾層（例如「第 9～10 層」），不要折行 */
+  grid-template-columns: max-content minmax(0, 1fr) 44px;
   align-items: center;
   gap: 6px 10px;
 }
@@ -159,7 +160,7 @@ input[type="color"] {
 /* 收藏品：稀有度、圖示、欄位 */
 .ed-treasure {
   display: grid;
-  grid-template-columns: 40px 44px minmax(0, 1fr);
+  grid-template-columns: 64px 44px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: start;
 }
@@ -175,6 +176,13 @@ input[type="color"] {
   font-weight: 700;
   color: var(--muted);
   padding-top: 10px;
+}
+
+/* 一般收藏品的稀有度：可以選 */
+.ed-rarity-select {
+  margin-top: 6px;
+  font-size: 12px;
+  min-width: 0;
 }
 
 /* 地圖清單左邊的小色塊（自己選的顏色） */

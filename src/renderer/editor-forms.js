@@ -11,6 +11,7 @@
 
 const BASE_NAMES = [['land', '大地'], ['sky', '天空'], ['water', '水域']]
 const RARITY_NAMES = ['普通', '稀有', '史詩', '傳說']
+const RARITY_KEYS = ['common', 'rare', 'epic', 'legendary'] // pack.json 裡收藏品的 rarity（同 skins.js）
 /** 裝備特色加的數值（skins.js 的 SIG_STATS，名字同冒險視窗）。 */
 const SIG_NAMES = [
   ['atkP', '攻擊 %'], ['defP', '防禦 %'], ['hpP', '體力 %'], ['spdP', '速度 %'], ['crit', '爆擊率'],
@@ -32,6 +33,33 @@ const FALLBACK = {
 const MAX_MAPS = 10
 const MAX_CHARS = 20
 const MAX_ENEMIES = 5
+const MIN_LAYERS = 3 // 一張地圖 3～10 層（同 skins.js 的 LIMITS）
+const MAX_LAYERS = 10
+const MAX_TREASURES = 4 // 每層 1～4 個收藏品
+const GEAR_TIERS = 5 // 裝備、飾品的名字和圖示固定 5 個
+
+/**
+ * 5 個裝備、飾品名字各用在哪幾層（同 rpg-data.js 的 gearTier：照深度四捨五入）：
+ * 5 層就是第 1～5 層；10 層是第 1～2 層、第 3～4 層……；3 層的話第 2、4 個用不到。
+ */
+function tierLabels(n) {
+  const out = Array.from({ length: GEAR_TIERS }, () => [])
+  for (let i = 0; i < n; i++) out[n > 1 ? Math.round((i * (GEAR_TIERS - 1)) / (n - 1)) : 0].push(i + 1)
+  return out.map((ls) => (!ls.length ? '用不到' : ls.length === 1 ? `第 ${ls[0]} 層` : `第 ${ls[0]}～${ls[ls.length - 1]} 層`))
+}
+
+/** 這張地圖幾層（找不到或格式不對當 5 層）。 */
+function layersOfMap(mapId) {
+  const m = asArray(pack.maps).find((x) => isObj(x) && x.id === mapId)
+  return m && Array.isArray(m.layers) && m.layers.length ? m.layers.length : 5
+}
+
+/** 收藏品的稀有度（0～3）：有寫 rarity 照寫的，沒寫照順序。 */
+function rarityOf(t, order) {
+  if (Number.isInteger(t.rarity) && t.rarity >= 0 && t.rarity <= 3) return t.rarity
+  const k = RARITY_KEYS.indexOf(t.rarity)
+  return k >= 0 ? k : Math.min(3, order)
+}
 
 // ---------------------------------------------------------------- 欄位小工具
 
@@ -484,8 +512,9 @@ function gearCard(c, kind) {
   setPath(g, gp)
   setPath(icons, `${gp}.icons`)
   const rows = el('div', { class: 'ed-gear' })
+  const tiers = tierLabels(layersOfMap(c.map))
   for (let i = 0; i < 5; i++) {
-    rows.append(el('span', { class: 'ed-note', text: `第 ${i + 1} 層` }),
+    rows.append(el('span', { class: 'ed-note', text: tiers[i] }),
       namesInputs(() => g.names, (v) => {
         if (v) g.names = v
         else delete g.names
@@ -502,7 +531,7 @@ function gearCard(c, kind) {
       field('主要數值', selectIn(g, 'main', [['hp', '體力'], ['def', '防禦']], { none: '體力（預設）', onChange: commit })),
       field('特色', selectIn(g, 'sig', SIG_NAMES, { none: '沒有', onChange: commit }), '護身多加的數值'))
   return el('div', { class: 'card' }, el('h2', { text: weapon ? '專屬武器' : '專屬護身' }),
-    el('p', { class: 'ed-note', text: '名字和圖示每升一層換下一個；沒填的名字用預設的（灰色的字），圖示沒選的用程式畫的。' }), rows, extra)
+    el('p', { class: 'ed-note', text: '固定 5 個名字和圖示，越深的層用越後面的（左邊寫著用在這個角色地圖的哪幾層）；沒填的名字用預設的（灰色的字），圖示沒選的用程式畫的。' }), rows, extra)
 }
 
 $('#char-add').addEventListener('click', () => {
@@ -543,12 +572,22 @@ function newMap() {
     name: '新地圖',
     base: 'land',
     materials: { common: { name: '材料' }, rare: { name: '稀有材料' } },
-    layers: Array.from({ length: 5 }, (_, i) => ({
-      name: `第 ${i + 1} 層`,
-      enemies: [newFoe(take(foes, `${mid}-${i + 1}-mob`), '怪物')],
-      boss: newFoe(take(foes, `${mid}-${i + 1}-boss`), '頭目'),
-      treasures: RARITY_NAMES.map((r, ti) => ({ id: take(trs, `${mid}-${i + 1}-t${ti + 1}`), name: `${r}收藏品` })),
-    })),
+    layers: Array.from({ length: 5 }, (_, i) => newLayer(mid, i, foes, trs)),
+  }
+}
+
+/** 新的一層：一種怪物、一隻頭目、普通到傳說 4 個收藏品（id 不跟已經有的撞）。 */
+function newLayer(mid, i, foes = usedIds('foe'), trs = usedIds('treasure')) {
+  const take = (set, base) => {
+    const id = freeLocalId(base, set)
+    set.add(id)
+    return id
+  }
+  return {
+    name: `第 ${i + 1} 層`,
+    enemies: [newFoe(take(foes, `${mid}-${i + 1}-mob`), '怪物')],
+    boss: newFoe(take(foes, `${mid}-${i + 1}-boss`), '頭目'),
+    treasures: RARITY_NAMES.map((r, ti) => ({ id: take(trs, `${mid}-${i + 1}-t${ti + 1}`), name: `${r}收藏品` })),
   }
 }
 
@@ -587,7 +626,7 @@ function renderMaps() {
   box.textContent = ''
   const m = maps[curMap]
   if (!isObj(m)) {
-    box.append(el('p', { class: 'ed-empty', text: '按左邊的「新增地圖」：會建好 5 層，每層一種怪物、一隻頭目、4 個收藏品，再改名字、換圖' }))
+    box.append(el('p', { class: 'ed-empty', text: '按左邊的「新增地圖」：會建好 5 層（可以改成 3～10 層），每層一種怪物、一隻頭目、4 個收藏品，再改名字、換圖' }))
     return
   }
   const mi = curMap
@@ -639,8 +678,9 @@ function renderMaps() {
   const accRows = el('div', { class: 'ed-gear' })
   const accDefaults = Array.from({ length: 5 }, (_, j) => `${m.name || ''}飾品 ${j + 1}`)
   const accIcons = setPath(Array.isArray(m.accIcons) ? m.accIcons : Array(5).fill(null), `maps[${mi}].accIcons`)
+  const accTiers = tierLabels(Array.isArray(m.layers) && m.layers.length ? m.layers.length : 5)
   for (let i = 0; i < 5; i++) {
-    accRows.append(el('span', { class: 'ed-note', text: `第 ${i + 1} 層` }),
+    accRows.append(el('span', { class: 'ed-note', text: accTiers[i] }),
       namesInputs(() => m.accNames, (v) => {
         if (v) m.accNames = v
         else delete m.accNames
@@ -653,16 +693,36 @@ function renderMaps() {
   box.append(el('div', { class: 'card' },
     el('h2', { text: '材料和飾品' }),
     mat('common', '材料'), mat('rare', '稀有材料'),
-    field('飾品系列', textIn(m, 'series', { max: 12, placeholder: `${m.name || ''}飾品` }), '這張地圖的飾品系列叫什麼（背包裡的飾品寫「通用・系列名」）；底下是每層的飾品名字和圖示'),
+    field('飾品系列', textIn(m, 'series', { max: 12, placeholder: `${m.name || ''}飾品` }), '這張地圖的飾品系列叫什麼（背包裡的飾品寫「通用・系列名」）；底下是 5 個飾品的名字和圖示，越深的層掉越後面的'),
     accRows))
 
-  // 每一層
+  // 每一層：3～10 層，可以加、拿掉、往前往後移
   if (!Array.isArray(m.layers)) m.layers = []
-  while (m.layers.length < 5) m.layers.push({ name: `第 ${m.layers.length + 1} 層`, enemies: [], treasures: [] })
-  if (curLayer > 4) curLayer = 0
-  const tabs = el('div', { class: 'ed-tabs' })
-  m.layers.slice(0, 5).forEach((L, li) => tabs.append(el('button', { type: 'button', class: li === curLayer ? 'on' : '', 'data-path': `maps[${mi}].layers[${li}]`, text: `第 ${li + 1} 層${isObj(L) && L.name ? `・${L.name}` : ''}`, onclick: () => { curLayer = li; renderMaps() } })))
-  box.append(el('div', { class: 'card' }, el('h2', { text: '每一層（固定 5 層）' }), tabs, layerForm(m, mi, curLayer, back)))
+  const nL = m.layers.length
+  if (curLayer >= nL) curLayer = Math.max(0, nL - 1)
+  const tabs = el('div', { class: 'ed-tabs', 'data-path': `maps[${mi}].layers` })
+  m.layers.forEach((L, li) => tabs.append(el('button', { type: 'button', class: li === curLayer ? 'on' : '', 'data-path': `maps[${mi}].layers[${li}]`, text: `第 ${li + 1} 層${isObj(L) && L.name ? `・${L.name}` : ''}`, onclick: () => { curLayer = li; renderMaps() } })))
+  const layerOp = (fn) => () => {
+    fn()
+    markDirty()
+    renderMaps()
+  }
+  const swap = (d) => layerOp(() => {
+    const j = curLayer + d
+    ;[m.layers[curLayer], m.layers[j]] = [m.layers[j], m.layers[curLayer]]
+    curLayer = j
+  })
+  const layerTools = el('div', { class: 'ed-row' },
+    el('button', { type: 'button', class: 'btn small', text: '加一層', disabled: nL >= MAX_LAYERS, onclick: layerOp(() => {
+      m.layers.push(newLayer(m.id || 'map', nL))
+      curLayer = nL
+    }) }),
+    el('button', { type: 'button', class: 'btn small', text: '往前移', disabled: curLayer <= 0 || !nL, onclick: swap(-1) }),
+    el('button', { type: 'button', class: 'btn small', text: '往後移', disabled: curLayer >= nL - 1, onclick: swap(1) }),
+    el('button', { type: 'button', class: 'btn small danger', text: '拿掉這一層', disabled: nL <= MIN_LAYERS, onclick: layerOp(() => m.layers.splice(curLayer, 1)) }),
+    el('span', { class: 'ed-note', text: `${MIN_LAYERS}～${MAX_LAYERS} 層；一輪的 Lv.1～35 照層數平均分，越後面的層越強` }))
+  box.append(el('div', { class: 'card' }, el('h2', { text: `每一層（${nL} 層）` }), tabs, layerTools,
+    nL ? layerForm(m, mi, curLayer, back) : el('p', { class: 'ed-empty', text: '還沒有任何一層，按「加一層」' })))
 
   // 刪掉：有角色在用的不能刪
   const users = asArray(pack.characters).filter((c) => isObj(c) && c.map === m.id)
@@ -674,7 +734,7 @@ function renderMaps() {
   applyMarks()
 }
 
-/** 一層：名字、怪物（1～5 種）、頭目、4 個收藏品、困難以上才有的收藏品。 */
+/** 一層：名字、怪物（1～5 種）、頭目、1～4 個收藏品、困難以上才有的收藏品。 */
 function layerForm(m, mi, li, back) {
   const L = isObj(m.layers[li]) ? m.layers[li] : (m.layers[li] = { name: `第 ${li + 1} 層` })
   const lp = `maps[${mi}].layers[${li}]`
@@ -703,10 +763,27 @@ function layerForm(m, mi, li, back) {
   if (!isObj(L.boss)) L.boss = newFoe(freeLocalId(`${m.id}-${li + 1}-boss`, usedIds('foe')), '頭目')
   setPath(L.boss, `${lp}.boss`)
   out.append(foeForm(L.boss, '頭目', `m${mi}.${li}.boss`, back, null, true))
-  // 收藏品
-  while (L.treasures.length < 4) L.treasures.push({ id: freeLocalId(`${m.id}-${li + 1}-t${L.treasures.length + 1}`, usedIds('treasure')), name: `${RARITY_NAMES[L.treasures.length]}收藏品` })
-  const tbox = el('div', { class: 'ed-sub' }, el('h3', { text: '收藏品（普通、稀有、史詩、傳說各一個）' }))
-  L.treasures.slice(0, 4).forEach((t, ti) => { if (isObj(t)) tbox.append(treasureForm(setPath(t, `${lp}.treasures[${ti}]`), RARITY_NAMES[ti])) })
+  // 收藏品：1～4 個，各自選稀有度
+  const tbox = el('div', { class: 'ed-sub', 'data-path': `${lp}.treasures` }, el('h3', { text: `收藏品（${L.treasures.length} 個，每層 1～${MAX_TREASURES} 個）` }),
+    el('p', { class: 'ed-note', text: '挖到時先抽稀有度：這層有的話給那一個，沒有的話往下找最接近的，再沒有才往上找。' }))
+  const removeTreasure = (ti) => () => {
+    // 拿掉之前把沒選稀有度的固定下來，後面的才不會因為順序變了而變成別的稀有度
+    L.treasures.forEach((t, k) => { if (isObj(t) && t.rarity === undefined) t.rarity = RARITY_KEYS[Math.min(3, k)] })
+    L.treasures.splice(ti, 1)
+    markDirty()
+    renderMaps()
+  }
+  L.treasures.forEach((t, ti) => {
+    if (isObj(t)) tbox.append(treasureForm(setPath(t, `${lp}.treasures[${ti}]`), { order: ti, onRemove: L.treasures.length > 1 ? removeTreasure(ti) : null }))
+  })
+  tbox.append(el('div', { class: 'ed-row' }, el('button', { type: 'button', class: 'btn small', text: '加一個收藏品', disabled: L.treasures.length >= MAX_TREASURES, onclick: () => {
+    // 新的用還沒有的稀有度裡最低的那個
+    const have = new Set(L.treasures.filter(isObj).map((t, k) => rarityOf(t, k)))
+    const r = [0, 1, 2, 3].find((x) => !have.has(x))
+    L.treasures.push({ id: freeLocalId(`${m.id}-${li + 1}-t${L.treasures.length + 1}`, usedIds('treasure')), name: `${RARITY_NAMES[r === undefined ? 0 : r]}收藏品`, rarity: RARITY_KEYS[r === undefined ? 0 : r] })
+    markDirty()
+    renderMaps()
+  } })))
   // 困難以上才挖得到的
   const hard = el('input', { type: 'checkbox', checked: isObj(L.hard) })
   hard.addEventListener('change', () => {
@@ -716,7 +793,7 @@ function layerForm(m, mi, li, back) {
     renderMaps()
   })
   tbox.append(el('label', { class: 'ed-inline' }, hard, '還有一個困難以上才挖得到的收藏品'))
-  if (isObj(L.hard)) tbox.append(treasureForm(setPath(L.hard, `${lp}.hard`), '困難'))
+  if (isObj(L.hard)) tbox.append(treasureForm(setPath(L.hard, `${lp}.hard`), { label: '困難' }))
   out.append(tbox)
   return out
 }
@@ -733,12 +810,27 @@ function foeForm(e, title, keyBase, back, onRemove, boss) {
     animsCard(e, ENEMY_ACT_GROUPS, ['idle'], keyBase, 'monsters', back))
 }
 
-/** 一個收藏品：id、名字、小知識、圖示。 */
-function treasureForm(t, label) {
+/**
+ * 一個收藏品：稀有度、圖示、id、名字、小知識。label 是困難限定的（固定傳說，不能選）；
+ * 一般的用 order（第幾個）算沒選稀有度時是什麼，onRemove 有給才有「拿掉」。
+ */
+function treasureForm(t, { label, order = 0, onRemove } = {}) {
+  let head
+  if (label) head = el('span', { class: 'ed-rarity', text: label })
+  else {
+    head = el('select', { class: 'ed-rarity-select', 'aria-label': '稀有度', 'data-path': `${PATHS.get(t)}.rarity` },
+      ...RARITY_NAMES.map((n, k) => el('option', { value: String(k), text: n })))
+    head.value = String(rarityOf(t, order))
+    head.addEventListener('change', () => {
+      t.rarity = RARITY_KEYS[Number(head.value)]
+      markDirty()
+    })
+  }
   return el('div', { class: 'ed-treasure', 'data-path': PATHS.get(t) },
-    el('span', { class: 'ed-rarity', text: label }),
+    head,
     iconBtn(t, 'icon'),
     el('div', { class: 'ed-treasure-fields' },
       el('div', { class: 'ed-row' }, idIn(t, () => usedIds('treasure', t.id)), textIn(t, 'name', { max: 16, required: true, placeholder: '名字' })),
-      textIn(t, 'fact', { max: 200, multiline: true, placeholder: '小知識（圖鑑裡的介紹）' })))
+      textIn(t, 'fact', { max: 200, multiline: true, placeholder: '小知識（圖鑑裡的介紹）' })),
+    onRemove ? el('button', { type: 'button', class: 'btn small danger', text: '拿掉', onclick: onRemove }) : el('span'))
 }
