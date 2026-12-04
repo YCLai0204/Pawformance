@@ -419,8 +419,33 @@
     ],
   }
 
-  // 每一層的建議等級（第一輪）：第 1 層 1～7、第 2 層 8～14……
+  // 每一層的建議等級（第一輪）：第 1 層 1～7、第 2 層 8～14……（原本的地圖都是 5 層；層數不一樣的造型包地圖見 layerLevels）
   const LAYER_LEVELS = [[1, 7], [8, 14], [15, 21], [22, 28], [29, 35]]
+  // 一輪的等級範圍（Lv.1～35）照這張地圖的層數平均分；5 層剛好是上面的表
+  const CYCLE_SPAN = 35
+  const GEAR_TIERS = 5 // 裝備、飾品的名字和圖示固定 5 個，照深度對過去
+
+  /** 這張地圖有幾層（認不得的地圖當 5 層）。 */
+  function layerCount(region) {
+    return (MAPS[region] && MAPS[region].length) || 5
+  }
+
+  /** 第一輪這一層的等級範圍 [最低, 最高]：35 級照層數平均分。 */
+  function layerLevels(region, layer) {
+    const n = layerCount(region)
+    return [Math.floor((CYCLE_SPAN * layer) / n) + 1, Math.floor((CYCLE_SPAN * (layer + 1)) / n)]
+  }
+
+  /** 這一層有多深：第 1 層是 0、最後一層是 4（跟 5 層的地圖第幾層一樣），用來算強化材料、探險。 */
+  function layerDepth(region, layer) {
+    const n = layerCount(region)
+    return n > 1 ? (layer * (GEAR_TIERS - 1)) / (n - 1) : 0
+  }
+
+  /** 這一層掉的裝備用第幾個名字和圖示（0～4）：照深度四捨五入，5 層的地圖就是第幾層。 */
+  function gearTier(region, layer) {
+    return Math.max(0, Math.min(GEAR_TIERS - 1, Math.round(layerDepth(region, layer))))
+  }
 
   // ---------------------------------------------------------------- 小工具
 
@@ -475,7 +500,7 @@
         name: L.name,
         enemies: L.enemies.map((e) => ({ id: e.id, name: e.name, fact: e.fact, art: { pack: pack.id, anims: e.anims, size: e.size } })),
         boss: { id: L.boss.id, name: L.boss.name, fact: L.boss.fact, art: { pack: pack.id, anims: L.boss.anims, size: L.boss.size } },
-        treasures: L.treasures.map((t) => ({ id: t.id, name: t.name, fact: t.fact, art: { pack: pack.id, icon: t.icon } })),
+        treasures: L.treasures.map((t) => ({ id: t.id, name: t.name, fact: t.fact, rarity: t.rarity, art: { pack: pack.id, icon: t.icon } })),
         hard: L.hard ? { id: L.hard.id, name: L.hard.name, fact: L.hard.fact, art: { pack: pack.id, icon: L.hard.icon } } : null,
       }))
       indexMap(m.id)
@@ -501,7 +526,11 @@
   /** 收藏品、敵人攤平的索引（原本的地圖在下面建，造型包的地圖在 addPack 裡建）。 */
   function indexMap(region) {
     MAPS[region].forEach((layer, li) => {
-      layer.treasures.forEach((tr, rarity) => { TREASURES[tr.id] = { ...tr, region, layer: li, rarity } })
+      // 稀有度：造型包的可以自己設（rarity），沒設的照順序（原本的地圖每層 4 個就是普通、稀有、史詩、傳說）
+      layer.treasures.forEach((tr, i) => {
+        if (!Number.isInteger(tr.rarity)) tr.rarity = Math.min(3, i)
+        TREASURES[tr.id] = { ...tr, region, layer: li, rarity: tr.rarity }
+      })
       if (layer.hard) TREASURES[layer.hard.id] = { ...layer.hard, region, layer: li, rarity: 3, hard: true }
       layer.enemies.forEach((en) => { ENEMIES[en.id] = { ...en, region, layer: li, boss: false } })
       ENEMIES[layer.boss.id] = { ...layer.boss, region, layer: li, boss: true }
@@ -552,6 +581,11 @@
     MASCOT_ORDER,
     MAPS,
     LAYER_LEVELS,
+    CYCLE_SPAN,
+    layerCount,
+    layerLevels,
+    layerDepth,
+    gearTier,
     TREASURES,
     ENEMIES,
     cycleName,

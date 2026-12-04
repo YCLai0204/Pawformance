@@ -75,8 +75,30 @@ fails('fake-png', (p) => { p.sheets.icons.file = 'images/fake.png' }, '不是 PN
 fails('no-idle', (p) => { delete p.characters[0].anims.idle }, 'idle')
 fails('bad-frame', (p) => { p.characters[0].anims.walk.from = 999 }, '格子編號')
 fails('missing-sheet', (p) => { p.maps[0].layers[0].enemies[0].anims.idle.sheet = 'nope' }, 'nope')
-fails('four-layers', (p) => { p.maps[0].layers.pop() }, '剛好 5 個')
-fails('three-treasures', (p) => { p.maps[0].layers[1].treasures.pop() }, '剛好 4 個')
+// 層數 3～10、每層收藏品 1～4 個
+fails('two-layers', (p) => { p.maps[0].layers.splice(2) }, '3～10 個')
+fails('eleven-layers', (p) => { while (p.maps[0].layers.length < 11) p.maps[0].layers.push(p.maps[0].layers[0]) }, '3～10 個')
+fails('no-treasures', (p) => { p.maps[0].layers[1].treasures = [] }, '1～4 個')
+fails('five-treasures', (p) => { p.maps[0].layers[1].treasures.push(p.maps[0].layers[1].treasures[0]) }, '1～4 個')
+fails('bad-rarity', (p) => { p.maps[0].layers[1].treasures[0].rarity = 'mythic' }, 'rarity')
+{
+  const three = broken('three-layers', (p) => { p.maps[0].layers.splice(3) })
+  assert(three.ok, `3 層可以：${three.errors.join('；')}`)
+  const four = broken('four-layers', (p) => { p.maps[0].layers.splice(4) })
+  assert(four.ok && four.pack.maps[0].layers.length === 4, '4 層可以')
+  // 收藏品少於 4 個：沒寫 rarity 照順序，寫了照寫的（數字或英文都可以）；困難限定的固定是傳說
+  const few = broken('two-treasures', (p) => {
+    const L = p.maps[0].layers[1]
+    L.treasures = [L.treasures[0], { ...L.treasures[1], rarity: 'legendary' }]
+    p.maps[0].layers[2].treasures = [{ ...p.maps[0].layers[2].treasures[0], rarity: 2 }]
+  })
+  assert(few.ok, `收藏品 1～2 個可以：${few.errors.join('；')}`)
+  assert.deepStrictEqual(few.pack.maps[0].layers[1].treasures.map((t) => t.rarity), [0, 3])
+  assert.deepStrictEqual(few.pack.maps[0].layers[2].treasures.map((t) => t.rarity), [2])
+  assert.deepStrictEqual(good.pack.maps[0].layers[0].treasures.map((t) => t.rarity), [0, 1, 2, 3], '沒寫的照順序')
+  const hard = good.pack.maps[0].layers.find((L) => L.hard)
+  assert(!hard || hard.hard.rarity === 3, '困難限定的是傳說')
+}
 fails('dup-enemy', (p) => { p.maps[0].layers[1].enemies[0].id = p.maps[0].layers[0].enemies[0].id }, '重複')
 fails('bad-base', (p) => { p.maps[0].base = 'space' }, 'sky')
 fails('bad-map', (p) => { p.characters[0].map = 'nowhere' }, 'nowhere')
@@ -222,6 +244,92 @@ for (let t = 0; t < 5 * 3600; t += 5) for (const e of fish.tick(5, 'active')) if
 assert(fishBattles > 20)
 console.log(`引擎 OK（打了 ${battles} 場，Lv.${rpg.mascot().level}，造型包裝備 ${packItems.length} 件，收藏 ${Object.keys(s.collection).filter((id) => id.startsWith('sample:')).length} 種）`)
 
+// ---------------------------------------------------------------- 層數不是 5 的地圖（3～10 層）、收藏品不到 4 個
+
+{
+  // 10 層的造型包：第一張地圖的 5 層各複製兩份（id 加上第幾層），最後一層只有普通和傳說兩個收藏品、倒數第二層只有一個史詩
+  const deep = broken('deep', (p) => {
+    p.id = 'deep'
+    const base = p.maps[0].layers
+    const suffix = (o, k) => ({ ...o, id: `${o.id}-${k}` })
+    p.maps[0].layers = Array.from({ length: 10 }, (_, k) => {
+      const L = JSON.parse(JSON.stringify(base[k % 5]))
+      L.name = `第 ${k + 1} 層`
+      L.enemies = L.enemies.map((e) => suffix(e, k))
+      L.boss = suffix(L.boss, k)
+      L.treasures = L.treasures.map((t) => suffix(t, k))
+      if (L.hard) L.hard = suffix(L.hard, k)
+      return L
+    })
+    p.maps[0].layers[9].treasures = [p.maps[0].layers[9].treasures[0], { ...p.maps[0].layers[9].treasures[3], rarity: 'legendary' }]
+    p.maps[0].layers[8].treasures = [{ ...p.maps[0].layers[8].treasures[2], rarity: 'epic' }]
+  })
+  assert(deep.ok, `10 層的造型包：${deep.errors.join('；')}`)
+  D.addPack(deep.pack)
+  const R = deep.pack.maps[0].id // 第一張地圖（改成 10 層的那張）
+  const hero = deep.pack.characters.find((c) => c.map === R).id
+  assert.strictEqual(D.layerCount(R), 10)
+  // 等級：35 級平均分給 10 層，接得起來、不重疊
+  let next = 1
+  for (let i = 0; i < 10; i++) {
+    const [lo, hi] = D.layerLevels(R, i)
+    assert.strictEqual(lo, next, `第 ${i + 1} 層從 Lv.${next} 開始`)
+    assert(hi >= lo)
+    next = hi + 1
+  }
+  assert.strictEqual(next, 36, '最後一層到 Lv.35')
+  // 原本的地圖（5 層）完全不變
+  for (const r of ['sky', 'land', 'water']) for (let i = 0; i < 5; i++) {
+    assert.deepStrictEqual(D.layerLevels(r, i), D.LAYER_LEVELS[i])
+    assert.strictEqual(D.gearTier(r, i), i)
+    assert.strictEqual(D.layerDepth(r, i), i)
+  }
+  // 裝備名字和圖示固定 5 個，照深度對過去
+  assert.deepStrictEqual(Array.from({ length: 10 }, (_, i) => D.gearTier(R, i)), [0, 0, 1, 1, 2, 2, 3, 3, 4, 4])
+  assert.deepStrictEqual([0, 1, 2].map((i) => D.gearTier('x', i)), [0, 1, 2], '認不得的地圖當 5 層')
+  const acc = F.makeItem({ id: 1, kind: 'acc', region: R, layer: 9, cycle: 0, power: 36, rarity: 0, random: () => 0, time: 0 })
+  assert.strictEqual(acc.name, D.REGIONS[R].accNames[4], '最後一層掉第 5 個名字的飾品')
+  assert.strictEqual(F.enhanceCost({ ...acc, plus: 0 }).common, F.enhanceCost({ ...acc, region: 'land', layer: 4, plus: 0 }).common, '最深那層的強化材料跟 5 層的第 5 層一樣')
+  let dseed = 3
+  const deepRpg = new Rpg({ random: () => ((dseed = (dseed * 1103515245 + 12345) % 2147483648) / 2147483648), now: () => 0 })
+  deepRpg.setActive(hero)
+  assert.strictEqual(deepRpg.region(), R)
+  // 探險往下探：一輪總共 3000 次，越深越多
+  const needs = Array.from({ length: 9 }, (_, i) => {
+    deepRpg.state.explore[R] = { cycle: 0, layer: i, digs: 0 }
+    deepRpg.mascot().prog.maxLayer = i
+    return deepRpg.exploreProgress(R).need
+  })
+  assert(needs.every((n, i) => i === 0 || n > needs[i - 1]), `越深要挖越多次：${needs}`)
+  assert(Math.abs(needs.reduce((a, b) => a + b, 0) - 3000) <= 5, `一輪總共大約 3000 次：${needs.reduce((a, b) => a + b, 0)}`)
+  // 挖到哪個收藏品：沒有抽到的稀有度就往下找最接近的，再沒有才往上
+  const L9 = D.MAPS[R][9]
+  const L8 = D.MAPS[R][8]
+  assert.strictEqual(deepRpg.pickTreasure(L9, 3).rarity, 3)
+  assert.strictEqual(deepRpg.pickTreasure(L9, 2).rarity, 0, '沒有史詩：往下找到普通')
+  assert.strictEqual(deepRpg.pickTreasure(L9, 0).rarity, 0)
+  assert.strictEqual(deepRpg.pickTreasure(L8, 0).rarity, 2, '只有史詩：往上找')
+  assert.strictEqual(D.TREASURES[L9.treasures[1].id].rarity, 3, '圖鑑裡的稀有度照寫的')
+  // 打到第 10 層：敵人照這一層的等級，頭目多 1 級；挖寶用這一層的收藏品
+  const pr = deepRpg.mascot().prog
+  Object.assign(pr, { maxCycle: 0, maxLayer: 9, cycle: 0, layer: 9, wins: 0 })
+  for (let i = 0; i < 20; i++) {
+    const e = deepRpg.makeEnemy(false)
+    assert(e.level >= 32 && e.level <= 35, `第 10 層的小怪 Lv.32～35（${e.level}）`)
+  }
+  assert.strictEqual(deepRpg.makeEnemy(true).level, 36)
+  for (let t = 0; t < 3 * 3600; t += 5) deepRpg.tick(5, 'active')
+  // 存檔裡打到的層比地圖現在的層數還深（作者把層數改少了）：收進最後一層
+  const save = JSON.parse(JSON.stringify(deepRpg.toJSON()))
+  save.mascots['sample:swordsman'].prog = { maxCycle: 1, maxLayer: 8, cycle: 1, layer: 7, wins: 12 }
+  const back = new Rpg({ random: () => 0.5, now: () => 0 })
+  back.load(save)
+  assert.deepStrictEqual(back.state.mascots['sample:swordsman'].prog, { maxCycle: 1, maxLayer: 4, cycle: 1, layer: 4, wins: 0 }, '層數變少：收進第 5 層')
+  back.setActive(hero)
+  assert.strictEqual(back.mascot().prog.maxLayer, 9, '層數沒變的照舊')
+}
+console.log('層數 3～10、收藏品 1～4 個 OK')
+
 // 造型包拿掉之後讀檔：進度、裝備都收著，不會壞
 assert(S.removePack('sample', userData))
 assert.strictEqual(S.loadPacks(userData).packs.length, 0)
@@ -236,11 +344,11 @@ assert.strictEqual(safeName('../../evil'), 'evil', '不會留下路徑')
 {
   const raw = JSON.parse(fs.readFileSync(path.join(sample, 'pack.json'), 'utf8'))
   raw.characters[0].name = ''
-  raw.maps[0].layers[1].treasures.pop()
+  raw.maps[0].layers[1].treasures = []
   const r = S.validatePack(sample, { raw, paths: true, maxErrors: 300 })
   assert(!r.ok)
   assert(r.problems.some((x) => x.path === 'characters[0].name' && x.msg.includes('一定要填')), '名字空的：哪一欄')
-  assert(r.problems.some((x) => x.path === 'maps[0].layers[1].treasures'), '收藏品少一個：哪一欄')
+  assert(r.problems.some((x) => x.path === 'maps[0].layers[1].treasures'), '收藏品一個都沒有：哪一欄')
   assert(S.validatePack(sample).ok && !S.validatePack(sample).problems, '磁碟上的照樣沒問題；沒要 paths 就不給')
 }
 console.log('編輯器 OK')

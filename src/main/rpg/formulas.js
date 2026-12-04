@@ -217,12 +217,12 @@ function makeItem({ id, kind, owner, region, layer, cycle, power, rarity, random
   let sig = null
   if (kind === 'acc') {
     const reg = D.REGIONS[region]
-    name = reg.accNames[layer]
+    name = reg.accNames[D.gearTier(region, layer)]
     const stat = pick(reg.seriesStats)
     main = { stat, base: round1(PCT_VALUE[stat](p) * rm) }
   } else {
     const def = D.MASCOTS[owner][kind]
-    name = def.names[layer]
+    name = def.names[D.gearTier(region, layer)]
     const stat = kind === 'weapon' ? 'atk' : def.main
     main = { stat, base: Math.max(1, Math.round(MAIN_FLAT[stat](p) * rm)) }
     if (def.sig) sig = { stat: def.sig, value: round1(PCT_VALUE[def.sig](p) * 0.5 * rm) }
@@ -261,7 +261,7 @@ function itemScore(item) {
 /** 強化到下一級要多少材料（common、rare）；越深的層、越後面的輪次掉的裝備要越多。 */
 function enhanceCost(item) {
   if (item.plus >= MAX_PLUS) return null
-  const depth = (1 + item.layer * 0.5 + item.cycle) * 1.5
+  const depth = (1 + D.layerDepth(item.region, item.layer) * 0.5 + item.cycle) * 1.5
   return { common: Math.round((3 + 2 * item.plus) * depth), rare: item.plus >= 5 ? Math.round((item.plus - 3) * depth) : 0 }
 }
 

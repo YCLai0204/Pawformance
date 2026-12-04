@@ -20,7 +20,13 @@ const EXPED_HOURS = [1, 4, 8]            // 探險可以選多久
 const EXPED_BONUS = { 1: 1, 4: 1.1, 8: 1.2 } // 去得越久帶回越多（提早叫回來沒有這個加成）
 const EXPED_DIG_MIN = 10                 // 探險時大約每 10 分鐘挖到一次（挖掘速度越高越快）
 const EXPED_EXP = 0.25                   // 探險的經驗是前線的幾倍（不乘狀態倍率）
-const EXPLORE_DIGS = [300, 600, 900, 1200] // 探險在第 1～4 層（最遠那一層）挖滿幾次可以探到下一層（只能探到這一輪的最後一層）
+// 探險在最遠那一層挖滿幾次可以探到下一層（只能探到這一輪的最後一層）。5 層的地圖是第 1～4 層 300、600、900、1200 次；
+// 層數不一樣的地圖照比例分，一輪總共一樣是 3000 次，越深要越多次
+const EXPLORE_TOTAL = 3000
+function exploreNeed(region, layer) {
+  const n = D.layerCount(region)
+  return Math.round((EXPLORE_TOTAL * 2 * (layer + 1)) / ((n - 1) * n))
+}
 // 兌換：多的收藏品（每種留 1 個給圖鑑）先換成點數，再用點數換材料、裝備、經驗
 const TRADE_POINTS = [1, 2, 5, 15]       // 多的收藏品一個換幾點（照稀有度；困難限定的算傳說）
 // 價錢照 rpg-sim 算：七隻一直探險，一天大約多出 90 個收藏品、185 點；全部拿去換也不會比自己挖、自己打快太多
@@ -147,6 +153,16 @@ class Rpg {
       s.mascots[id].ap = validAp(m.ap)
       delete s.mascots[id].points // 開發中的舊格式（乘法的能力點數），用不到了
       delete s.mascots[id].autoPoints
+    }
+    // 地圖的層數變了（造型包改過層數）：打到哪裡收進這張地圖有的層裡
+    for (const id of D.MASCOT_ORDER) {
+      const p = s.mascots[id].prog
+      const last = D.layerCount(D.MASCOTS[id].region) - 1
+      if (p.maxLayer > last) {
+        p.maxLayer = last
+        p.wins = 0
+      }
+      if (p.layer > last) p.layer = last
     }
     // 天賦只留這個地區現在有的、每項 0～TALENT_MAX；拿掉的天賦點過的點數退回來重點
     // （2026-12-04 大地的「掘土」換成「利爪」）
@@ -543,7 +559,8 @@ class Rpg {
       const hard = !!L.hard && (force.hard || (!forced && cycle >= HARD_CYCLE && this.random() < HARD_TREASURE_CHANCE))
       let rarity = Number.isInteger(force.treasure) ? Math.max(0, Math.min(3, force.treasure)) : this.weighted(TREASURE_WEIGHTS, st.luck)
       if (hard) rarity = 3
-      const tr = hard ? L.hard : L.treasures[rarity]
+      const tr = hard ? L.hard : this.pickTreasure(L, rarity)
+      if (!hard) rarity = tr.rarity
       const first = !this.state.collection[tr.id]
       this.state.collection[tr.id] = (this.state.collection[tr.id] || 0) + 1
       if (!this.state.newTreasures.includes(tr.id)) this.state.newTreasures.push(tr.id)
@@ -553,6 +570,21 @@ class Rpg {
       if (acc) acc.treasures.push({ id: tr.id, rarity, first })
       else this.emit({ type: 'loot', what: 'treasure', rarity, first, id: tr.id, text: `收藏品「${tr.name}」` })
     }
+  }
+
+  /**
+   * 這一層挖到哪個收藏品：抽到的稀有度有的話從裡面挑一個；這一層沒有這個稀有度，就往下找最接近的，再沒有才往上找。
+   * 原本的地圖每層剛好普通、稀有、史詩、傳說各一個，所以就是那一個（也不會多用到亂數）。
+   */
+  pickTreasure(L, rarity) {
+    const order = [rarity]
+    for (let r = rarity - 1; r >= 0; r--) order.push(r)
+    for (let r = rarity + 1; r <= 3; r++) order.push(r)
+    for (const r of order) {
+      const list = L.treasures.filter((t) => t.rarity === r)
+      if (list.length) return list.length === 1 ? list[0] : list[Math.floor(this.random() * list.length)]
+    }
+    return L.treasures[0]
   }
 
   // ---------------------------------------------------------------- 探險
@@ -583,7 +615,7 @@ class Rpg {
     const f = this.regionFrontier(region)
     const x = this.state.explore[region]
     const digs = x.cycle === f.cycle && x.layer === f.layer ? x.digs : 0
-    const need = f.layer < D.MAPS[region].length - 1 ? EXPLORE_DIGS[f.layer] : null
+    const need = f.layer < D.MAPS[region].length - 1 ? exploreNeed(region, f.layer) : null
     return { cycle: f.cycle, layer: f.layer, digs, need }
   }
 
@@ -745,7 +777,7 @@ class Rpg {
   /** 換裝備會是哪一層、多強：那隻吉祥物的地圖最遠那一層，跟那一層最強的小怪掉的一樣。 */
   shopGearLevel(owner) {
     const f = this.regionFrontier(D.MASCOTS[owner].region)
-    return { ...f, power: F.displayLevel(D.LAYER_LEVELS[f.layer][1], f.cycle) }
+    return { ...f, power: F.displayLevel(D.layerLevels(D.MASCOTS[owner].region, f.layer)[1], f.cycle) }
   }
 
   /** 換一件裝備：owner 給誰（飾品就是那隻的地圖的飾品）、slot 'weapon' | 'armor' | 'acc'、rarity 1～3。直接放進背包，不會被自動分解。 */
@@ -797,7 +829,7 @@ class Rpg {
     const m = this.mascot()
     const { cycle, layer } = m.prog
     const L = D.MAPS[this.region()][layer]
-    const [lo, hi] = D.LAYER_LEVELS[layer]
+    const [lo, hi] = D.layerLevels(this.region(), layer)
     const def = boss ? L.boss : L.enemies[Math.floor(this.random() * L.enemies.length)]
     const level = boss ? hi + 1 : lo + Math.floor(this.random() * (hi - lo + 1))
     return { id: def.id, name: def.name, boss: !!boss, level, cycle, layer, shown: F.displayLevel(level, cycle), ...F.enemyStats(level, cycle, boss) }

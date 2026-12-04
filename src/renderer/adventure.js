@@ -130,9 +130,11 @@ function gearIcon(it, size) {
   const px = Math.round(size * dpr())
   const reg = D.REGIONS[it.region]
   // 專屬裝備：那個角色每一層的圖；飾品：那張地圖每一層的圖
+  // 圖示固定 5 個，照這一層的深度對過去（層數不是 5 的造型包地圖，見 rpg-data.js 的 gearTier）
+  const tier = D.gearTier(it.region, it.layer)
   const ic = it.kind === 'acc'
-    ? reg && reg.accIcons && reg.accIcons[it.layer]
-    : D.MASCOTS[it.owner] && D.MASCOTS[it.owner][it.kind] && D.MASCOTS[it.owner][it.kind].icons && D.MASCOTS[it.owner][it.kind].icons[it.layer]
+    ? reg && reg.accIcons && reg.accIcons[tier]
+    : D.MASCOTS[it.owner] && D.MASCOTS[it.owner][it.kind] && D.MASCOTS[it.owner][it.kind].icons && D.MASCOTS[it.owner][it.kind].icons[tier]
   const pack = it.kind === 'acc' ? reg && reg.pack : D.MASCOTS[it.owner] && D.MASCOTS[it.owner].pack
   if (pack && ic) return SkinArt.icon(pack, ic.sheet, ic.frame, px)
   // 沒給圖：照造型包地圖借的天空／大地／水域畫
@@ -586,7 +588,7 @@ async function refreshApPreview(key) {
 // ---------------------------------------------------------------- 冒險（地圖）
 
 function levelRange(layer, cycle) {
-  const [lo, hi] = D.LAYER_LEVELS[layer]
+  const [lo, hi] = D.layerLevels(S.region, layer)
   return `Lv.${lo + cycle * 35}～${hi + cycle * 35}`
 }
 
@@ -2039,8 +2041,8 @@ function renderBook() {
   const rows = map.map((L, li) => {
     const done = L.treasures.every(have)
     return `<div class="book-layer">
-      <div class="book-name">第 ${li + 1} 層<span>${esc(L.name)}</span>${done ? '<small class="done">✅ 集滿：幸運 +2%</small>' : `<small>${L.treasures.filter(have).length} / 4</small>`}</div>
-      ${L.treasures.map((tr, r) => entry(tr, r, false)).join('')}
+      <div class="book-name">第 ${li + 1} 層<span>${esc(L.name)}</span>${done ? '<small class="done">✅ 集滿：幸運 +2%</small>' : `<small>${L.treasures.filter(have).length} / ${L.treasures.length}</small>`}</div>
+      ${L.treasures.map((tr) => entry(tr, tr.rarity, false)).join('')}
       ${L.hard ? entry(L.hard, 3, true) : ''}
     </div>`
   }).join('')
@@ -2130,7 +2132,8 @@ function renderTrade() {
   const slot = ui.tradeSlot || 'weapon'
   const g = sh.gearLevel[owner]
   const oreg = D.REGIONS[D.MASCOTS[owner].region]
-  const gearName = slot === 'acc' ? oreg.accNames[g.layer] : D.MASCOTS[owner][slot].names[g.layer]
+  const tier = D.gearTier(D.MASCOTS[owner].region, g.layer)
+  const gearName = slot === 'acc' ? oreg.accNames[tier] : D.MASCOTS[owner][slot].names[tier]
   const bagFull = S.bag.length >= D.BAG_SIZE
   const gearBtns = [1, 2, 3].map((r) => `<button type="button" class="btn small r${r} rbtn" data-action="buy-gear" data-rarity="${r}" ${bagFull ? 'disabled' : can(sh.gear[r])}>${rname(r)} ${sh.gear[r]} 點</button>`).join('')
 

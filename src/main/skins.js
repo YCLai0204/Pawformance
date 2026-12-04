@@ -25,10 +25,15 @@ const LIMITS = {
   characters: 20,
   sheets: 200,
   enemiesPerLayer: 5,
+  layersMin: 3,                // 一張地圖幾層（原本的地圖是 5 層）
+  layersMax: 10,
+  treasuresPerLayer: 4,        // 每層 1～4 個收藏品
   framesPerAnim: 64,
   variants: 8,                 // 一個動作最多幾個版本（隨機挑一個播）
 }
-const LAYERS = 5
+const LAYERS = 5 // 裝備、飾品的名字和圖示固定 5 個（照深度對到每一層）
+// 收藏品的稀有度：可以寫 0～3 或英文
+const RARITY_KEYS = ['common', 'rare', 'epic', 'legendary']
 const BASES = ['sky', 'land', 'water']
 const PACK_ID = /^[a-z0-9][a-z0-9-]{0,31}$/
 const LOCAL_ID = /^[a-z0-9][a-z0-9_-]{0,39}$/
@@ -413,15 +418,24 @@ function validatePack(dir, opts = {}) {
         size: scale(e.scale, `${w}.scale`),
       }
     }
-    const treasure = (t, w) => {
+    // rarity：沒寫的話照順序（第 1 個普通、第 2 個稀有、第 3 個史詩、第 4 個傳說）；困難限定的固定是傳說
+    const treasure = (t, w, order) => {
       if (!t || typeof t !== 'object') {
         err(w, '格式不對')
         return null
       }
       const tid = localId(t.id, `${w}.id`, treasureIds)
-      return { id: gid(tid), name: text(t.name, `${w}.name`, 16, { required: true }), fact: text(t.fact, `${w}.fact`, 200), icon: icon(t.icon, `${w}.icon`) }
+      let rarity = order
+      if (t.rarity !== undefined && order !== null) {
+        rarity = Number.isInteger(t.rarity) && t.rarity >= 0 && t.rarity <= 3 ? t.rarity : RARITY_KEYS.indexOf(t.rarity)
+        if (rarity < 0) {
+          err(`${w}.rarity`, `要是 ${RARITY_KEYS.join('、')}（普通、稀有、史詩、傳說）`)
+          rarity = order
+        }
+      }
+      return { id: gid(tid), name: text(t.name, `${w}.name`, 16, { required: true }), fact: text(t.fact, `${w}.fact`, 200), icon: icon(t.icon, `${w}.icon`), rarity: rarity === null ? 3 : rarity }
     }
-    const layers = list(m.layers, `${where}.layers`, LAYERS, LAYERS).map((L, li) => {
+    const layers = list(m.layers, `${where}.layers`, LIMITS.layersMin, LIMITS.layersMax).map((L, li) => {
       const w = `${where}.layers[${li}]`
       if (!L || typeof L !== 'object') {
         err(w, '格式不對')
@@ -431,8 +445,8 @@ function validatePack(dir, opts = {}) {
         name: text(L.name, `${w}.name`, 16, { required: true }),
         enemies: list(L.enemies, `${w}.enemies`, 1, LIMITS.enemiesPerLayer).map((e, ei) => foe(e, `${w}.enemies[${ei}]`)),
         boss: foe(L.boss, `${w}.boss`),
-        treasures: list(L.treasures, `${w}.treasures`, 4, 4).map((t, ti) => treasure(t, `${w}.treasures[${ti}]`)),
-        hard: L.hard === undefined ? null : treasure(L.hard, `${w}.hard`),
+        treasures: list(L.treasures, `${w}.treasures`, 1, LIMITS.treasuresPerLayer).map((t, ti) => treasure(t, `${w}.treasures[${ti}]`, Math.min(3, ti))),
+        hard: L.hard === undefined ? null : treasure(L.hard, `${w}.hard`, null),
       }
     })
     return {
@@ -596,5 +610,5 @@ function sheetDataUrl(userData, packs, packId, sheetId) {
 
 module.exports = {
   validatePack, loadPacks, importPack, removePack, sheetDataUrl, skinsDir, insideFolder, pngSize,
-  LIMITS, CHAR_ANIMS, ENEMY_ANIMS, FORMAT, PACK_ID, LOCAL_ID, LAYERS, AP_START, apToStart,
+  LIMITS, CHAR_ANIMS, ENEMY_ANIMS, FORMAT, PACK_ID, LOCAL_ID, LAYERS, RARITY_KEYS, AP_START, apToStart,
 }
