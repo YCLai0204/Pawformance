@@ -492,6 +492,7 @@
         title: `${m.name}收藏家`,
         base: m.base,
         colors: m.colors || null,
+        background: m.background || null,
         accIcons: m.accIcons || null,
         pack: pack.id,
       }
@@ -502,6 +503,7 @@
         boss: { id: L.boss.id, name: L.boss.name, fact: L.boss.fact, art: { pack: pack.id, anims: L.boss.anims, size: L.boss.size } },
         treasures: L.treasures.map((t) => ({ id: t.id, name: t.name, fact: t.fact, rarity: t.rarity, art: { pack: pack.id, icon: t.icon } })),
         hard: L.hard ? { id: L.hard.id, name: L.hard.name, fact: L.hard.fact, art: { pack: pack.id, icon: L.hard.icon } } : null,
+        background: L.background || null,
       }))
       indexMap(m.id)
     }
@@ -521,6 +523,17 @@
       }
       MASCOT_ORDER.push(c.id)
     }
+  }
+
+  /**
+   * 這一層的背景圖：這層自己的，沒有就用地圖預設的；都沒有（原本的地圖都沒有）回傳 null，照顏色畫。
+   * 回傳 { pack, file, crop, w, h }：file 是造型包資料夾裡的路徑，crop 是 [x, y, 寬, 高] 或 null（整張）。
+   */
+  function layerBackground(region, layer) {
+    const reg = REGIONS[region]
+    const L = MAPS[region] && MAPS[region][layer]
+    const bg = (L && L.background) || (reg && reg.background)
+    return bg && reg.pack ? { pack: reg.pack, ...bg } : null
   }
 
   /** 收藏品、敵人攤平的索引（原本的地圖在下面建，造型包的地圖在 addPack 裡建）。 */
@@ -586,6 +599,7 @@
     layerLevels,
     layerDepth,
     gearTier,
+    layerBackground,
     TREASURES,
     ENEMIES,
     cycleName,

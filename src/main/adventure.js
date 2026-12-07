@@ -282,6 +282,10 @@ function createAdventure(hooks) {
     if (!fromAdv(e) || !hooks.sheet || typeof packId !== 'string' || typeof sheetId !== 'string') return null
     return hooks.sheet(packId, sheetId)
   })
+  ipcMain.handle('rpg:background', (e, packId, file) => {
+    if (!fromAdv(e) || !hooks.background || typeof packId !== 'string' || typeof file !== 'string') return null
+    return hooks.background(packId, file)
+  })
   ipcMain.handle('rpg:act', (e, name, args) => {
     if (!fromAdv(e) || !ACTIONS.includes(name)) return { ok: false }
     // 預覽加點：只算不改，不用存檔、檢查成就、更新畫面

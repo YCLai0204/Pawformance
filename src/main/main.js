@@ -758,6 +758,7 @@ function initAdventure() {
     openSettings,
     packs: () => skinState.packs,
     sheet: (packId, sheetId) => skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId),
+    background: (packId, file) => skins.backgroundDataUrl(app.getPath('userData'), skinState.packs, packId, file),
     // 冒險視窗的夥伴列表點一下：換桌面上的吉祥物（跟設定視窗選角色一樣，彩蛋、藏起來的規則都照舊）
     setMascot: (id) => {
       if (id === config.mascot) return { ok: true }

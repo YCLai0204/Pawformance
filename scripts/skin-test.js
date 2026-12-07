@@ -154,6 +154,68 @@ const single = { frames: [0], fps: 8 }
 assert.strictEqual(SA.variant(single, 1, true, 5).anim, single, '只有一個版本就是它')
 console.log('檢查 OK')
 
+// ---------------------------------------------------------------- 背景圖
+
+/** 做一個只有檔頭的 JPG（讀大小用不到圖片資料）：前面放一段大的 APP1（像 EXIF）、霍夫曼表、填充用的 0xFF，再來才是 SOF。 */
+function fakeJpg(w, h, sof = 0xc0) {
+  const seg = (m, body) => Buffer.concat([Buffer.from([0xff, m, (body.length + 2) >> 8, (body.length + 2) & 255]), body])
+  return Buffer.concat([
+    Buffer.from([0xff, 0xd8]),
+    seg(0xe0, Buffer.from('JFIF\0\x01\x01\0\0\x01\0\x01\0\0', 'binary')),
+    seg(0xe1, Buffer.alloc(5000, 7)),
+    seg(0xc4, Buffer.alloc(20, 1)),
+    Buffer.from([0xff]),
+    seg(sof, Buffer.from([8, h >> 8, h & 255, w >> 8, w & 255, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1])),
+    seg(0xda, Buffer.alloc(10)),
+    Buffer.from([0xff, 0xd9]),
+  ])
+}
+{
+  const f = path.join(TMP, 'size.jpg')
+  fs.writeFileSync(f, fakeJpg(1440, 420))
+  assert.deepStrictEqual(S.jpgSize(f), { w: 1440, h: 420 }, 'JPG 的大小：跳過 APP1、霍夫曼表、填充')
+  fs.writeFileSync(f, fakeJpg(800, 600, 0xc2))
+  assert.deepStrictEqual(S.imageSize(f), { w: 800, h: 600, type: 'jpg' }, '漸進式 JPG（SOF2）也讀得到')
+  fs.writeFileSync(f, fakeJpg(800, 600).subarray(0, 300))
+  assert.strictEqual(S.jpgSize(f), null, '檔案斷在一半：讀不到就是 null')
+  fs.writeFileSync(f, 'hello')
+  assert.strictEqual(S.imageSize(f), null)
+  assert.deepStrictEqual(S.imageSize(path.join(sample, 'images', 'backgrounds', 'island.png')), { w: 1440, h: 420, type: 'png' })
+}
+const island = good.pack.maps.find((m) => m.id === 'sample:island')
+assert.deepStrictEqual(island.background, { file: path.join('images', 'backgrounds', 'island.png'), crop: null, w: 1440, h: 420 }, '地圖預設的背景')
+assert.deepStrictEqual(island.layers[2].background.crop, [140, 300, 720, 210], '這一層換別張、框一塊')
+assert(island.layers[3].background && !island.layers[3].background.crop, '同一張不框')
+assert.strictEqual(island.layers[0].background, null, '沒寫的層用地圖預設的（rpg-data 的 layerBackground 處理）')
+assert.strictEqual(sea.background, null, '沒有背景的地圖')
+assert.deepStrictEqual(good.pack.backgrounds.sort(), [path.join('images', 'backgrounds', 'cave.png'), path.join('images', 'backgrounds', 'island.png')], '用到的背景圖登記起來')
+{
+  const jpg = broken('bg-jpg', (p) => {
+    p.maps[1].layers[0].background = { file: 'images/backgrounds/photo.jpeg', crop: [0, 0, 1440, 420] }
+  }, (dir) => fs.writeFileSync(path.join(dir, 'images', 'backgrounds', 'photo.jpeg'), fakeJpg(1440, 420)))
+  assert(jpg.ok, `JPG 的背景可以：${jpg.errors.join('；')}`)
+  assert.strictEqual(jpg.pack.maps[1].layers[0].background.w, 1440)
+}
+fails('bg-escape', (p) => { p.maps[1].background = '../../outside.png' }, '資料夾裡面')
+fails('bg-missing', (p) => { p.maps[1].layers[1].background = 'images/backgrounds/nope.png' }, '找不到')
+fails('bg-gif', (p) => { p.maps[1].background = 'images/backgrounds/a.gif' }, 'PNG 和 JPG', (dir) => fs.writeFileSync(path.join(dir, 'images', 'backgrounds', 'a.gif'), 'GIF89a'))
+fails('bg-fake', (p) => { p.maps[1].background = 'images/backgrounds/fake.jpg' }, '不是 PNG 或 JPG', (dir) => fs.writeFileSync(path.join(dir, 'images', 'backgrounds', 'fake.jpg'), 'hello'))
+fails('bg-type', (p) => { p.maps[1].background = 3 }, '路徑')
+fails('bg-no-file', (p) => { p.maps[1].background = { crop: [0, 0, 720, 210] } }, '路徑')
+fails('bg-crop-out', (p) => { p.maps[1].layers[2].background.crop = [800, 300, 720, 210] }, '1000×800')
+fails('bg-crop-shape', (p) => { p.maps[1].layers[2].background.crop = [0, 0, 720] }, '4 個整數')
+fails('bg-crop-zero', (p) => { p.maps[1].layers[2].background.crop = [0, 0, 0, 210] }, '4 個整數')
+fails('sheet-jpg', (p) => { p.sheets.icons.file = 'images/backgrounds/x.jpg' }, '目前只支援 PNG', (dir) => fs.writeFileSync(path.join(dir, 'images', 'backgrounds', 'x.jpg'), fakeJpg(64, 64)))
+{
+  const raw = JSON.parse(fs.readFileSync(path.join(sample, 'pack.json'), 'utf8'))
+  raw.maps[1].layers[2].background.crop = [999, 0, 720, 210]
+  raw.maps[1].layers[4].background = { file: 'nope.png' }
+  const r = S.validatePack(sample, { raw, paths: true })
+  assert(r.problems.some((x) => x.path === 'maps[1].layers[2].background.crop'), 'crop 不對：標在 crop 那一欄')
+  assert(r.problems.some((x) => x.path === 'maps[1].layers[4].background.file'), '找不到圖：標在 file 那一欄')
+}
+console.log('背景圖 OK')
+
 // ---------------------------------------------------------------- 匯入、列表、刪除
 
 const userData = path.join(TMP, 'userData')
@@ -178,6 +240,18 @@ sneaky[0].sheets.icons.file = 'link/icons.png'
 fs.symlinkSync(outside, path.join(userData, 'skins', 'sample', 'link'), 'junction')
 assert.strictEqual(S.sheetDataUrl(userData, sneaky, 'sample', 'icons'), null, '透過捷徑的圖讀不到')
 fs.unlinkSync(path.join(userData, 'skins', 'sample', 'link'))
+// 背景圖：只給 pack.json 用到的圖，照內容給 PNG 或 JPG 的 data URL
+const bgFile = path.join('images', 'backgrounds', 'island.png')
+assert(S.backgroundDataUrl(userData, loaded.packs, 'sample', bgFile).startsWith('data:image/png;base64,'))
+assert.strictEqual(S.backgroundDataUrl(userData, loaded.packs, 'sample', 'pack.json'), null, '沒登記的檔案不給')
+assert.strictEqual(S.backgroundDataUrl(userData, loaded.packs, 'sample', path.join('images', 'items', 'icons.png')), null, 'sheet 的圖不從這裡給')
+assert.strictEqual(S.backgroundDataUrl(userData, loaded.packs, 'nope', bgFile), null)
+{
+  const ud = path.join(TMP, 'userData-jpg')
+  assert(S.importPack(path.join(TMP, 'src', 'bg-jpg'), ud).ok)
+  const p = S.loadPacks(ud).packs
+  assert(S.backgroundDataUrl(ud, p, 'sample', path.join('images', 'backgrounds', 'photo.jpeg')).startsWith('data:image/jpeg;base64,'), 'JPG 給 image/jpeg')
+}
 assert.strictEqual(S.removePack('../..', userData), false, '名字不合法的不刪')
 console.log('匯入 OK')
 
@@ -187,6 +261,12 @@ D.addPack(loaded.packs[0])
 D.addPack(loaded.packs[0]) // 加兩次也不會重複
 assert.strictEqual(D.REGION_ORDER.filter((r) => r === 'sample:island').length, 1)
 assert.deepStrictEqual(D.REGIONS['sample:island'].mascots, ['sample:swordsman', 'sample:archer', 'sample:bird'])
+// 每一層的背景：自己的，沒有就地圖預設的；原本的地圖、沒背景的造型包地圖是 null（照顏色畫）
+assert.strictEqual(D.layerBackground('sample:island', 0).file, bgFile)
+assert.strictEqual(D.layerBackground('sample:island', 0).pack, 'sample')
+assert.deepStrictEqual(D.layerBackground('sample:island', 2).crop, [140, 300, 720, 210])
+assert.strictEqual(D.layerBackground('sample:sea', 0), null)
+assert.strictEqual(D.layerBackground('land', 0), null)
 assert.deepStrictEqual(D.REGIONS['sample:sea'].mascots, ['sample:fish'])
 let seed = 7
 const random = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648)

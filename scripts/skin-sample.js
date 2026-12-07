@@ -9,6 +9,7 @@
  *   - 有攻擊動作的怪物、只有站著動作的怪物（其他動作用程式的效果代替）
  *   - 走路型（會爬牆、會跑）、飛行型、游泳型的角色；沒有攻擊、被打動作的角色
  *   - 第二張地圖：借水域、沒給顏色、材料和飾品沒給圖示、一半收藏品沒給圖示、角色的裝備沒給圖示
+ *   - 背景圖：第一張地圖有預設背景，第 3 層換別張、用 crop 框一塊，第 4 層同一張不框；第二張地圖沒有背景（照顏色畫）
  *
  * 用法：node scripts/skin-sample.js [輸出資料夾]（預設 .tmp/skins/sample）
  * 不需要安裝任何套件：PNG 用 Node 內建的 zlib 自己編碼。
@@ -344,6 +345,53 @@ const MOB_COLORS = [
 const SHAPES = ['blob', 'cap', 'rock']
 const BOSS_COLORS = ['#3fa34d', '#b5542c', '#5d6d7e', '#c0392b', '#7d5fff']
 
+// ---------------------------------------------------------------- 背景（戰鬥畫面的比例 720:210，地面在離下緣大約 16% 的地方）
+
+const mixColor = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k))
+/** 由上往下漸層（from 到 to，畫在 y0～y1）。 */
+function gradient(img, y0, y1, from, to) {
+  for (let y = y0; y < y1; y++) rect(img, 0, y, img.w, 1, mixColor(hex(from), hex(to), (y - y0) / Math.max(1, y1 - y0 - 1)))
+}
+
+/** 島的預設背景：1440 × 420（剛好是戰鬥畫面的比例），天空、雲、遠山、草地。 */
+function drawIslandBg() {
+  const img = image(1440, 420)
+  const ground = Math.round(img.h * 0.84)
+  gradient(img, 0, ground, '#9fd3f5', '#eef8ff')
+  for (const [x, y, s] of [[180, 70, 1], [620, 46, 1.3], [1040, 90, 0.9], [1320, 52, 1.1]]) {
+    ellipse(img, x, y, 70 * s, 22 * s, WHITE)
+    ellipse(img, x - 34 * s, y - 12 * s, 34 * s, 24 * s, WHITE)
+    ellipse(img, x + 22 * s, y - 20 * s, 42 * s, 30 * s, WHITE)
+  }
+  for (let x = 0; x < img.w; x++) {
+    const top = ground - 70 - Math.abs(Math.sin(x / 150)) * 60
+    rect(img, x, top, 1, ground - top, hex('#a9cf8a'))
+  }
+  gradient(img, ground, img.h, '#8cbf5e', '#6f9e48')
+  rect(img, 0, ground, img.w, 4, hex('#5d8a3a'))
+  return img
+}
+
+/**
+ * 洞窟：1000 × 800，比例跟戰鬥畫面不一樣。第 3 層用 crop 框出中間那一塊（地面在 476 = 300 + 210 × 84%），
+ * 第 4 層不框整張用（照比例填滿、只切上面，看到的是最下面那一段，地面在 753 附近）。
+ */
+function drawCaveBg() {
+  const img = image(1000, 800)
+  gradient(img, 0, 476, '#2e2440', '#5b4a72')
+  for (let x = 30; x < img.w; x += 85) {
+    const len = 60 + ((x * 37) % 90)
+    for (let y = 0; y < len; y++) rect(img, x - (1 - y / len) * 14, y, (1 - y / len) * 28, 1, hex('#3d3152'))
+  }
+  gradient(img, 476, 753, '#4a3d5c', '#3a2f4a')
+  rect(img, 0, 476, img.w, 4, hex('#7a6a90'))
+  for (const x of [120, 260, 420, 610, 780, 930]) diamond(img, x, 466, 10, hex('#8fe3ff', 200))
+  gradient(img, 753, img.h, '#6b5a7e', '#4a3d5c')
+  rect(img, 0, 753, img.w, 4, hex('#9a88b0'))
+  for (const x of [80, 330, 560, 850]) diamond(img, x, 744, 8, hex('#ffd36b', 220))
+  return img
+}
+
 function build() {
   fs.rmSync(out, { recursive: true, force: true })
   // 圖照用途分資料夾（docs/skins.md「圖片的資料夾」）：角色、怪物、道具（圖示）、其他
@@ -376,6 +424,9 @@ function build() {
   save('slimeleft.png', sheet(64, 60, 6, 2, drawSlimeLeft))
   save('bird.png', sheet(64, 64, 6, 3, drawBirdLeft))
   save('fish.png', sheet(64, 48, 8, 1, drawFish))
+  fs.mkdirSync(path.join(out, 'images', 'backgrounds'), { recursive: true })
+  fs.writeFileSync(path.join(out, 'images', 'backgrounds', 'island.png'), encodePng(drawIslandBg()))
+  fs.writeFileSync(path.join(out, 'images', 'backgrounds', 'cave.png'), encodePng(drawCaveBg()))
 
   const heroAnims = (sheetId) => ({
     // 劍士的站著、攻擊有兩個版本（隨機挑一個播）
@@ -483,8 +534,12 @@ function build() {
       materials: { common: { name: '小葉子', icon: { sheet: 'icons', frame: 50 } }, rare: { name: '紅寶石', icon: { sheet: 'icons', frame: 51 } } },
       accNames: ['木頭戒指', '藍色戒指', '綠色戒指', '紫色戒指', '黃金戒指'],
       accIcons: [45, 46, 47, 48, 49].map((f) => ({ sheet: 'icons', frame: f })),
+      // 背景圖：地圖預設一張；第 3 層換成洞窟、用 crop 框一塊，第 4 層同一張不框（照比例填滿）
+      background: 'images/backgrounds/island.png',
       layers: LAYER_NAMES.map((ln, L) => ({
         name: ln,
+        ...(L === 2 ? { background: { file: 'images/backgrounds/cave.png', crop: [140, 300, 720, 210] } } : {}),
+        ...(L === 3 ? { background: 'images/backgrounds/cave.png' } : {}),
         enemies: SHAPES.map((shape, k) => {
           if (L === 0 && k === 0) return SLIME_LEFT
           const m = mob(`mobs${L + 1}`, k, `mob${L + 1}-${k + 1}`, `${['軟軟', '菇菇', '石石'][k]}怪 ${L + 1}`, `第 ${L + 1} 層的替代怪物，形狀是${['圓', '香菇', '菱形'][k]}。`)

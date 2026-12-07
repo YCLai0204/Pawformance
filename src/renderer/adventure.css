@@ -700,6 +700,20 @@ button.mini.on {
   font-size: 12.5px;
 }
 
+/* 造型包地圖的背景圖縮圖（戰鬥畫面的比例 720:210）；沒有圖的層放一樣大的空格子 */
+.layer-bg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 720 / 210;
+  object-fit: cover;
+  border-radius: 7px;
+  margin-bottom: 3px;
+}
+
+.layer-bg.none {
+  background: var(--control-hover);
+}
+
 .layer small {
   color: var(--muted);
   font-size: 11px;
@@ -1260,6 +1274,23 @@ button.chip.warn {
   gap: 4px 10px;
   align-items: center;
   font-size: 12px;
+}
+
+/* 有地圖用到背景圖：每一列前面多一格那一層的縮圖 */
+.ex-explore.with-bg {
+  grid-template-columns: auto auto minmax(0, auto) 1fr auto;
+}
+
+.ex-bg {
+  display: block;
+  width: 62px;
+  height: 18px;
+  object-fit: cover;
+  border-radius: 4px;
+}
+
+.ex-bg.none {
+  background: var(--control-hover);
 }
 
 .ex-where-s {

@@ -37,13 +37,18 @@ function esc(s) {
 
 /**
  * 內容一樣就不重設，避免畫面一直重畫。
- * CSP 不准 HTML 裡寫 style="…"，進度條的寬度寫在 data-w（百分比），放進去之後再用 JS 設。
+ * CSP 不准 HTML 裡寫 style="…"，放進去之後再用 JS 設：進度條的寬度寫在 data-w（百分比），
+ * 沒有背景圖的縮圖寫 data-bg（上、中、地面三個顏色，畫成跟戰鬥畫面一樣的漸層）。
  */
 function setHTML(el, html) {
   if (el._html === html) return
   el._html = html
   el.innerHTML = html
   for (const b of el.querySelectorAll('[data-w]')) b.style.width = `${Math.max(0, Math.min(100, Number(b.dataset.w) || 0))}%`
+  for (const b of el.querySelectorAll('[data-bg]')) {
+    const [top, mid, ground] = b.dataset.bg.split(',')
+    b.style.background = `linear-gradient(${top}, ${mid} 84%, ${ground} 84%)`
+  }
 }
 
 // ---------------------------------------------------------------- 格式
@@ -600,12 +605,14 @@ function renderMap() {
   const layer = map[p.layer]
   const atFrontier = p.cycle === p.maxCycle && p.layer === p.maxLayer
 
+  // 造型包的地圖有背景圖的話，每一層的按鈕上面放縮圖（同一張地圖的按鈕都放，沒有圖的留空，高度才一樣）
+  const withBg = hasBackground(S.region)
   const cycles = Array.from({ length: p.maxCycle + 1 }, (_, c) => `<button type="button" data-action="cycle" data-cycle="${c}" class="${c === p.cycle ? 'on' : ''}">${esc(D.cycleName(c))}</button>`).join('')
   const layers = map.map((L, i) => {
     const locked = p.cycle === p.maxCycle && i > p.maxLayer
     const cleared = p.cycle < p.maxCycle || i < p.maxLayer
     return `<button type="button" class="layer ${i === p.layer ? 'on' : ''}" data-action="layer" data-layer="${i}" ${locked ? 'disabled' : ''}>
-      <b>${locked ? '🔒 ' : cleared ? '✅ ' : ''}第 ${i + 1} 層</b>
+      ${withBg ? bgThumbHTML(S.region, i, 'layer-bg', 120, 35) : ''}<b>${locked ? '🔒 ' : cleared ? '✅ ' : ''}第 ${i + 1} 層</b>
       <span>${esc(L.name)}</span>
       <small>${levelRange(i, p.cycle)}</small>
     </button>`
@@ -760,8 +767,20 @@ function expedCard(id) {
   </section>`
 }
 
+/** 這張地圖有沒有用到背景圖（地圖預設或任何一層）。 */
+function hasBackground(region) {
+  return D.MAPS[region].some((_, i) => D.layerBackground(region, i))
+}
+
+/** 背景圖的縮圖 <img>；這層沒有圖的照地圖的顏色畫漸層（跟戰鬥畫面一樣），還在載入的放空格子。 */
+function bgThumbHTML(region, layer, cls, w, h) {
+  const url = bgThumb(region, layer, w, h)
+  if (url) return `<img class="${cls}" src="${url}" alt="" draggable="false" />`
+  return `<span class="${cls} none" ${url === null ? `data-bg="${bgColors(region).join(',')}"` : ''}></span>`
+}
+
 /** 一張地圖的探路進度：在最遠那一層挖滿幾次可以探到下一層；這一輪探到底了就要靠前線打頭目進下一輪。 */
-function exploreLine(region) {
+function exploreLine(region, withBg) {
   const x = S.explore[region]
   const reg = D.REGIONS[region]
   const L = D.MAPS[region][x.layer]
@@ -769,7 +788,7 @@ function exploreLine(region) {
   const rest = x.need === null
     ? '<span class="note ex-full">這一輪探到底了，要進下一輪得靠前線打頭目</span>'
     : `<span class="bar" title="在這一層再挖 ${(x.need - x.digs).toLocaleString()} 次就能探到第 ${x.layer + 2} 層"><span data-w="${((x.digs / x.need) * 100).toFixed(1)}"></span></span><span class="bar-num">${x.digs.toLocaleString()} / ${x.need.toLocaleString()} 次</span>`
-  return `<b>${esc(reg.name)}</b><span class="ex-where-s">${where}</span>${rest}`
+  return `${withBg ? bgThumbHTML(region, x.layer, 'ex-bg', 62, 18) : ''}<b>${esc(reg.name)}</b><span class="ex-where-s">${where}</span>${rest}`
 }
 
 /**
@@ -786,6 +805,8 @@ function renderExped() {
     panel.innerHTML = `<div class="ex-top"></div><div class="ex-grid">${vMascots().map((id) => `<div class="ex-slot" data-ex="${id}"></div>`).join('')}</div>`
   }
   const idle = vMascots().filter((id) => id !== S.active && !S.mascots[id].exped).length
+  // 有一張地圖用到背景圖，探路進度每一列前面就放那一層的縮圖
+  const withBg = vRegions().some(hasBackground)
   setHTML(panel.querySelector('.ex-top'), `
     <section class="card">
       <div class="card-head">
@@ -794,7 +815,7 @@ function renderExped() {
       </div>
       <p class="note">挖寶只在探險裡：桌面上那隻在前線打怪，其他夥伴可以派去這張地圖有夥伴到過的任何一層。時間到帶回強化材料、收藏品和一點經驗（前線的 1/4）；挖掘速度越高挖越多，幸運越高越容易挖到收藏品。只算程式開著的時間。</p>
       <h3 class="ex-sub">🗺️ 探路進度 <span class="note">在最遠那一層探險挖滿次數，這張地圖的夥伴就能再往下一層（只能探到這一輪的最後一層）</span></h3>
-      <div class="ex-explore">${vRegions().map(exploreLine).join('')}</div>
+      <div class="ex-explore ${withBg ? 'with-bg' : ''}">${vRegions().map((r) => exploreLine(r, withBg)).join('')}</div>
       <label class="check">
         <input type="checkbox" data-action="autoExped" ${S.settings.autoExped ? 'checked' : ''} />
         <span><strong>回來後自動再出發</strong><small>同樣的時間；選「跟著前線」的會去現在最遠的那一層</small></span>
@@ -870,6 +891,69 @@ const BG = {
 const bgColors = (r) => (D.REGIONS[r] && D.REGIONS[r].colors) || BG[(D.REGIONS[r] && D.REGIONS[r].base) || r] || BG.land
 /** 背景的景色（雲、山、水草）照哪一種畫。 */
 const sceneOf = (r) => (D.REGIONS[r] && D.REGIONS[r].base) || r
+
+/**
+ * 造型包的背景圖（rpg-data.js 的 layerBackground：這層自己的，沒有就地圖預設的）。
+ * 圖第一次用到才跟主程序要，載入好叫 skinReady 重畫分頁（縮圖）；還沒好之前照顏色畫。
+ */
+const bgImgs = new Map() // 'pack|file' → { img, ready }
+function bgImage(region, layer) {
+  const bg = D.layerBackground(region, layer)
+  if (!bg || !api.skinBackground) return null
+  const key = `${bg.pack}|${bg.file}`
+  let s = bgImgs.get(key)
+  if (!s) {
+    s = { img: new Image(), ready: false }
+    bgImgs.set(key, s)
+    api.skinBackground(bg.pack, bg.file).then((url) => {
+      if (!url) return
+      s.img.onload = () => {
+        s.ready = true
+        skinReady()
+      }
+      s.img.src = url
+    }).catch(() => { /* 讀不到就一直用顏色畫 */ })
+  }
+  return s.ready ? { img: s.img, bg } : null
+}
+
+/**
+ * 圖上要畫到 w × h 的那一塊：crop（沒有就整張）照比例填滿，多的左右切一樣多、上下只切上面
+ * （地面在下面，不能切掉）。編輯器框好的 crop 剛好是戰鬥畫面的比例，就是原封不動。
+ */
+function bgSource(b, w = W, h = H) {
+  let [sx, sy, sw, sh] = b.bg.crop || [0, 0, b.img.naturalWidth, b.img.naturalHeight]
+  const k = w / h
+  if (sw / sh > k) {
+    const nw = sh * k
+    sx += (sw - nw) / 2
+    sw = nw
+  } else {
+    const nh = sw / k
+    sy += sh - nh
+    sh = nh
+  }
+  return [sx, sy, sw, sh]
+}
+
+/** 這一層背景圖的縮圖（data URL）；沒有背景圖回傳 null，圖還在載入回傳 ''。 */
+const bgThumbs = new Map()
+function bgThumb(region, layer, w, h) {
+  const b = bgImage(region, layer)
+  if (!b) return D.layerBackground(region, layer) ? '' : null
+  const key = `${b.bg.pack}|${b.bg.file}|${b.bg.crop || ''}|${w}x${h}`
+  if (!bgThumbs.has(key)) {
+    const k = dpr()
+    const cv = document.createElement('canvas')
+    cv.width = Math.round(w * k)
+    cv.height = Math.round(h * k)
+    const c = cv.getContext('2d')
+    c.imageSmoothingQuality = 'high'
+    c.drawImage(b.img, ...bgSource(b, w, h), 0, 0, cv.width, cv.height)
+    bgThumbs.set(key, cv.toDataURL())
+  }
+  return bgThumbs.get(key)
+}
 const RARITY_COLOR = ['#b9bdc6', '#4d9cf5', '#a96cf5', '#f0b21f']
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v))
@@ -1594,11 +1678,14 @@ function drawBattle() {
   const hitBy = play.i >= 0 ? b.turns[play.i] : null
   const shake = (who) => (hitBy && !hitBy.miss && hitBy.who !== who && play.t < 0.3 ? Math.sin(play.t * 80) * 4 : 0)
 
-  // 站的台子
-  sc.fillStyle = bgColors(S.region)[2]
+  // 站的台子；有背景圖的改成淡淡的影子（實心的台子會蓋住背景的地面）
+  const foeAt = D.ENEMIES[b.enemy.id]
+  const onImage = foeAt && bgImage(foeAt.region, foeAt.layer)
+  sc.fillStyle = onImage ? 'rgba(20,16,30,0.22)' : bgColors(S.region)[2]
   for (const x of [160, 560]) {
     sc.beginPath()
-    sc.ellipse(x, GROUND, 110, 20, 0, 0, TAU)
+    if (onImage) sc.ellipse(x, GROUND, 80, 13, 0, 0, TAU)
+    else sc.ellipse(x, GROUND, 110, 20, 0, 0, TAU)
     sc.fill()
   }
   // 吉祥物
@@ -1664,8 +1751,23 @@ function drawBattle() {
 
 // ---------------------------------------------------------------- 背景
 
-/** 背景：天空有雲飄過、遠方的山丘；大地有遠山和地面的草；水域有光線、泡泡、沙地、水草。 */
-function drawBg(region, t, dark) {
+/**
+ * 背景：造型包有給背景圖就畫圖（地面在離下緣大約 16% 的地方，跟 GROUND 對齊）；
+ * 沒有的照顏色畫：天空有雲飄過、遠方的山丘；大地有遠山和地面的草；水域有光線、泡泡、沙地、水草。
+ */
+function drawBg(region, layer, t, dark) {
+  const b = bgImage(region, layer)
+  if (b) {
+    sc.save()
+    sc.imageSmoothingQuality = 'high'
+    sc.drawImage(b.img, ...bgSource(b), 0, 0, W, H)
+    sc.restore()
+    if (dark) {
+      sc.fillStyle = 'rgba(20,16,40,0.35)'
+      sc.fillRect(0, 0, W, H)
+    }
+    return
+  }
   const [top, mid, ground] = bgColors(region)
   region = sceneOf(region)
   const g = sc.createLinearGradient(0, 0, 0, H)
@@ -1856,7 +1958,10 @@ function drawStage(now) {
   if (!S) return
   const dark = document.documentElement.dataset.theme === 'dark' || (document.documentElement.dataset.theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
   const t = now / 1000
-  drawBg(S.region, t, dark)
+  // 打的時候用那隻敵人所在的那一層（重播上一場也對），閒逛時用現在選的那一層
+  const cur = play ? play.b : enc ? enc.b : null
+  const foe = cur && D.ENEMIES[cur.enemy.id]
+  drawBg(foe ? foe.region : S.region, foe ? foe.layer : me().prog.layer, t, dark)
   if (play) drawBattle()
   else if (enc) drawEncounter()
   else drawRoam(t)

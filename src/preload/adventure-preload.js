@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('rpgAPI', {
   packs: () => ipcRenderer.invoke('rpg:packs'),
   setMascot: (id) => ipcRenderer.invoke('rpg:set-mascot', id),
   skinSheet: (packId, sheetId) => ipcRenderer.invoke('rpg:sheet', packId, sheetId),
+  skinBackground: (packId, file) => ipcRenderer.invoke('rpg:background', packId, file),
   act: (name, ...args) => ipcRenderer.invoke('rpg:act', name, args),
   onState: (cb) => ipcRenderer.on('rpg:state', (_e, data) => cb(data)),
   onBattle: (cb) => ipcRenderer.on('rpg:battle', (_e, data) => cb(data)),

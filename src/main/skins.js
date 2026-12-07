@@ -4,7 +4,7 @@
  * 造型包（設計見 docs/skins.md）：讀取、檢查、匯入、刪除、讀圖。
  *
  * 造型包是一個資料夾：pack.json 加上圖片。裝好的放在 %APPDATA%\Pawformance\skins\<造型包 id>\。
- * pack.json 是不可信任的資料：每一欄都檢查型別和長度，圖片只能是造型包資料夾裡面的 PNG，
+ * pack.json 是不可信任的資料：每一欄都檢查型別和長度，圖片只能是造型包資料夾裡面的 PNG（背景圖也收 JPG），
  * 尺寸和檔案大小有上限；讀不懂的整包不載入（設定視窗會列出哪裡不對），不會讓程式掛掉。
  *
  * 檢查過的造型包整理成固定的格式（normalize），所有 id 都加上「造型包 id:」，
@@ -97,6 +97,48 @@ function pngSize(file) {
   } finally {
     if (fd !== undefined) fs.closeSync(fd)
   }
+}
+
+/**
+ * JPG 的寬高：從頭一段一段跳過標記，找到 SOF（記著圖片大小的那段）。
+ * 每次只讀標記的幾個 byte，不用把整張圖讀進來（編輯器邊改邊檢查會一直叫）。不是 JPG 就回傳 null。
+ */
+function jpgSize(file) {
+  let fd
+  try {
+    fd = fs.openSync(file, 'r')
+    const size = fs.fstatSync(fd).size
+    const buf = Buffer.alloc(9)
+    const read = (pos, n) => fs.readSync(fd, buf, 0, n, pos) === n
+    if (!read(0, 2) || buf[0] !== 0xff || buf[1] !== 0xd8) return null
+    let pos = 2
+    for (let guard = 0; guard < 10000 && pos + 4 <= size; guard++) {
+      if (!read(pos, 2) || buf[0] !== 0xff) return null
+      const m = buf[1]
+      if (m === 0xff) { pos++; continue } // 填充用的 0xFF
+      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { pos += 2; continue } // 沒有長度的標記
+      if (m === 0xd9 || m === 0xda) return null // 圖結束或開始放圖片資料了，還沒看到大小
+      if (!read(pos, 9)) return null
+      const len = buf.readUInt16BE(2)
+      // SOF0～SOF15（C4 是霍夫曼表、C8 保留、CC 是算術編碼表，不是 SOF）
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: buf.readUInt16BE(7), h: buf.readUInt16BE(5) }
+      if (len < 2) return null
+      pos += 2 + len
+    }
+    return null
+  } catch (_) {
+    return null
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd)
+  }
+}
+
+/** PNG 或 JPG 的寬高和種類（照檔案內容看，不看副檔名），都不是就回傳 null。 */
+function imageSize(file) {
+  const png = pngSize(file)
+  if (png) return { ...png, type: 'png' }
+  const jpg = jpgSize(file)
+  return jpg ? { ...jpg, type: 'jpg' } : null
 }
 
 /** 資料夾裡所有檔案的總大小和數量（不跟著捷徑走）。 */
@@ -227,6 +269,52 @@ function validatePack(dir, opts = {}) {
   const rawSheets = raw.sheets && typeof raw.sheets === 'object' && !Array.isArray(raw.sheets) ? raw.sheets : null
   if (!rawSheets) err('sheets', '要有 sheets { 名字: { file, frameW, frameH } }')
   const root = path.resolve(dir)
+  /**
+   * 檢查一張圖：在造型包資料夾裡（含捷徑）、是一般檔案、大小和尺寸在上限內。
+   * jpg 是 true 的話也收 JPG（背景圖），不然只收 PNG（sprite sheet 要透明）。
+   * 沒問題回傳 { file（相對路徑）, w, h, type }，有問題記錯誤、回傳 null。
+   */
+  const imageAt = (rel, where, { jpg = false } = {}) => {
+    const file = path.resolve(root, rel)
+    if (!file.startsWith(root + path.sep)) {
+      err(where, '圖片要放在造型包的資料夾裡面')
+      return null
+    }
+    const ext = path.extname(file).toLowerCase()
+    if (!(ext === '.png' || (jpg && (ext === '.jpg' || ext === '.jpeg')))) {
+      err(where, jpg ? '只支援 PNG 和 JPG' : '目前只支援 PNG')
+      return null
+    }
+    let st
+    try {
+      st = fs.lstatSync(file)
+    } catch (_) {
+      err(where, `找不到「${rel}」`)
+      return null
+    }
+    if (!st.isFile()) {
+      err(where, '不是一般的檔案')
+      return null
+    }
+    if (!insideFolder(root, file)) {
+      err(where, '圖片要放在造型包的資料夾裡面（不能透過捷徑放在別的地方）')
+      return null
+    }
+    if (st.size > LIMITS.imageBytes) {
+      err(where, `圖片太大了（${(st.size / 1048576).toFixed(1)} MB，上限 8 MB）`)
+      return null
+    }
+    const size = jpg ? imageSize(file) : pngSize(file)
+    if (!size) {
+      err(where, jpg ? '不是 PNG 或 JPG 圖片，或檔案壞掉了' : '不是 PNG 圖片，或檔案壞掉了')
+      return null
+    }
+    if (size.w > LIMITS.imageSide || size.h > LIMITS.imageSide || !size.w || !size.h) {
+      err(where, `圖片太大了（${size.w}×${size.h}，上限 4096×4096）`)
+      return null
+    }
+    return { file: path.relative(root, file), w: size.w, h: size.h, type: size.type || 'png' }
+  }
   for (const [sid, sh] of Object.entries(rawSheets || {}).slice(0, LIMITS.sheets)) {
     const where = `sheets.${sid}`
     if (!localId(sid, where)) continue
@@ -238,49 +326,14 @@ function validatePack(dir, opts = {}) {
       err(`${where}.file`, '要寫圖片的路徑（例如 images/hero.png）')
       continue
     }
-    const file = path.resolve(root, sh.file)
-    if (!file.startsWith(root + path.sep)) {
-      err(`${where}.file`, '圖片要放在造型包的資料夾裡面')
-      continue
-    }
-    if (path.extname(file).toLowerCase() !== '.png') {
-      err(`${where}.file`, '目前只支援 PNG')
-      continue
-    }
-    let st
-    try {
-      st = fs.lstatSync(file)
-    } catch (_) {
-      err(`${where}.file`, `找不到「${sh.file}」`)
-      continue
-    }
-    if (!st.isFile()) {
-      err(`${where}.file`, '不是一般的檔案')
-      continue
-    }
-    if (!insideFolder(root, file)) {
-      err(`${where}.file`, '圖片要放在造型包的資料夾裡面（不能透過捷徑放在別的地方）')
-      continue
-    }
-    if (st.size > LIMITS.imageBytes) {
-      err(`${where}.file`, `圖片太大了（${(st.size / 1048576).toFixed(1)} MB，上限 8 MB）`)
-      continue
-    }
-    const size = pngSize(file)
-    if (!size) {
-      err(`${where}.file`, '不是 PNG 圖片，或檔案壞掉了')
-      continue
-    }
-    if (size.w > LIMITS.imageSide || size.h > LIMITS.imageSide || !size.w || !size.h) {
-      err(`${where}.file`, `圖片太大了（${size.w}×${size.h}，上限 4096×4096）`)
-      continue
-    }
+    const size = imageAt(sh.file, `${where}.file`)
+    if (!size) continue
     const frameW = int(sh.frameW, `${where}.frameW`, 1, size.w, size.w)
     const frameH = int(sh.frameH, `${where}.frameH`, 1, size.h, size.h)
     const cols = Math.floor(size.w / frameW)
     const rows = Math.floor(size.h / frameH)
     sheets[sid] = {
-      file: path.relative(root, file),
+      file: size.file,
       w: size.w,
       h: size.h,
       frameW,
@@ -379,6 +432,41 @@ function validatePack(dir, opts = {}) {
     return v
   }
 
+  /**
+   * 背景圖：寫路徑，或 { file, crop: [x, y, 寬, 高] }（只用圖上的這一塊）。
+   * 收 PNG 和 JPG（只讀檔頭，同一張圖用在好幾層也是每一欄各檢查，錯誤標在用到它的每一欄）。
+   * 整理成 { file, crop }，crop 沒寫是 null（畫的時候用整張）；用到的圖記在 bgFiles，主程序只給讀這些。
+   */
+  const bgFiles = new Set()
+  const background = (v, where) => {
+    if (v === undefined || v === null || v === '') return null
+    const obj = typeof v === 'object' && !Array.isArray(v)
+    if (typeof v !== 'string' && !obj) {
+      err(where, '要寫圖片的路徑（例如 images/backgrounds/forest.png），或 { "file": "…", "crop": [x, y, 寬, 高] }')
+      return null
+    }
+    const rel = obj ? v.file : v
+    const fw = obj ? `${where}.file` : where
+    if (typeof rel !== 'string' || !rel) {
+      err(fw, '要寫圖片的路徑（例如 images/backgrounds/forest.png）')
+      return null
+    }
+    const size = imageAt(rel, fw, { jpg: true })
+    if (!size) return null
+    let crop = null
+    if (obj && v.crop !== undefined) {
+      const c = v.crop
+      const okNums = Array.isArray(c) && c.length === 4 && c.every((n) => Number.isInteger(n)) && c[0] >= 0 && c[1] >= 0 && c[2] >= 1 && c[3] >= 1
+      if (!okNums || c[0] + c[2] > size.w || c[1] + c[3] > size.h) {
+        err(`${where}.crop`, `要是 [x, y, 寬, 高] 4 個整數，框要在圖裡面（這張圖 ${size.w}×${size.h}）`)
+        return null
+      }
+      crop = c.slice()
+    }
+    bgFiles.add(size.file)
+    return { file: size.file, crop, w: size.w, h: size.h }
+  }
+
   // ---- 地圖
   const enemyIds = new Set()
   const treasureIds = new Set()
@@ -447,6 +535,7 @@ function validatePack(dir, opts = {}) {
         boss: foe(L.boss, `${w}.boss`),
         treasures: list(L.treasures, `${w}.treasures`, 1, LIMITS.treasuresPerLayer).map((t, ti) => treasure(t, `${w}.treasures[${ti}]`, Math.min(3, ti))),
         hard: L.hard === undefined ? null : treasure(L.hard, `${w}.hard`, null),
+        background: background(L.background, `${w}.background`),
       }
     })
     return {
@@ -457,6 +546,7 @@ function validatePack(dir, opts = {}) {
       intro: text(m.intro, `${where}.intro`, 200),
       series: text(m.series, `${where}.series`, 12, { fallback: `${mname}飾品` }) || `${mname}飾品`,
       colors,
+      background: background(m.background, `${where}.background`),
       materials: { common: mat('common', `${mname}的材料`), rare: mat('rare', `${mname}的稀有材料`) },
       accNames,
       accIcons,
@@ -526,7 +616,7 @@ function validatePack(dir, opts = {}) {
   info.maps = maps.length
   info.characters = characters.length
   if (errors.length) return result(null, info)
-  return result({ format: FORMAT, id, name, author, sheets, maps, characters }, info)
+  return result({ format: FORMAT, id, name, author, sheets, maps, characters, backgrounds: [...bgFiles] }, info)
 }
 
 /**
@@ -608,7 +698,23 @@ function sheetDataUrl(userData, packs, packId, sheetId) {
   }
 }
 
+/** 造型包裡一張背景圖轉成 data URL（只讀 pack.json 的 background 用到、檢查過的圖）。 */
+function backgroundDataUrl(userData, packs, packId, file) {
+  const pack = packs.find((p) => p.id === packId)
+  if (!pack || typeof file !== 'string' || !(pack.backgrounds || []).includes(file)) return null
+  const root = path.join(skinsDir(userData), packId)
+  const abs = path.resolve(root, file)
+  if (!abs.startsWith(path.resolve(root) + path.sep) || !insideFolder(root, abs)) return null
+  try {
+    const size = imageSize(abs)
+    if (!size) return null
+    return `data:image/${size.type === 'jpg' ? 'jpeg' : 'png'};base64,${fs.readFileSync(abs).toString('base64')}`
+  } catch (_) {
+    return null
+  }
+}
+
 module.exports = {
-  validatePack, loadPacks, importPack, removePack, sheetDataUrl, skinsDir, insideFolder, pngSize,
+  validatePack, loadPacks, importPack, removePack, sheetDataUrl, backgroundDataUrl, skinsDir, insideFolder, pngSize, jpgSize, imageSize,
   LIMITS, CHAR_ANIMS, ENEMY_ANIMS, FORMAT, PACK_ID, LOCAL_ID, LAYERS, RARITY_KEYS, AP_START, apToStart,
 }
