@@ -38,7 +38,8 @@ function esc(s) {
 /**
  * 內容一樣就不重設，避免畫面一直重畫。
  * CSP 不准 HTML 裡寫 style="…"，放進去之後再用 JS 設：進度條的寬度寫在 data-w（百分比），
- * 沒有背景圖的縮圖寫 data-bg（上、中、地面三個顏色，畫成跟戰鬥畫面一樣的漸層）。
+ * 沒有背景圖的縮圖寫 data-bg（上、中、地面三個顏色，畫成跟戰鬥畫面一樣的漸層），
+ * 選層按鈕一排幾個寫 data-cols。
  */
 function setHTML(el, html) {
   if (el._html === html) return
@@ -49,6 +50,7 @@ function setHTML(el, html) {
     const [top, mid, ground] = b.dataset.bg.split(',')
     b.style.background = `linear-gradient(${top}, ${mid} 84%, ${ground} 84%)`
   }
+  for (const b of el.querySelectorAll('[data-cols]')) b.style.setProperty('--cols', b.dataset.cols)
 }
 
 // ---------------------------------------------------------------- 格式
@@ -633,7 +635,7 @@ function renderMap() {
     <section class="card">
       <h2><span class="h-icon" aria-hidden="true">🗺️</span>${esc(reg.name)} <span class="note">${esc(reg.intro)}</span></h2>
       ${p.maxCycle > 0 ? `<div class="row"><span class="row-label">輪次</span><div class="seg">${cycles}</div></div>` : ''}
-      <div class="layers" style="--cols: ${Math.min(5, map.length)}">${layers}</div>
+      <div class="layers" data-cols="${Math.min(5, map.length)}">${layers}</div>
     </section>
     <div class="cols">
       <section class="card">
