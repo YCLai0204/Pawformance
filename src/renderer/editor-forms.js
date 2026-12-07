@@ -738,14 +738,388 @@ function renderMaps() {
     ['info', '基本資料', [`${P}.id`, `${P}.name`, `${P}.base`, `${P}.intro`, `${P}.colors`]],
     ['loot', '材料和飾品', [`${P}.materials`, `${P}.series`, `${P}.accNames`, `${P}.accIcons`]],
     ['layers', `每一層（${nL}）`, [`${P}.layers`]],
+    ['bg', '背景', [`${P}.background`, ...m.layers.map((_, li) => `${P}.layers[${li}].background`)]],
   ]
   if (!MAP_TABS.some(([k]) => k === mapTab)) mapTab = 'info'
   box.prepend(el('div', { class: 'ed-pagetabs', role: 'tablist' }, ...MAP_TABS.map(([k, label, paths]) =>
     el('button', { type: 'button', role: 'tab', class: k === mapTab ? 'on' : '', 'data-path': paths.join('|'), text: label, onclick: () => { mapTab = k; renderMaps() } }))))
   if (mapTab === 'info') box.append(infoCard, deleteRow)
   else if (mapTab === 'loot') box.append(lootCard)
+  else if (mapTab === 'bg') box.append(bgCard(m, mi))
   else box.append(layersCard())
   applyMarks()
+}
+
+// ---------------------------------------------------------------- 背景（docs/skins.md「地圖層數、收藏品、背景圖」4b）
+
+const STAGE_W = 720 // 冒險視窗的戰鬥畫面多大（adventure.js 的 W、H、GROUND）
+const STAGE_H = 210
+const STAGE_GROUND = 176
+const STAGE_RATIO = STAGE_W / STAGE_H
+const CROP_MIN_W = 72 // 框最小多寬（圖上的 px）；720:210 是 24:7，72 × 21 剛好是這個比例
+/** 沒有背景圖的地圖照借的天空／大地／水域的顏色畫（同 adventure.js 的 BG）。 */
+const BASE_COLORS = { sky: ['#bfe6ff', '#eaf6ff', '#a8d890'], land: ['#f6e2b8', '#fff3dc', '#b89a6a'], water: ['#8fd0ec', '#d8f2fb', '#5aa0c8'] }
+
+/** 剛選了圖、還不知道圖多大的（地圖或那一層）：圖載入好就先框最大的一塊。 */
+const needCrop = new WeakSet()
+
+/** pack.json 裡的 background（路徑，或 { file, crop }）→ { file, crop }；沒寫是 null。 */
+function bgOf(holder) {
+  const v = isObj(holder) ? holder.background : undefined
+  if (typeof v === 'string' && v) return { file: v, crop: null }
+  if (isObj(v) && typeof v.file === 'string' && v.file) return { file: v.file, crop: Array.isArray(v.crop) ? v.crop : null }
+  return null
+}
+
+/** 寫回去：沒有圖就拿掉，沒框就只寫路徑，有框寫 { file, crop }。 */
+function setBg(holder, file, crop) {
+  if (!file) delete holder.background
+  else if (crop) holder.background = { file, crop }
+  else holder.background = file
+}
+
+/** 整張圖照戰鬥畫面的比例最大能框多大（左右置中、靠下，跟沒框的時候畫出來的一樣）。 */
+function defaultCrop(W, H) {
+  if (W / H > STAGE_RATIO) {
+    const w = Math.max(1, Math.min(W, Math.round(H * STAGE_RATIO)))
+    return [Math.round((W - w) / 2), 0, w, H]
+  }
+  const h = Math.max(1, Math.min(H, Math.round(W / STAGE_RATIO)))
+  return [0, H - h, W, h]
+}
+
+/** 圖上要畫到戰鬥畫面的那一塊（同 adventure.js 的 bgSource）：照比例填滿，多的切左右、上下只切上面。 */
+function bgSourceRect(W, H, crop) {
+  let [sx, sy, sw, sh] = crop || [0, 0, W, H]
+  if (sw / sh > STAGE_RATIO) {
+    const nw = sh * STAGE_RATIO
+    sx += (sw - nw) / 2
+    sw = nw
+  } else {
+    const nh = sw / STAGE_RATIO
+    sy += sh - nh
+    sh = nh
+  }
+  return [sx, sy, sw, sh]
+}
+
+/** 這張造型包裡可以選的背景圖：images/backgrounds 裡的，加上 pack.json 已經用到的（可能放在別的地方）。 */
+function backgroundChoices() {
+  if (bgFiles === null) {
+    bgFiles = []
+    api.listBackgrounds().then((list) => {
+      bgFiles = Array.isArray(list) ? list : []
+      if (view === 'maps' && mapTab === 'bg') renderMaps()
+    }, () => {})
+  }
+  const out = new Set(bgFiles)
+  for (const m of mapsOf()) {
+    if (!isObj(m)) continue
+    const own = bgOf(m)
+    if (own) out.add(own.file)
+    for (const L of asArray(m.layers)) {
+      const b = bgOf(L)
+      if (b) out.add(b.file)
+    }
+  }
+  return [...out].sort()
+}
+
+/**
+ * 在 c 上畫 w × h 的戰鬥畫面背景：bg 有圖就畫圖（還在載入、讀不到的寫一行字），沒有就照地圖的顏色畫漸層。
+ * 回傳有沒有畫圖（站的台子要不要改成影子）。
+ */
+function paintStageBg(c, w, h, m, bg) {
+  const s = bg ? image(bg.file) : null
+  if (s && s.ready) {
+    c.imageSmoothingEnabled = true
+    c.imageSmoothingQuality = 'high'
+    c.drawImage(s.img, ...bgSourceRect(s.w, s.h, bg.crop), 0, 0, w, h)
+    return true
+  }
+  if (s) {
+    c.fillStyle = '#3a3546'
+    c.fillRect(0, 0, w, h)
+    c.fillStyle = '#d8d2e6'
+    c.font = `${Math.max(10, Math.round(h / 9))}px "Segoe UI", "Microsoft JhengHei", sans-serif`
+    c.textAlign = 'center'
+    c.textBaseline = 'middle'
+    c.fillText(s.error ? `讀不到：${s.error}` : '載入中', w / 2, h / 2)
+    return false
+  }
+  const [top, mid, ground] = Array.isArray(m.colors) && m.colors.length === 3 ? m.colors : BASE_COLORS[m.base] || BASE_COLORS.land
+  const g = c.createLinearGradient(0, 0, 0, h)
+  g.addColorStop(0, top)
+  g.addColorStop(1, mid)
+  c.fillStyle = g
+  c.fillRect(0, 0, w, h)
+  c.fillStyle = ground
+  c.fillRect(0, h * ((STAGE_GROUND - 6) / STAGE_H), w, h)
+  return false
+}
+
+/** 動作的第一格（有好幾個版本的用第一個版本）：{ info, frame }，圖還沒載入或沒有回傳 null。 */
+function firstFrame(anims) {
+  const a = isObj(anims) ? anims.idle : null
+  const spec = readSpec(Array.isArray(a) ? a[0] : a)
+  const info = spec.sheet ? sheetInfo(spec.sheet) : null
+  return info && info.ready && spec.frames.length ? { info, frame: spec.frames[0] } : null
+}
+
+/**
+ * 戰鬥畫面的預覽（720 × 210，跟冒險視窗一樣大小和位置）：背景、站的台子、這張地圖第一個角色在左邊、
+ * 這一層第一種怪物在右邊（大小照冒險視窗的算法），虛線是腳踩的地方。
+ */
+function drawStagePreview(cv, m, li, bg) {
+  const k = Math.max(1, window.devicePixelRatio || 1)
+  cv.width = STAGE_W * k
+  cv.height = STAGE_H * k
+  const c = cv.getContext('2d')
+  c.setTransform(k, 0, 0, k, 0, 0)
+  const onImage = paintStageBg(c, STAGE_W, STAGE_H, m, bg)
+  const colors = Array.isArray(m.colors) && m.colors.length === 3 ? m.colors : BASE_COLORS[m.base] || BASE_COLORS.land
+  c.fillStyle = onImage ? 'rgba(20,16,30,0.22)' : colors[2]
+  for (const x of [160, 560]) {
+    c.beginPath()
+    if (onImage) c.ellipse(x, STAGE_GROUND, 80, 13, 0, 0, Math.PI * 2)
+    else c.ellipse(x, STAGE_GROUND, 110, 20, 0, 0, Math.PI * 2)
+    c.fill()
+  }
+  c.save()
+  c.strokeStyle = 'rgba(255,255,255,0.85)'
+  c.lineWidth = 1.5
+  c.setLineDash([6, 5])
+  c.beginPath()
+  c.moveTo(0, STAGE_GROUND + 0.5)
+  c.lineTo(STAGE_W, STAGE_GROUND + 0.5)
+  c.stroke()
+  c.restore()
+  const ch = asArray(pack.characters).find((x) => isObj(x) && x.map === m.id)
+  const cf = ch && firstFrame(ch.anims)
+  if (cf) {
+    const h = clampInt(ch.size, 24, 256, 64) * 1.2
+    drawFrameAt(c, cf.info, cf.frame, 160, ch.move === 'swim' ? STAGE_GROUND - 34 : STAGE_GROUND - 4, h / cf.info.frameH, 1)
+  }
+  const L = asArray(m.layers)[Math.max(0, li)]
+  const foe = isObj(L) ? asArray(L.enemies).find(isObj) : null
+  const ff = foe && firstFrame(foe.anims)
+  if (ff) {
+    const scale = typeof foe.scale === 'number' && foe.scale >= 0.3 && foe.scale <= 3 ? foe.scale : 1
+    const h = Math.min(170, (120 * scale) / Math.max(1, ff.info.frameW / ff.info.frameH))
+    drawFrameAt(c, ff.info, ff.frame, 560, STAGE_GROUND - 4, h / ff.info.frameH, -1)
+  }
+}
+
+/**
+ * 框選工具：整張圖縮到放得下，框外面調暗；框固定是戰鬥畫面的比例（720:210），
+ * 拖曳框裡面移動、拉四個角改大小（對角固定不動），框和虛線（腳踩的地方）跟著畫。
+ * 拖曳時直接改 crop、叫 onMove 重畫預覽；放開才算修改（叫 onCommit 寫進 pack.json，再 markDirty）。
+ */
+function cropTool(crop, s, onMove, onCommit) {
+  const W = s.w
+  const H = s.h
+  const scale = Math.min(640 / W, 360 / H)
+  const cw = Math.max(1, Math.round(W * scale))
+  const chh = Math.max(1, Math.round(H * scale))
+  const dpr = Math.max(1, window.devicePixelRatio || 1)
+  const cv = el('canvas', { class: 'ed-crop', width: Math.round(cw * dpr), height: Math.round(chh * dpr) })
+  cv.style.width = `${cw}px` // 高度照比例（視窗窄的時候 max-width 縮小也不會變形）
+  const ctx = cv.getContext('2d')
+  const draw = () => {
+    const k = dpr * scale
+    ctx.setTransform(k, 0, 0, k, 0, 0)
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = 'high'
+    ctx.clearRect(0, 0, W, H)
+    ctx.drawImage(s.img, 0, 0, W, H)
+    const [x, y, w, h] = crop
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'
+    ctx.fillRect(0, 0, W, y)
+    ctx.fillRect(0, y + h, W, H - y - h)
+    ctx.fillRect(0, y, x, h)
+    ctx.fillRect(x + w, y, W - x - w, h)
+    const px = 1 / scale // 畫面上 1 px 在圖上多長
+    ctx.lineWidth = 2 * px
+    ctx.strokeStyle = '#ffffff'
+    ctx.strokeRect(x, y, w, h)
+    ctx.save()
+    ctx.setLineDash([6 * px, 5 * px])
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)'
+    ctx.lineWidth = 1.5 * px
+    const gy = y + (h * STAGE_GROUND) / STAGE_H
+    ctx.beginPath()
+    ctx.moveTo(x, gy)
+    ctx.lineTo(x + w, gy)
+    ctx.stroke()
+    ctx.restore()
+    const hs = 10 * px
+    for (const [cx, cy] of corners()) {
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(cx - hs / 2, cy - hs / 2, hs, hs)
+      ctx.strokeStyle = '#2b2233'
+      ctx.lineWidth = 1 * px
+      ctx.strokeRect(cx - hs / 2, cy - hs / 2, hs, hs)
+    }
+  }
+  // 左上、右上、左下、右下
+  const corners = () => {
+    const [x, y, w, h] = crop
+    return [[x, y], [x + w, y], [x, y + h], [x + w, y + h]]
+  }
+  const toImg = (ev) => {
+    const r = cv.getBoundingClientRect()
+    return [((ev.clientX - r.left) / r.width) * W, ((ev.clientY - r.top) / r.height) * H, r.width / W]
+  }
+  const hit = (ev) => {
+    const [px, py, k] = toImg(ev)
+    const tol = 10 / k
+    const ci = corners().findIndex(([cx, cy]) => Math.abs(px - cx) <= tol && Math.abs(py - cy) <= tol)
+    if (ci >= 0) return { mode: 'resize', corner: ci }
+    const [x, y, w, h] = crop
+    if (px >= x && px <= x + w && py >= y && py <= y + h) return { mode: 'move' }
+    return null
+  }
+  const CURSORS = ['nwse-resize', 'nesw-resize', 'nesw-resize', 'nwse-resize']
+  let drag = null
+  cv.addEventListener('pointerdown', (ev) => {
+    const h = hit(ev)
+    if (!h || ev.button !== 0) return
+    const [px, py] = toImg(ev)
+    // 拉角落的時候固定對角
+    const anchor = h.mode === 'resize' ? corners()[3 - h.corner] : null
+    drag = { ...h, px, py, orig: crop.slice(), anchor }
+    try { cv.setPointerCapture(ev.pointerId) } catch (_) { /* 抓不到也照樣拖（拖到外面放開會停在那裡） */ }
+    ev.preventDefault()
+  })
+  cv.addEventListener('pointermove', (ev) => {
+    if (!drag) {
+      const h = hit(ev)
+      cv.style.cursor = !h ? 'default' : h.mode === 'move' ? 'move' : CURSORS[h.corner]
+      return
+    }
+    const [px, py] = toImg(ev)
+    if (drag.mode === 'move') {
+      const [ox, oy, w, h] = drag.orig
+      crop[0] = Math.max(0, Math.min(W - w, Math.round(ox + px - drag.px)))
+      crop[1] = Math.max(0, Math.min(H - h, Math.round(oy + py - drag.py)))
+    } else {
+      // 往哪個方向長（照拉的是哪個角，不會翻到對角的另一邊）
+      const sx = drag.corner % 2 === 1 ? 1 : -1
+      const sy = drag.corner >= 2 ? 1 : -1
+      const [ax, ay] = drag.anchor
+      const availW = sx > 0 ? W - ax : ax
+      const availH = sy > 0 ? H - ay : ay
+      const maxW = Math.min(availW, availH * STAGE_RATIO)
+      let w = Math.max(sx * (px - ax), sy * (py - ay) * STAGE_RATIO)
+      w = Math.max(Math.min(CROP_MIN_W, maxW), Math.min(maxW, w))
+      let nw = Math.max(1, Math.floor(w))
+      let nh = Math.max(1, Math.round(nw / STAGE_RATIO))
+      if (nh > availH) {
+        nh = Math.max(1, Math.floor(availH))
+        nw = Math.max(1, Math.min(Math.floor(availW), Math.round(nh * STAGE_RATIO)))
+      }
+      crop[0] = sx > 0 ? ax : ax - nw
+      crop[1] = sy > 0 ? ay : ay - nh
+      crop[2] = nw
+      crop[3] = nh
+    }
+    draw()
+    onMove()
+  })
+  const end = () => {
+    if (!drag) return
+    const changed = drag.orig.some((v, i) => v !== crop[i])
+    drag = null
+    if (!changed) return
+    if (onCommit) onCommit()
+    markDirty()
+  }
+  cv.addEventListener('pointerup', end)
+  cv.addEventListener('pointercancel', end)
+  if (s.ready) draw()
+  return cv
+}
+
+/** 地圖頁的「背景」分頁：上面選地圖預設或哪一層，下面選圖、框選、預覽戰鬥畫面。 */
+function bgCard(m, mi) {
+  const P = `maps[${mi}]`
+  const layers = asArray(m.layers)
+  if (curBg >= layers.length || (curBg >= 0 && !isObj(layers[curBg]))) curBg = -1
+  const choices = backgroundChoices()
+  const mapBg = bgOf(m)
+
+  // 上面一排：地圖預設、每一層，各有一張小縮圖（用地圖預設的那幾層縮圖淡一點）
+  const pick = el('div', { class: 'ed-bg-pick' })
+  const targets = [{ li: -1, label: '地圖預設', path: `${P}.background` },
+    ...layers.map((L, li) => ({ li, label: `第 ${li + 1} 層${isObj(L) && L.name ? `・${L.name}` : ''}`, path: `${P}.layers[${li}].background` }))]
+  for (const t of targets) {
+    const own = t.li < 0 ? mapBg : bgOf(layers[t.li])
+    const cv = el('canvas', { width: 192, height: 56 })
+    paintStageBg(cv.getContext('2d'), 192, 56, m, own || (t.li >= 0 ? mapBg : null))
+    pick.append(el('button', { type: 'button', class: `${t.li === curBg ? 'on' : ''}${t.li >= 0 && !own ? ' inherit' : ''}`, 'data-path': t.path, title: t.li >= 0 && !own ? '跟地圖預設一樣' : '', onclick: () => {
+      curBg = t.li
+      renderMaps()
+    } }, cv, el('span', { text: t.label })))
+  }
+
+  const holder = curBg < 0 ? m : layers[curBg]
+  const hp = curBg < 0 ? `${P}.background` : `${P}.layers[${curBg}].background`
+  const cur = bgOf(holder)
+  let shown = cur || (curBg >= 0 ? mapBg : null)
+
+  // 選圖：已經在造型包裡的，或從電腦選一張（複製到 images/backgrounds）
+  const sel = el('select', { 'data-path': hp },
+    el('option', { value: '', text: curBg < 0 ? '沒有（照地圖的顏色畫）' : '跟地圖預設一樣' }),
+    ...choices.map((f) => el('option', { value: f, text: f.replace(/^images\/backgrounds\//, '') })))
+  sel.value = cur ? cur.file : ''
+  sel.addEventListener('change', () => {
+    setBg(holder, sel.value, null)
+    if (sel.value) needCrop.add(holder) // 圖載入好、知道多大就先框最大的一塊
+    markDirty()
+    renderMaps()
+  })
+  const err = el('span', { class: 'ed-error' })
+  const upload = el('button', { type: 'button', class: 'btn small', text: '從電腦選一張', onclick: async () => {
+    const r = await api.addBackground()
+    if (!r || !r.ok) {
+      showError(r, err)
+      return
+    }
+    if (bgFiles && !bgFiles.includes(r.file)) bgFiles.push(r.file)
+    image(r.file, r)
+    setBg(holder, r.file, defaultCrop(r.w, r.h))
+    markDirty()
+    setStatus(`加了背景圖（${r.file}）`)
+    renderMaps()
+  } })
+  const out = el('div', { class: 'card' }, el('h2', { text: '背景' }), pick,
+    field('圖片', el('div', { class: 'ed-row' }, sel, upload, err), curBg < 0
+      ? '戰鬥畫面的背景，也是冒險視窗裡選層按鈕、探險頁的縮圖；PNG 或 JPG，從電腦選的會複製到 images/backgrounds'
+      : '這一層換別張；沒選的話用地圖預設的'))
+
+  // 預覽：跟冒險視窗的戰鬥畫面一樣
+  const preview = el('canvas', { class: 'ed-stage-preview' })
+  const redraw = () => drawStagePreview(preview, m, curBg, shown)
+
+  // 框選：這一個（地圖預設或這一層）自己有圖、圖載入好了就一定要框（框裡面就是戰鬥畫面看到的）
+  const s = cur ? image(cur.file) : null
+  if (cur && s && s.ready) {
+    // 剛選、剛上傳的圖：先框最大的一塊寫進去
+    if (!cur.crop && needCrop.has(holder)) {
+      setBg(holder, cur.file, defaultCrop(s.w, s.h))
+      cur.crop = holder.background.crop
+    }
+    needCrop.delete(holder)
+    // 舊的、手寫只有路徑的：框先放在整張圖照比例填滿的位置（跟現在畫出來的一樣），拖了才寫進去
+    const crop = cur.crop || defaultCrop(s.w, s.h)
+    shown = { file: cur.file, crop }
+    out.append(field('範圍', el('div', { class: 'ed-crop-box', 'data-path': `${hp}.crop` }, cropTool(crop, s, redraw, () => {
+      if (!isObj(holder.background) || holder.background.crop !== crop) setBg(holder, cur.file, crop)
+    })), `在圖上拖曳框移動、拉四個角改大小：框裡面就是戰鬥畫面看到的樣子，比例固定 720:210，虛線是腳踩的地方（這張圖 ${s.w}×${s.h}）`))
+  }
+  out.append(field('戰鬥畫面', preview, '跟冒險視窗一樣大小：左邊是這張地圖的第一個角色，右邊是這一層的第一種怪物，虛線是腳踩的地方'))
+  redraw()
+  return out
 }
 
 /** 一層：名字、怪物（1～5 種）、頭目、1～4 個收藏品、困難以上才有的收藏品。 */

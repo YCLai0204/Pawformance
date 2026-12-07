@@ -71,6 +71,8 @@ let curLayer = 0
 let mapTab = 'info'         // 地圖頁上面的分頁：info（基本資料）、loot（材料和飾品）、layers（每一層）
 let layerTab = 'foes'       // 每一層裡的分頁：foes（怪物）、boss（頭目）、treasures（收藏品）
 let curFoe = 0              // 怪物分頁選到第幾種怪物
+let curBg = -1              // 背景分頁選到哪一個：-1 是地圖預設，0 以上是第幾層
+let bgFiles = null          // images/backgrounds 裡有哪些圖（第一次打開背景分頁才問主程序）
 let curChar = 0              // 「角色」頁選到第幾個
 
 // ---------------------------------------------------------------- 小工具
@@ -166,8 +168,13 @@ function parsePath(p) {
   return out
 }
 
-/** 錯誤的 path 屬於畫面上 data-path 這一欄（一樣，或是它底下的）。 */
-const underPath = (err, at) => err === at || err.startsWith(`${at}.`) || err.startsWith(`${at}[`)
+/**
+ * 錯誤的 path 屬於畫面上 data-path 這一欄（一樣，或是它底下的）。
+ * 每一層的背景在「背景」分頁改，不算在「每一層」的分頁和層的按鈕上（那邊找不到可以改的地方）。
+ */
+const isBgPath = (p) => /\.background(\.|$)/.test(p)
+const underPath = (err, at) => (err === at || err.startsWith(`${at}.`) || err.startsWith(`${at}[`))
+  && !(isBgPath(err) && /\.layers(\[\d+\])?$/.test(at))
 /** 一個元素管哪幾欄：data-path 可以用「|」隔開好幾個（例如分頁「材料和飾品」管材料、飾品名字、飾品圖示）。 */
 const pathsOf = (e) => e.dataset.path.split('|')
 
@@ -211,6 +218,7 @@ const FIELD_NAMES = {
   icon: '圖示', accNames: '飾品名字', accIcons: '飾品圖示', series: '飾品系列', scale: '大小', file: '檔案', frameW: '每格寬',
   frameH: '每格高', anchorY: '腳底往上', delays: '每格時間', fps: '每秒幾格', anims: '動作', layers: '每一層', enemies: '怪物',
   treasures: '收藏品', boss: '頭目', hard: '困難收藏品', sheets: '圖片', maps: '地圖', characters: '角色', frames: '格子',
+  background: '背景', crop: '框選的範圍',
 }
 
 /** path → 看得懂的位置（「角色「測試劍士」› 動作 站著（idle）› 」）；from 是已經在那一欄了，前面的就不寫。 */
@@ -276,8 +284,11 @@ function goToProblem(p) {
   if (pg === 'chars') curChar = t[1]
   if (pg === 'maps') {
     curMap = t[1]
-    // 換到對的分頁：材料和飾品、每一層（怪物、頭目、收藏品），其他的在基本資料
-    if (t[2] === 'layers') {
+    // 換到對的分頁：背景、材料和飾品、每一層（怪物、頭目、收藏品），其他的在基本資料
+    if (isBgPath(p)) {
+      mapTab = 'bg'
+      curBg = t[2] === 'layers' && typeof t[3] === 'number' ? t[3] : -1
+    } else if (t[2] === 'layers') {
       mapTab = 'layers'
       if (typeof t[3] === 'number') curLayer = t[3]
       if (t[4] === 'enemies') {
@@ -621,6 +632,8 @@ function load(res) {
   curVariant = 0
   curMap = 0
   curLayer = 0
+  curBg = -1
+  bgFiles = null
   curChar = 0
   animReturn = null
   // 打開了：左邊換成基本資料、角色、地圖、圖片、動畫

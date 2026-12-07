@@ -702,6 +702,75 @@ input:disabled {
   font-weight: 700;
 }
 
+/* 背景分頁：地圖預設、每一層，各有一張戰鬥畫面比例的小縮圖；用地圖預設的那幾層縮圖淡一點 */
+.ed-bg-pick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ed-bg-pick button {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 112px;
+  padding: 4px;
+  border: 1.5px solid var(--card-border);
+  border-radius: 10px;
+  background: var(--control);
+  cursor: pointer;
+  font-size: 12px;
+  text-align: left;
+}
+
+.ed-bg-pick button:hover {
+  background: var(--control-hover);
+}
+
+.ed-bg-pick button.on {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ed-bg-pick canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 720 / 210;
+  border-radius: 6px;
+}
+
+.ed-bg-pick button.inherit canvas {
+  opacity: 0.45;
+}
+
+.ed-bg-pick span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 框選工具（放在「範圍」那一欄）和戰鬥畫面的預覽 */
+.ed-crop-box {
+  min-width: 0;
+}
+
+.ed-crop {
+  display: block;
+  max-width: 100%;
+  border-radius: 6px;
+  touch-action: none;
+  user-select: none;
+}
+
+.ed-stage-preview {
+  display: block;
+  width: 100%;
+  max-width: 720px;
+  aspect-ratio: 720 / 210;
+  border-radius: 8px;
+}
+
 /* 檢查結果 */
 .ed-check ul {
   padding-left: 18px;
@@ -871,8 +940,24 @@ textarea.has-problem,
 
 .ed-list button,
 .ed-tabs button,
+.ed-bg-pick button,
 .ed-nav button {
   position: relative;
+}
+
+.ed-bg-pick button.has-problem::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+}
+
+.ed-crop-box.has-problem .ed-crop {
+  outline: 2px solid var(--danger);
 }
 
 .ed-list button.has-problem::after,

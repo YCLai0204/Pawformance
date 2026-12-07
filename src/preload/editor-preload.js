@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('editorAPI', {
   setDirty: (v) => ipcRenderer.send('editor:dirty', v),
   image: (file) => ipcRenderer.invoke('editor:image', file),
   addImage: (folder) => ipcRenderer.invoke('editor:add-image', folder),
+  addBackground: () => ipcRenderer.invoke('editor:add-background'),
+  listBackgrounds: () => ipcRenderer.invoke('editor:list-backgrounds'),
   moveImage: (file, folder) => ipcRenderer.invoke('editor:move-image', file, folder),
   pickFrames: () => ipcRenderer.invoke('editor:pick-frames'),
   writeImage: (name, dataUrl, folder) => ipcRenderer.invoke('editor:write-image', name, dataUrl, folder),

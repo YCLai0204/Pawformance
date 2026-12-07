@@ -6,7 +6,7 @@
  * skins 資料夾裡每一個資料夾就是一個造型包（資料夾名稱 = id）。編輯器直接編這些資料夾，存了重新啟動才生效；
  * 新增、複製都只要取名字，直接建在 skins 裡（複製出來的先停用），外面的資料夾用「匯入」放進來、「匯出」複製出去。
  * 改壞了只會變成「有問題，沒有載入」，冒險的進度都還在存檔裡。
- * 畫面那邊只拿得到資料夾裡的相對路徑：讀哪張圖、寫哪張圖都在這裡檢查是不是在資料夾裡面、是不是 PNG、有沒有超過上限。
+ * 畫面那邊只拿得到資料夾裡的相對路徑：讀哪張圖、寫哪張圖都在這裡檢查是不是在資料夾裡面、是不是 PNG（背景圖也收 JPG）、有沒有超過上限。
  */
 
 const fs = require('fs')
@@ -33,7 +33,21 @@ function checkPng(buf) {
   return size
 }
 
-const dataUrl = (buf) => `data:image/png;base64,${buf.toString('base64')}`
+const dataUrl = (buf, type = 'png') => `data:image/${type === 'jpg' ? 'jpeg' : 'png'};base64,${buf.toString('base64')}`
+
+/**
+ * 背景圖（PNG 或 JPG）能不能用：照檔案內容看種類（skins.js 的 imageSize 只讀檔頭），檔案和尺寸沒超過上限。
+ * 可以的話回傳 { w, h, type }，不行回傳 { error }。
+ */
+function checkImageFile(file) {
+  const L = skins.LIMITS
+  const bytes = fs.statSync(file).size
+  if (bytes > L.imageBytes) return { error: `圖片太大了（${(bytes / 1048576).toFixed(1)} MB，上限 8 MB）` }
+  const size = skins.imageSize(file)
+  if (!size) return { error: '不是 PNG 或 JPG 圖片，或檔案壞掉了' }
+  if (!size.w || !size.h || size.w > L.imageSide || size.h > L.imageSide) return { error: `圖片太大了（${size.w}×${size.h}，上限 4096×4096）` }
+  return size
+}
 
 /** 檔名 → 小寫英數、- 和 _ 的樣子（當 sheet id 和檔名用），中文之類的換掉；全部換掉了就用 fallback。 */
 function safeName(name, fallback = 'image') {
@@ -42,21 +56,23 @@ function safeName(name, fallback = 'image') {
 }
 
 /**
- * 圖片的資料夾（docs/skins.md「圖片的資料夾」）：照用途分成 images 底下的四類。
- * 不認得的類別當成 other。舊的造型包直接放在 images 底下的也讀得到（編輯器顯示成「還沒分類」）。
+ * 圖片的資料夾（docs/skins.md「圖片的資料夾」）：照用途分成 images 底下的幾類，backgrounds 是地圖的背景圖
+ * （在地圖頁的「背景」分頁管，不是 sprite sheet）。不認得的類別當成 other。
+ * 舊的造型包直接放在 images 底下的也讀得到（編輯器顯示成「還沒分類」）。
  */
-const FOLDERS = ['characters', 'monsters', 'items', 'other']
+const FOLDERS = ['characters', 'monsters', 'items', 'other', 'backgrounds']
 const folderOf = (f) => (FOLDERS.includes(f) ? f : 'other')
+const BG_EXTS = ['.png', '.jpg', '.jpeg']
 
 /** images/類別 資料夾裡還沒用過的檔名（hero.png、hero-2.png……），回傳相對路徑。 */
-function freeImagePath(dir, base, folder) {
+function freeImagePath(dir, base, folder, ext = '.png') {
   const sub = `images/${folderOf(folder)}`
   fs.mkdirSync(path.join(dir, sub), { recursive: true })
   for (let i = 1; i < 1000; i++) {
-    const rel = `${sub}/${base}${i > 1 ? `-${i}` : ''}.png`
+    const rel = `${sub}/${base}${i > 1 ? `-${i}` : ''}${ext}`
     if (!fs.existsSync(path.join(dir, rel))) return rel
   }
-  return `${sub}/${base}-${Date.now()}.png`
+  return `${sub}/${base}-${Date.now()}${ext}`
 }
 
 /**
@@ -216,11 +232,11 @@ function createSkinEditor(opts) {
     return { id, name, author: String(info.author || '').trim().slice(0, 30) }
   }
 
-  /** 檔案在正在編的資料夾裡面、是 PNG 的話回傳絕對路徑，不然 null。 */
-  function insidePng(file) {
+  /** 檔案在正在編的資料夾裡面、是 PNG（exts 給了的話是那幾種）的話回傳絕對路徑，不然 null。 */
+  function insidePng(file, exts = ['.png']) {
     if (!dir || typeof file !== 'string' || !file) return null
     const abs = path.resolve(dir, file)
-    if (!abs.startsWith(dir + path.sep) || path.extname(abs).toLowerCase() !== '.png') return null
+    if (!abs.startsWith(dir + path.sep) || !exts.includes(path.extname(abs).toLowerCase())) return null
     try {
       if (!fs.lstatSync(abs).isFile() || !skins.insideFolder(dir, abs)) return null
     } catch (_) {
@@ -349,17 +365,55 @@ function createSkinEditor(opts) {
     if (owns(e)) dirty = !!v
   })
 
-  // 讀資料夾裡的一張圖（給畫面畫）
+  // 讀資料夾裡的一張圖（給畫面畫）：sprite sheet 是 PNG，背景圖也可以是 JPG
   ipcMain.handle('editor:image', (e, file) => {
     if (!owns(e)) return null
-    const abs = insidePng(file)
+    const abs = insidePng(file, BG_EXTS)
     if (!abs) return { error: '找不到這張圖，或不在造型包的資料夾裡' }
     try {
-      const buf = fs.readFileSync(abs)
-      const c = checkPng(buf)
-      return c.error ? c : { w: c.w, h: c.h, dataUrl: dataUrl(buf) }
+      const c = checkImageFile(abs)
+      return c.error ? c : { w: c.w, h: c.h, dataUrl: dataUrl(fs.readFileSync(abs), c.type) }
     } catch (err) {
       return { error: `讀不到（${err.message}）` }
+    }
+  })
+
+  // 背景圖：images/backgrounds 裡有哪些（PNG、JPG），給「背景」分頁選
+  ipcMain.handle('editor:list-backgrounds', (e) => {
+    if (!owns(e) || !dir) return []
+    try {
+      return fs.readdirSync(path.join(dir, 'images', 'backgrounds'), { withFileTypes: true })
+        .filter((f) => f.isFile() && BG_EXTS.includes(path.extname(f.name).toLowerCase()))
+        .map((f) => `images/backgrounds/${f.name}`)
+        .slice(0, skins.LIMITS.files)
+    } catch (_) {
+      return [] // 還沒有這個資料夾
+    }
+  })
+
+  // 加一張背景圖：資料夾外面的複製進 images/backgrounds/（副檔名照實際的種類）
+  ipcMain.handle('editor:add-background', async (e) => {
+    if (!owns(e) || !dir) return { ok: false }
+    const res = await dialog.showOpenDialog(parent(), {
+      title: '選一張背景圖（PNG 或 JPG）',
+      filters: [{ name: '圖片', extensions: ['png', 'jpg', 'jpeg'] }],
+      properties: ['openFile'],
+    })
+    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true }
+    const src = res.filePaths[0]
+    try {
+      const c = checkImageFile(src)
+      if (c.error) return { ok: false, error: c.error }
+      const buf = fs.readFileSync(src)
+      let file
+      if (skins.insideFolder(dir, src)) file = rel(src)
+      else {
+        file = freeImagePath(dir, safeName(path.basename(src, path.extname(src)), 'background'), 'backgrounds', c.type === 'jpg' ? '.jpg' : '.png')
+        fs.writeFileSync(path.join(dir, file), buf)
+      }
+      return { ok: true, file, w: c.w, h: c.h, dataUrl: dataUrl(buf, c.type) }
+    } catch (err) {
+      return { ok: false, error: `讀不到（${err.message}）` }
     }
   })
 
