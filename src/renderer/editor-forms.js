@@ -1115,7 +1115,9 @@ function bgCard(m, mi) {
     shown = { file: cur.file, crop }
     out.append(field('範圍', el('div', { class: 'ed-crop-box', 'data-path': `${hp}.crop` }, cropTool(crop, s, redraw, () => {
       if (!isObj(holder.background) || holder.background.crop !== crop) setBg(holder, cur.file, crop)
-    })), `在圖上拖曳框移動、拉四個角改大小：框裡面就是戰鬥畫面看到的樣子，比例固定 720:210，虛線是腳踩的地方（這張圖 ${s.w}×${s.h}）`))
+      // 放開之後整個分頁重畫：上面那排的縮圖（這一個，和跟著地圖預設的那幾層）也換成新的範圍
+      setTimeout(renderMaps)
+    })),`在圖上拖曳框移動、拉四個角改大小：框裡面就是戰鬥畫面看到的樣子，比例固定 720:210，虛線是腳踩的地方（這張圖 ${s.w}×${s.h}）`))
   }
   out.append(field('戰鬥畫面', preview, '跟冒險視窗一樣大小：左邊是這張地圖的第一個角色，右邊是這一層的第一種怪物，虛線是腳踩的地方'))
   redraw()
