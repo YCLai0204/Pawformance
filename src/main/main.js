@@ -232,6 +232,7 @@ let promoteTimer = null
 const trayIcons = new Map()
 const birdIcons = []
 const staticIcons = new Map()
+const skinIcons = new Map() // 造型包角色 id → 系統匣圖示（用到才畫）
 let pawIcon = null // 設定視窗的工作列圖示：兩個小腳掌（paw.js），跟 exe 圖示一樣
 // 視窗圖示（工作列、Alt+Tab）在 100% / 150% / 200% 縮放下分別要 32 / 48 / 64px
 const WINDOW_ICON_SCALES = [[1, 32], [1.5, 48], [2, 64]]
@@ -814,11 +815,6 @@ async function prepareTrayIcons() {
     return { crab, bird, statics, paw }
   })()`
   const { crab, bird, statics, paw } = await withTimeout(win.webContents.executeJavaScript(script), 5000)
-  const toImage = (urls) => {
-    const img = nativeImage.createEmpty()
-    TRAY_SCALES.forEach(([scaleFactor], i) => img.addRepresentation({ scaleFactor, dataURL: urls[i] }))
-    return img
-  }
   for (const b of TRAY_BUCKETS) trayIcons.set(b, toImage(crab[b]))
   birdIcons.length = 0
   bird.forEach((urls) => birdIcons.push(toImage(urls)))
@@ -830,8 +826,64 @@ async function prepareTrayIcons() {
   }
 }
 
+/** 系統匣三種解析度的 data URL 合成一張圖示。 */
+function toImage(urls) {
+  const img = nativeImage.createEmpty()
+  TRAY_SCALES.forEach(([scaleFactor], i) => img.addRepresentation({ scaleFactor, dataURL: urls[i] }))
+  return img
+}
+
+/**
+ * 造型包角色的系統匣圖示：跟冒險視窗夥伴列表同一張（SkinArt.icon，站著那個動作的第一格），在吉祥物視窗畫，
+ * 再切掉透明的邊放到剛好。sheet 還沒載入時 icon 會回傳空字串，等一下再試；畫不出來就繼續用螃蟹。
+ */
+async function prepareSkinTrayIcon(id) {
+  const c = packChar(id)
+  if (!c || !c.anims.idle || skinIcons.has(id) || !win || win.isDestroyed()) return
+  const pack = id.split(':')[0]
+  const { sheet, frames } = c.anims.idle
+  const script = `(async () => {
+    for (let i = 0; i < 50; i++) {
+      const art = window.SkinArt
+      const big = art && art.sheetDef(${JSON.stringify(pack)}, ${JSON.stringify(sheet)}) && art.icon(${JSON.stringify(pack)}, ${JSON.stringify(sheet)}, ${JSON.stringify(frames[0])}, 256)
+      if (big) {
+        // 畫格四周的空白切掉再縮，16 px 才看得清楚
+        const img = new Image()
+        img.src = big
+        await img.decode()
+        const cv = document.createElement('canvas')
+        cv.width = cv.height = 256
+        const c = cv.getContext('2d')
+        c.drawImage(img, 0, 0)
+        const d = c.getImageData(0, 0, 256, 256).data
+        let x0 = 256, y0 = 256, x1 = -1, y1 = -1
+        for (let y = 0; y < 256; y++) for (let x = 0; x < 256; x++) {
+          if (d[(y * 256 + x) * 4 + 3] > 16) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y) }
+        }
+        if (x1 < 0) return null
+        const w = x1 - x0 + 1
+        const h = y1 - y0 + 1
+        return ${JSON.stringify(TRAY_SCALES.map(([, px]) => px))}.map((px) => {
+          const out = document.createElement('canvas')
+          out.width = out.height = px
+          const k = px / Math.max(w, h)
+          const o = out.getContext('2d')
+          o.imageSmoothingQuality = 'high'
+          o.drawImage(cv, x0, y0, w, h, (px - w * k) / 2, (px - h * k) / 2, w * k, h * k)
+          return out.toDataURL()
+        })
+      }
+      await new Promise((r) => setTimeout(r, 100))
+    }
+    return null
+  })()`
+  const urls = await withTimeout(win.webContents.executeJavaScript(script), 8000)
+  if (urls) skinIcons.set(id, toImage(urls))
+}
+
 /** 這隻吉祥物用固定圖示的話回傳那張圖示（還沒畫好就是 null，先用螃蟹的頂著）。 */
 function staticTrayIcon() {
+  if (isPackMascot(config.mascot)) return skinIcons.get(config.mascot) || null
   return STATIC_TRAY_MASCOTS.includes(config.mascot) ? staticIcons.get(config.mascot) || null : null
 }
 
@@ -881,6 +933,14 @@ function applyTrayMascot() {
     tickBirdIcon()
   } else if (staticTrayIcon()) {
     tray.setImage(staticTrayIcon())
+  } else if (isPackMascot(config.mascot)) {
+    // 造型包角色：第一次用到才畫（原本的圖示畫好之後吉祥物視窗才確定載入好了），畫好再換上去
+    tray.setImage(trayImage(bucketOf(currentLoad)))
+    if (!trayIcons.size) return
+    const id = config.mascot
+    prepareSkinTrayIcon(id)
+      .then(() => { if (config.mascot === id && skinIcons.has(id)) applyTrayMascot() })
+      .catch((err) => console.error('[tray] 畫造型包角色的系統匣圖示失敗，繼續使用螃蟹：', err))
   } else {
     lastIconLoad = -1
     refreshTrayIcon(currentLoad)
