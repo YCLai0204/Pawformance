@@ -82,6 +82,7 @@
         "#f4fbe9",
         "#7fb04a"
       ],
+      "background": "images/backgrounds/backyard.jpg",
       "series": "後院徽章",
       "materials": {
         "common": {
@@ -568,7 +569,16 @@
                 "frame": 12
               }
             }
-          ]
+          ],
+          "background": {
+            "file": "images/backgrounds/pond.png",
+            "crop": [
+              60,
+              255,
+              1080,
+              315
+            ]
+          }
         },
         {
           "name": "倉庫",
@@ -856,7 +866,8 @@
                 "frame": 20
               }
             }
-          ]
+          ],
+          "background": "images/backgrounds/roof.png"
         }
       ]
     }

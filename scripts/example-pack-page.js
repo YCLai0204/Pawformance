@@ -278,6 +278,138 @@
     return { dataUrl: cv.toDataURL('image/png'), frameW: ICON, frameH: ICON, anchorY: 0, count: iconDraws.length }
   }
 
+  // ---------------------------------------------------------------- 背景（戰鬥畫面 720 × 210 的比例；角色踩的地面在離下緣 16% 的地方）
+
+  const BG = {}
+  function bgCanvas(file, w, h, draw, jpg) {
+    const cv = document.createElement('canvas')
+    cv.width = w
+    cv.height = h
+    draw(cv.getContext('2d'), w, h)
+    BG[file] = jpg ? cv.toDataURL('image/jpeg', 0.9) : cv.toDataURL('image/png')
+    return `images/backgrounds/${file}`
+  }
+  const vgrad = (c, y0, y1, stops) => {
+    const g = c.createLinearGradient(0, y0, 0, y1)
+    stops.forEach((s, i) => g.addColorStop(i / (stops.length - 1), s))
+    return g
+  }
+  const blob = (c, x, y, rx, ry, color) => {
+    c.fillStyle = color
+    c.beginPath()
+    c.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+    c.fill()
+  }
+  const cloud = (c, x, y, s) => {
+    blob(c, x, y, 70 * s, 22 * s, '#ffffff')
+    blob(c, x - 34 * s, y - 10 * s, 34 * s, 24 * s, '#ffffff')
+    blob(c, x + 22 * s, y - 18 * s, 42 * s, 30 * s, '#ffffff')
+  }
+  // 草地：上緣一條深一點的線，再撒幾叢小草
+  const lawn = (c, w, top, bottom, seed) => {
+    c.fillStyle = vgrad(c, top, bottom, ['#8cc860', '#6a9e40'])
+    c.fillRect(0, top, w, bottom - top)
+    c.fillStyle = '#5d8a3a'
+    c.fillRect(0, top, w, 5)
+    c.strokeStyle = '#4f7a30'
+    c.lineWidth = 3
+    for (let i = 0; i < 40; i++) {
+      const x = ((i * 97 + seed) % w)
+      const y = top + 18 + ((i * 53) % Math.max(1, bottom - top - 26))
+      c.beginPath()
+      c.moveTo(x - 6, y); c.lineTo(x - 9, y - 10)
+      c.moveTo(x, y); c.lineTo(x, y - 13)
+      c.moveTo(x + 6, y); c.lineTo(x + 9, y - 10)
+      c.stroke()
+    }
+  }
+
+  // 地圖預設：藍天、白雲、樹叢和木頭圍籬，2 倍大剛好是戰鬥畫面的比例，不用框（只寫路徑、JPG）
+  const yardBg = bgCanvas('backyard.jpg', 1440, 420, (c, w, h) => {
+    const ground = Math.round(h * 0.84)
+    c.fillStyle = vgrad(c, 0, ground, ['#8fd0f5', '#e6f6ff'])
+    c.fillRect(0, 0, w, ground)
+    blob(c, 1290, 70, 42, 42, '#fff2b0')
+    for (const [x, y, s] of [[200, 80, 1], [640, 56, 1.3], [1050, 100, 0.9]]) cloud(c, x, y, s)
+    for (let x = -40; x < w + 80; x += 130) blob(c, x, ground - 120, 90, 60 + ((x * 7) % 30), x % 260 ? '#7fb85a' : '#6fa84c')
+    // 圍籬：一片一片尖頭的木板，兩條橫木
+    const top = ground - 150
+    c.fillStyle = '#b8864f'
+    c.fillRect(0, top + 40, w, 16)
+    c.fillRect(0, ground - 50, w, 16)
+    for (let x = 6; x < w; x += 48) {
+      c.fillStyle = '#d9a86a'
+      c.beginPath()
+      c.moveTo(x, ground); c.lineTo(x, top + 14); c.lineTo(x + 19, top); c.lineTo(x + 38, top + 14); c.lineTo(x + 38, ground)
+      c.closePath()
+      c.fill()
+      c.fillStyle = '#c4935a'
+      c.fillRect(x + 30, top + 14, 8, ground - top - 14)
+    }
+    lawn(c, w, ground, h, 11)
+    for (const [x, col] of [[160, '#f06c8a'], [420, '#f6d04a'], [880, '#ffffff'], [1230, '#c98af0']]) {
+      for (let k = 0; k < 3; k++) blob(c, x + k * 22, ground - 6 - (k % 2) * 10, 9, 9, col)
+    }
+  }, true)
+
+  // 水池：比戰鬥畫面大的一張圖（1200 × 720），用 crop 框中間偏下那一塊；腳踩在池邊的石頭上
+  const POND_CROP = [60, 255, 1080, 315] // 1080:315 = 720:210，地面在 255 + 315 × 84% ≈ 520
+  const pondBg = bgCanvas('pond.png', 1200, 720, (c, w, h) => {
+    const bank = 520
+    const water = 400
+    c.fillStyle = vgrad(c, 0, water, ['#7cc4ee', '#dff3ff'])
+    c.fillRect(0, 0, w, water)
+    for (const [x, y, s] of [[300, 300, 0.8], [760, 120, 1.2], [960, 320, 0.7]]) cloud(c, x, y, s) // 中間那朵在框外面
+    for (let x = -20; x < w + 60; x += 110) blob(c, x, water - 14, 76, 34, x % 220 ? '#79b257' : '#6aa04b')
+    c.fillStyle = vgrad(c, water, bank, ['#5fb0d6', '#3d86b0'])
+    c.fillRect(0, water, w, bank - water)
+    c.strokeStyle = 'rgba(255,255,255,0.55)'
+    c.lineWidth = 3
+    for (let i = 0; i < 14; i++) {
+      const x = (i * 173) % w
+      const y = water + 20 + ((i * 41) % (bank - water - 40))
+      c.beginPath(); c.moveTo(x, y); c.lineTo(x + 46, y); c.stroke()
+    }
+    for (const [x, y] of [[240, 440], [560, 478], [900, 430]]) {
+      blob(c, x, y, 34, 12, '#4f9a3a')
+      blob(c, x + 10, y - 6, 8, 8, '#f6a8c8')
+    }
+    // 蘆葦
+    c.strokeStyle = '#4f7a30'
+    c.lineWidth = 4
+    for (const x of [60, 84, 1110, 1136, 1160]) {
+      c.beginPath(); c.moveTo(x, bank); c.lineTo(x + 6, bank - 120); c.stroke()
+      blob(c, x + 6, bank - 120, 6, 18, '#8a5a2e')
+    }
+    // 池邊的石頭，下面是土
+    c.fillStyle = vgrad(c, bank, h, ['#a89880', '#7a6a55'])
+    c.fillRect(0, bank, w, h - bank)
+    for (let x = 0; x < w; x += 70) blob(c, x + 30, bank + 4, 40, 14, x % 140 ? '#c2b49a' : '#b3a588')
+  })
+
+  // 屋頂：傍晚的天空，腳踩在屋瓦上（只寫路徑、PNG）
+  const roofBg = bgCanvas('roof.png', 1440, 420, (c, w, h) => {
+    const ground = Math.round(h * 0.84)
+    c.fillStyle = vgrad(c, 0, ground, ['#5a4a8a', '#c87a9a', '#f6b26b'])
+    c.fillRect(0, 0, w, ground)
+    for (const [x, y] of [[120, 40], [380, 80], [700, 30], [980, 70], [1300, 50], [560, 120]]) blob(c, x, y, 3, 3, '#fff6d8')
+    blob(c, 1180, 210, 60, 60, '#ffd88a')
+    // 遠處的屋頂
+    c.fillStyle = '#4a3a62'
+    for (const [x, rw, rh] of [[0, 300, 90], [260, 220, 130], [520, 340, 80], [900, 260, 120], [1200, 300, 95]]) {
+      c.beginPath(); c.moveTo(x, ground); c.lineTo(x + rw / 2, ground - rh); c.lineTo(x + rw, ground); c.closePath(); c.fill()
+    }
+    c.fillRect(1010, ground - 170, 28, 70) // 煙囪
+    // 屋瓦
+    c.fillStyle = '#a8503a'
+    c.fillRect(0, ground, w, h - ground)
+    c.fillStyle = '#7e3a2a'
+    c.fillRect(0, ground, w, 5)
+    for (let row = 0; row < 3; row++) {
+      for (let x = (row % 2) * 30; x < w; x += 60) blob(c, x + 30, ground + 14 + row * 22, 28, 10, row % 2 ? '#b85d44' : '#c0664a')
+    }
+  })
+
   // ---------------------------------------------------------------- 拼起來、寫 pack.json
 
   const sheets = {}
@@ -319,6 +451,7 @@
       base: 'land',
       intro: '範例造型包的地圖：從草地出發，經過花圃、水池、倉庫，最後爬上屋頂。照著它的寫法就能做自己的地圖。',
       colors: ['#bfe3a0', '#f4fbe9', '#7fb04a'],
+      background: yardBg, // 地圖預設的背景；第 3、5 層另外換
       series: '後院徽章',
       materials: { common: { name: '小石子', icon: icon(matCommon) }, rare: { name: '風之石', icon: icon(matRare) } },
       accNames: ['草地徽章', '花朵徽章', '水滴徽章', '齒輪徽章', '星星徽章'],
@@ -329,6 +462,9 @@
         boss: { id: L.boss.id, name: L.boss.name, fact: L.boss.fact, scale: 1.4, anims: foeAnims('bosses', li * 15, true) },
         treasures: L.treasures.map((t, ti) => ({ id: t.id, name: t.name, fact: t.fact, icon: icon(layerIcons[li].treasures[ti]) })),
         ...(L.hard ? { hard: { id: L.hard.id, name: L.hard.name, fact: L.hard.fact, icon: icon(layerIcons[li].hard) } } : {}),
+        // 水池框一塊用（{ file, crop }），屋頂整張用（只寫路徑）
+        ...(li === 2 ? { background: { file: pondBg, crop: POND_CROP } } : {}),
+        ...(li === 4 ? { background: roofBg } : {}),
       })),
     }],
     characters: [
@@ -419,5 +555,5 @@
       },
     ],
   }
-  return { sheets, pack }
+  return { sheets, pack, backgrounds: BG }
 })()
