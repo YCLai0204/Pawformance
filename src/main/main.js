@@ -1564,6 +1564,10 @@ if (!app.requestSingleInstanceLock()) {
 
   // 「呼叫所有生物」叫出來的客人跑的是同一份 renderer，但不接滑鼠、不能拖，牠們送來的這些都不理
   const fromMascot = (e) => !!win && !win.isDestroyed() && e.sender === win.webContents
+  // 吉祥物視窗和「呼叫所有生物」叫出來的客人（客人也要讀設定、版面、造型包；客人也可能是造型包角色）
+  const fromMascotOrGuest = (e) => fromMascot(e) || guests.some((g) => !g.isDestroyed() && e.sender === g.webContents)
+  // 設定視窗：只有它能改設定、結束、重新啟動（每個 IPC 都看是哪個視窗送來的）
+  const fromSettings = (e) => !!settingsWin && !settingsWin.isDestroyed() && e.sender === settingsWin.webContents
   ipcMain.on('set-interactive', (e, value) => { if (fromMascot(e)) setInteractive(!!value) })
   // 吉祥物附近的範圍（螢幕座標）：游標在裡面才轉送滑鼠移動，見 applyPassThrough
   ipcMain.on('hot-zone', (e, z) => {
@@ -1592,17 +1596,15 @@ if (!app.requestSingleInstanceLock()) {
       },
     })
   })
-  ipcMain.on('open-settings', openSettings)
-  ipcMain.handle('get-config', () => config)
+  ipcMain.on('open-settings', (e) => { if (fromMascot(e)) openSettings() })
+  ipcMain.handle('get-config', (e) => (fromMascotOrGuest(e) ? config : null))
   // 造型包：吉祥物視窗啟動時拿到載入了哪些造型包，圖用到才一張一張要
-  // 造型包的資料和圖：吉祥物視窗和「呼叫所有生物」叫出來的客人（客人也可能是造型包角色）
-  const fromMascotOrGuest = (e) => fromMascot(e) || guests.some((g) => !g.isDestroyed() && e.sender === g.webContents)
   ipcMain.handle('mascot:packs', (e) => (fromMascotOrGuest(e) ? skinState.packs : []))
   ipcMain.handle('mascot:sheet', (e, packId, sheetId) => {
     if (!fromMascotOrGuest(e) || typeof packId !== 'string' || typeof sheetId !== 'string') return null
     return skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId)
   })
-  ipcMain.handle('get-layout', () => layout)
+  ipcMain.handle('get-layout', (e) => (fromMascotOrGuest(e) ? layout : null))
   ipcMain.on('set-expanded', (e, value) => {
     if (!fromMascot(e) || !!value === expanded) return
     expanded = !!value
@@ -1618,33 +1620,34 @@ if (!app.requestSingleInstanceLock()) {
   })
 
   // 設定視窗
-  ipcMain.handle('settings:get', () => settingsState())
-  ipcMain.handle('settings:update', (_e, patch) => ({ ok: applySettings(patch), state: settingsState() }))
-  ipcMain.on('settings:temp-help', () => { showTemperatureHelp() })
-  ipcMain.on('settings:open-adventure', openAdventure)
-  ipcMain.on('settings:quit', () => { app.quit() })
+  ipcMain.handle('settings:get', (e) => (fromSettings(e) ? settingsState() : null))
+  ipcMain.handle('settings:update', (e, patch) => (fromSettings(e) ? { ok: applySettings(patch), state: settingsState() } : { ok: false }))
+  ipcMain.on('settings:temp-help', (e) => { if (fromSettings(e)) showTemperatureHelp() })
+  ipcMain.on('settings:open-adventure', (e) => { if (fromSettings(e)) openAdventure() })
+  ipcMain.on('settings:quit', (e) => { if (fromSettings(e)) app.quit() })
   // 設定視窗切換明亮／黑暗（或跟著 Windows 變了）：標題列跟著換色
   ipcMain.on('settings:titlebar', (e, theme) => {
-    if (!settingsWin || settingsWin.isDestroyed() || e.sender !== settingsWin.webContents) return
+    if (!fromSettings(e)) return
     settingsTheme = theme === 'light' ? 'light' : 'dark'
     applySettingsTitleBar()
   })
   // 設定視窗的吉祥物選單：造型包角色的縮圖
-  ipcMain.handle('settings:packs', (e) => (settingsWin && e.sender === settingsWin.webContents ? skinState.packs : []))
+  ipcMain.handle('settings:packs', (e) => (fromSettings(e) ? skinState.packs : []))
   ipcMain.handle('settings:sheet', (e, packId, sheetId) => {
-    if (!settingsWin || e.sender !== settingsWin.webContents || typeof packId !== 'string' || typeof sheetId !== 'string') return null
+    if (!fromSettings(e) || typeof packId !== 'string' || typeof sheetId !== 'string') return null
     return skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId)
   })
   ipcMain.on('settings:skin-editor', (e) => {
-    if (settingsWin && e.sender === settingsWin.webContents && skinEditor) skinEditor.open()
+    if (fromSettings(e) && skinEditor) skinEditor.open()
   })
-  ipcMain.on('settings:relaunch', relaunch)
+  ipcMain.on('settings:relaunch', (e) => { if (fromSettings(e)) relaunch() })
   // 吉祥物視窗告訴我們魚卵生在哪裡（螢幕座標），重新開程式時才放得回原位
   ipcMain.on('salmon-egg-x', (e, x) => {
     if (fromMascot(e) && config.salmonEgg && Number.isFinite(x)) update({ salmonEgg: { ...config.salmonEgg, x } })
   })
   // 彩蛋的測試按鈕（開發時才有）
-  ipcMain.on('settings:test-egg', (_e, name) => {
+  ipcMain.on('settings:test-egg', (e, name) => {
+    if (!fromSettings(e)) return
     // 冒險模式的測試：快轉、讓頭目出現、冒提示（見 adventure.js 的 test）
     if (!app.isPackaged && typeof name === 'string' && name.startsWith('rpg-')) {
       if (adventure) adventure.test(name)

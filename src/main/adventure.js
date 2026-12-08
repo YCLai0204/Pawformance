@@ -270,7 +270,7 @@ function createAdventure(hooks) {
 
   const fromAdv = (e) => !!advWin && !advWin.isDestroyed() && e.sender === advWin.webContents
 
-  ipcMain.handle('rpg:get', () => view())
+  ipcMain.handle('rpg:get', (e) => (fromAdv(e) ? view() : null))
   // 造型包：冒險視窗啟動時拿到載入了哪些造型包（加進自己的清單），圖用到才一張一張要
   ipcMain.handle('rpg:packs', (e) => (fromAdv(e) && hooks.packs ? hooks.packs() : []))
   ipcMain.handle('rpg:set-mascot', (e, id) => {
