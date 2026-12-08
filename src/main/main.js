@@ -185,7 +185,7 @@ const SETTING_RULES = {
   rpgEnabled: isBool,
   hiddenMascots: idList(MASCOTS),
   hiddenRegions: idList(D.BUILTIN_REGIONS),
-  disabledPacks: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(x)) && new Set(v).size === v.length,
+  disabledPacks: (v) => Array.isArray(v) && v.every((x) => typeof x === 'string' && skins.PACK_ID.test(x)) && new Set(v).size === v.length,
 }
 
 // 系統匣圖示每 5% 一種顏色；Windows 在 100% / 150% / 200% 縮放下分別要 16 / 24 / 32px
