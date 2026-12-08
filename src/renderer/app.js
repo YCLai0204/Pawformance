@@ -146,6 +146,16 @@ let lastPokeAt = -Infinity // 上一次被戳的時間（造型包的角色播 s
 const skinClock = { t: 0, last: 0 }
 const STARTLE_MS = 700
 
+/**
+ * 造型包角色是不是站在地上：被戳、頭暈、累倒的圖是站著畫的，扒著牆、倒掛、在空中、被抓著、飛著的時候不用，
+ * 照原本的動作畫（2026-12-07 修：原本爬牆時被戳，會在牆上播站著的圖）。
+ */
+function skinGrounded(c, pose) {
+  if (c.move === 'fly') return bird.mode !== 'fly'
+  if (c.move === 'swim') return turtle.mode === 'land' || turtle.mode === 'water'
+  return !['climb', 'ceiling', 'fall', 'held'].includes(pose)
+}
+
 /** 照姿勢挑造型包的動作，沒有的用最接近的代替（docs/skins.md「基本動作」的表）。 */
 function drawSkinMascot(c, pack, cx, o) {
   const a = c.anims
@@ -159,11 +169,14 @@ function drawSkinMascot(c, pack, cx, o) {
   let dir = o.dir || 1
   const now = performance.now()
   // 先看特別的狀態（有給圖才用；沒給圖的話頭暈、累倒照原本的晃動、倒下效果，這裡畫一般的動作）
-  const special = o.pose === 'held' || o.pose === 'fall' || o.legs === 'dangle' ? null
-    : egg.faintK > 0.3 && a.faint ? a.faint
-      : egg.dizzy > 0 && a.dizzy ? a.dizzy
-        : now - lastPokeAt < STARTLE_MS && a.startle ? a.startle
-          : play.on && play.phase === 'go' && a.pounce ? a.pounce
+  const held = o.pose === 'held' || o.legs === 'dangle'
+  // 撲游標：走路型撲出去在空中的那一段（姿勢是 fall）才用，落地滑一下就換回一般的；飛的、游的整段都用
+  const pouncing = play.on && play.phase === 'go' && a.pounce && !held && (fly || swim || o.pose === 'fall')
+  const special = pouncing ? a.pounce
+    : held || !skinGrounded(c, o.pose) ? null
+      : egg.faintK > 0.3 && a.faint ? a.faint
+        : egg.dizzy > 0 && a.dizzy ? a.dizzy
+          : now - lastPokeAt < STARTLE_MS && a.startle ? a.startle
             : null
   if (special) {
     anim = special
@@ -3413,6 +3426,9 @@ function dizzySway(now) {
 function applyDizzySway(c, now) {
   const sway = dizzySway(now)
   if (!sway) return
+  // 造型包有頭暈的圖、而且正在播（站在地上）：圖自己會晃，程式不再歪一次（跟累倒一樣），頭上的星星照畫
+  const d = mascotDef()
+  if (d.pack && d.anims && d.anims.dizzy && skinGrounded({ move: d.engine === 'fly' ? 'fly' : d.engine === 'swim' ? 'swim' : 'walk' }, crawlPose())) return
   c.translate(0, -topH() * 0.5)
   c.rotate(sway)
   c.translate(0, topH() * 0.5)
