@@ -280,6 +280,7 @@ node scripts/rpg-sim.js crab 1000 1 x rebirth   # 長期：Lv.60 卡住 3 天就
 
 ```powershell
 node_modules\.bin\electron.cmd . --dev-test=rpg-hour     # 快轉一小時（測試分頁的按鈕都能用，例如 rpg-gear-3-acc、rpg-treasure-2、rpg-reset）
+node_modules\.bin\electron.cmd . --dev-test=all          # 呼叫所有生物（造型包的角色也會來），再一次就叫回去
 node_modules\.bin\electron.cmd . --dev-shot=map          # 打開冒險視窗（不搶焦點）、切到那一頁，一段一段往下捲截圖：.tmp\shot-map.png、shot-map-2.png……
 node_modules\.bin\electron.cmd . --dev-shot=mascot       # 吉祥物視窗截圖（透明的，桌面提示看得到）
 ```

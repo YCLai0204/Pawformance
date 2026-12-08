@@ -387,7 +387,7 @@ function toggleGuests() {
     closeGuests()
     return
   }
-  const others = visibleMascots().filter((id) => id !== config.mascot && !(id === 'salmon' && config.salmonEgg) && !isPackMascot(id))
+  const others = visibleMascots().filter((id) => id !== config.mascot && !(id === 'salmon' && config.salmonEgg))
   others.forEach((id, i) => {
     const g = new BrowserWindow({
       width: 800,
@@ -1588,9 +1588,11 @@ if (!app.requestSingleInstanceLock()) {
   ipcMain.on('open-settings', openSettings)
   ipcMain.handle('get-config', () => config)
   // 造型包：吉祥物視窗啟動時拿到載入了哪些造型包，圖用到才一張一張要
-  ipcMain.handle('mascot:packs', (e) => (fromMascot(e) ? skinState.packs : []))
+  // 造型包的資料和圖：吉祥物視窗和「呼叫所有生物」叫出來的客人（客人也可能是造型包角色）
+  const fromMascotOrGuest = (e) => fromMascot(e) || guests.some((g) => !g.isDestroyed() && e.sender === g.webContents)
+  ipcMain.handle('mascot:packs', (e) => (fromMascotOrGuest(e) ? skinState.packs : []))
   ipcMain.handle('mascot:sheet', (e, packId, sheetId) => {
-    if (!fromMascot(e) || typeof packId !== 'string' || typeof sheetId !== 'string') return null
+    if (!fromMascotOrGuest(e) || typeof packId !== 'string' || typeof sheetId !== 'string') return null
     return skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId)
   })
   ipcMain.handle('get-layout', () => layout)
@@ -1704,6 +1706,7 @@ function devCommand(argv) {
   const test = arg('dev-test')
   if (test && adventure) {
     if (test.startsWith('rpg-')) adventure.test(test)
+    else if (test === 'all') { if (config.showCrab) toggleGuests() } // 呼叫所有生物（再一次就叫回去）
     else if (win && !win.isDestroyed()) win.webContents.send('egg', test)
     return true
   }
