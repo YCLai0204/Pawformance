@@ -2158,7 +2158,7 @@ function renderBook() {
   setHTML($('#panel-book'), `
     <section class="card">
       <div class="toolbar">
-        <div class="seg">${vRegions().map((r) => `<button type="button" data-action="bookRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
+        <div class="seg wrap">${vRegions().map((r) => `<button type="button" data-action="bookRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
         <span class="note">這張地圖 <b>${got}</b> / ${mapTotal}・困難限定 <b>${gotHard}</b> / ${map.filter((L) => L.hard).length}・全部 <b>${all}</b> / ${total}</span>
       </div>
       ${got === mapTotal ? `<p class="note good">🏅 集滿了！${titled ? `得到稱號「${esc(reg.title)}」` : ''}</p>` : `<p class="note">${esc(reg.name)}的收藏品要派${esc(reg.mascots.map(mname).join('、'))}去探險才挖得到。集滿一層，這張地圖的吉祥物幸運 +2%${titled ? '；集滿整張地圖有稱號' : ''}。最右邊一排是困難以上的輪次才挖得到的（不算在集滿裡）。同一種多的可以到「兌換」換成點數。</p>`}
@@ -2264,7 +2264,7 @@ function renderTrade() {
     <section class="card">
       <div class="card-head">
         <h2><span class="h-icon" aria-hidden="true">🧱</span>換材料</h2>
-        <div class="seg">${vRegions().map((r) => `<button type="button" data-action="tradeRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
+        <div class="seg wrap">${vRegions().map((r) => `<button type="button" data-action="tradeRegion" data-value="${r}" class="${r === region ? 'on' : ''}">${esc(D.REGIONS[r].name)}</button>`).join('')}</div>
       </div>
       ${matRow('common')}
       ${matRow('rare')}

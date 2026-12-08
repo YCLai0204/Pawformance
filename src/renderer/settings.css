@@ -116,6 +116,9 @@ body {
   background-color: var(--bg);
   color: var(--text);
   font: 14px/1.5 "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+  /* 造型包的名字可能是一長串沒有空白的英文：放不下就從中間換行，不要撐開格子、跑到外面
+     （設定、冒險、造型包視窗都用這份 settings.css） */
+  overflow-wrap: anywhere;
 }
 
 body {
@@ -645,6 +648,13 @@ h2 {
   border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
+}
+
+/* 選地圖用的（圖鑑、兌換）：造型包的地圖一多會超過一排，放不下就換到下一排 */
+.seg.wrap {
+  display: flex;
+  flex-wrap: wrap;
+  border-radius: 16px;
 }
 
 .seg button:hover {

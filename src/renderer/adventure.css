@@ -665,7 +665,7 @@ button.mini.on {
 .layers {
   display: grid;
   /* 一排最多 5 層；造型包的地圖 3～10 層，少於 5 層的照層數分，10 層排成兩排 */
-  grid-template-columns: repeat(var(--cols, 5), 1fr);
+  grid-template-columns: repeat(var(--cols, 5), minmax(0, 1fr)); /* minmax(0)：名字再長也不會把格子撐寬 */
   gap: 6px;
 }
 
@@ -886,7 +886,7 @@ button.mini.on {
 
 .book-layer {
   display: grid;
-  grid-template-columns: 96px repeat(5, 1fr);
+  grid-template-columns: 96px repeat(5, minmax(0, 1fr));
   gap: 6px;
   align-items: stretch;
 }

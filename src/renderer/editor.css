@@ -744,10 +744,9 @@ input:disabled {
   opacity: 0.45;
 }
 
+/* 層的名字太長就換行（整排一樣高），不截字 */
 .ed-bg-pick span {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.35;
 }
 
 /* 框選工具（放在「範圍」那一欄）和戰鬥畫面的預覽 */
