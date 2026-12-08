@@ -251,7 +251,7 @@ function createSkinEditor(opts) {
   const writeJson = (file, raw) => {
     const tmp = `${file}.tmp`
     fs.writeFileSync(tmp, JSON.stringify(raw, null, 2) + '\n')
-    fs.renameSync(tmp, file)
+    skins.renameRetry(tmp, file)
   }
 
   // ---------------------------------------------------------------- IPC
@@ -492,7 +492,7 @@ function createSkinEditor(opts) {
     if (!abs) return { ok: false, error: '找不到這張圖' }
     try {
       const target = freeImagePath(dir, path.basename(abs, path.extname(abs)), folder)
-      fs.renameSync(abs, path.join(dir, target))
+      skins.renameRetry(abs, path.join(dir, target))
       try {
         const raw = readPack(dir)
         let n = 0

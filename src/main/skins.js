@@ -666,11 +666,27 @@ function importPack(src, userData) {
     fs.cpSync(src, tmp, { recursive: true, filter: (p) => !fs.lstatSync(p).isSymbolicLink() })
     const replaced = fs.existsSync(dst)
     if (replaced) fs.rmSync(dst, { recursive: true, force: true })
-    fs.renameSync(tmp, dst)
+    renameRetry(tmp, dst)
     return { ok: true, id, replaced, warnings: res.warnings, info: res.info }
   } catch (e) {
     try { fs.rmSync(tmp, { recursive: true, force: true }) } catch (_) { /* 清不掉就算了 */ }
     return { ok: false, errors: [`複製失敗（${e.message}）`] }
+  }
+}
+
+/**
+ * 改名（搬檔案、資料夾）。Windows 上剛寫好的檔案常被防毒、搜尋索引暫時抓著，改名會 EPERM／EBUSY／EACCES，
+ * 等一下再試（最多大約 1 秒）。2026-12-07 測到：匯入 300 次大約失敗 3 次「複製失敗（EPERM … rename …）」。
+ */
+function renameRetry(from, to) {
+  for (let i = 0; ; i++) {
+    try {
+      fs.renameSync(from, to)
+      return
+    } catch (e) {
+      if (i >= 20 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+    }
   }
 }
 
@@ -715,6 +731,6 @@ function backgroundDataUrl(userData, packs, packId, file) {
 }
 
 module.exports = {
-  validatePack, loadPacks, importPack, removePack, sheetDataUrl, backgroundDataUrl, skinsDir, insideFolder, pngSize, jpgSize, imageSize,
+  validatePack, loadPacks, importPack, removePack, renameRetry, sheetDataUrl, backgroundDataUrl, skinsDir, insideFolder, pngSize, jpgSize, imageSize,
   LIMITS, CHAR_ANIMS, ENEMY_ANIMS, FORMAT, PACK_ID, LOCAL_ID, LAYERS, RARITY_KEYS, AP_START, apToStart,
 }
