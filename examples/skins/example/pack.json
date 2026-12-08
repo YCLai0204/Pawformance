@@ -6,8 +6,8 @@
   "sheets": {
     "bear": {
       "file": "images/characters/bear.png",
-      "frameW": 126,
-      "frameH": 92,
+      "frameW": 134,
+      "frameH": 95,
       "anchorY": 9
     },
     "crab": {
@@ -59,6 +59,12 @@
       "frameH": 84,
       "anchorY": 3
     },
+    "monsters-6": {
+      "file": "images/monsters/monsters-6.png",
+      "frameW": 116,
+      "frameH": 70,
+      "anchorY": 3
+    },
     "bosses": {
       "file": "images/monsters/bosses.png",
       "frameW": 144,
@@ -76,7 +82,7 @@
       "id": "backyard",
       "name": "後院",
       "base": "land",
-      "intro": "範例造型包的地圖：從草地出發，經過花圃、水池、倉庫，最後爬上屋頂。照著它的寫法就能做自己的地圖。",
+      "intro": "範例造型包的地圖：從草地出發，經過花圃、水池、倉庫、屋頂，最後到雲端。照著它的寫法就能做自己的地圖。",
       "colors": [
         "#bfe3a0",
         "#f4fbe9",
@@ -89,14 +95,14 @@
           "name": "小石子",
           "icon": {
             "sheet": "icons",
-            "frame": 21
+            "frame": 24
           }
         },
         "rare": {
           "name": "風之石",
           "icon": {
             "sheet": "icons",
-            "frame": 22
+            "frame": 25
           }
         }
       },
@@ -110,23 +116,23 @@
       "accIcons": [
         {
           "sheet": "icons",
-          "frame": 23
-        },
-        {
-          "sheet": "icons",
-          "frame": 24
-        },
-        {
-          "sheet": "icons",
-          "frame": 25
-        },
-        {
-          "sheet": "icons",
           "frame": 26
         },
         {
           "sheet": "icons",
           "frame": 27
+        },
+        {
+          "sheet": "icons",
+          "frame": 28
+        },
+        {
+          "sheet": "icons",
+          "frame": 29
+        },
+        {
+          "sheet": "icons",
+          "frame": 30
         }
       ],
       "layers": [
@@ -868,6 +874,164 @@
             }
           ],
           "background": "images/backgrounds/roof.png"
+        },
+        {
+          "name": "雲端",
+          "enemies": [
+            {
+              "id": "plastic-bag",
+              "name": "飛上天的塑膠袋",
+              "fact": "被風吹到雲上，飄來飄去找不到地方降落。",
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-6",
+                  "from": 0,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-6",
+                  "from": 4,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-6",
+                  "from": 8,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-6",
+                  "from": 9,
+                  "count": 3,
+                  "fps": 6
+                }
+              }
+            },
+            {
+              "id": "sparrow",
+              "name": "愛吵的麻雀",
+              "fact": "一大早就在窗外吵，還搶走了你的餅乾。",
+              "scale": 1.3,
+              "anims": {
+                "idle": {
+                  "sheet": "monsters-6",
+                  "from": 12,
+                  "count": 4,
+                  "fps": 4
+                },
+                "walk": {
+                  "sheet": "monsters-6",
+                  "from": 16,
+                  "count": 4,
+                  "fps": 8
+                },
+                "hit": {
+                  "sheet": "monsters-6",
+                  "from": 20,
+                  "count": 1
+                },
+                "die": {
+                  "sheet": "monsters-6",
+                  "from": 21,
+                  "count": 3,
+                  "fps": 6
+                },
+                "attack": {
+                  "sheet": "monsters-6",
+                  "from": 24,
+                  "count": 3,
+                  "delays": [
+                    200,
+                    260,
+                    200
+                  ]
+                }
+              }
+            }
+          ],
+          "boss": {
+            "id": "thunder",
+            "name": "打雷雲",
+            "fact": "後院最高的地方，一生氣就轟隆隆。",
+            "scale": 1.4,
+            "anims": {
+              "idle": {
+                "sheet": "bosses",
+                "from": 75,
+                "count": 4,
+                "fps": 4
+              },
+              "walk": {
+                "sheet": "bosses",
+                "from": 79,
+                "count": 4,
+                "fps": 8
+              },
+              "hit": {
+                "sheet": "bosses",
+                "from": 83,
+                "count": 1
+              },
+              "die": {
+                "sheet": "bosses",
+                "from": 84,
+                "count": 3,
+                "fps": 6
+              },
+              "attack": {
+                "sheet": "bosses",
+                "from": 87,
+                "count": 3,
+                "delays": [
+                  200,
+                  260,
+                  200
+                ]
+              }
+            }
+          },
+          "treasures": [
+            {
+              "id": "raindrop",
+              "name": "雨滴",
+              "fact": "從雲上掉下來之前接住的那一滴。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 21
+              },
+              "rarity": "common"
+            },
+            {
+              "id": "lark-feather",
+              "name": "雲雀的羽毛",
+              "fact": "飛得很高的鳥才會留下來。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 22
+              },
+              "rarity": "rare"
+            },
+            {
+              "id": "rainbow",
+              "name": "彩虹石",
+              "fact": "下完雨才找得到，七種顏色都在裡面。",
+              "icon": {
+                "sheet": "icons",
+                "frame": 23
+              },
+              "rarity": "legendary"
+            }
+          ],
+          "background": {
+            "file": "images/backgrounds/roof.png",
+            "crop": [
+              0,
+              0,
+              1440,
+              420
+            ]
+          }
         }
       ]
     }
@@ -877,8 +1041,8 @@
       "id": "bear",
       "name": "小黑熊",
       "map": "backyard",
-      "trait": "走路型：有爬牆的圖沒有倒掛，會扒著牆爬、爬上視窗坐著",
-      "size": 92,
+      "trait": "走路型：有爬牆的圖沒有倒掛，會扒著牆爬、爬上視窗坐著；每個動作都有自己的圖",
+      "size": 95,
       "ap": {
         "str": 4,
         "dex": 1,
@@ -985,6 +1149,39 @@
           "from": 33,
           "count": 2,
           "fps": 8
+        },
+        "startle": {
+          "sheet": "bear",
+          "from": 35,
+          "count": 2,
+          "delays": [
+            160,
+            240
+          ]
+        },
+        "dizzy": {
+          "sheet": "bear",
+          "from": 37,
+          "count": 8,
+          "fps": 10
+        },
+        "faint": {
+          "sheet": "bear",
+          "from": 45,
+          "count": 2,
+          "delays": [
+            900,
+            900
+          ]
+        },
+        "pounce": {
+          "sheet": "bear",
+          "from": 47,
+          "count": 2,
+          "delays": [
+            220,
+            320
+          ]
         }
       },
       "weapon": {
@@ -998,23 +1195,23 @@
         "icons": [
           {
             "sheet": "icons",
-            "frame": 28
-          },
-          {
-            "sheet": "icons",
-            "frame": 29
-          },
-          {
-            "sheet": "icons",
-            "frame": 30
-          },
-          {
-            "sheet": "icons",
             "frame": 31
           },
           {
             "sheet": "icons",
             "frame": 32
+          },
+          {
+            "sheet": "icons",
+            "frame": 33
+          },
+          {
+            "sheet": "icons",
+            "frame": 34
+          },
+          {
+            "sheet": "icons",
+            "frame": 35
           }
         ],
         "sig": "atkP"
@@ -1030,23 +1227,23 @@
         "icons": [
           {
             "sheet": "icons",
-            "frame": 33
-          },
-          {
-            "sheet": "icons",
-            "frame": 34
-          },
-          {
-            "sheet": "icons",
-            "frame": 35
-          },
-          {
-            "sheet": "icons",
             "frame": 36
           },
           {
             "sheet": "icons",
             "frame": 37
+          },
+          {
+            "sheet": "icons",
+            "frame": 38
+          },
+          {
+            "sheet": "icons",
+            "frame": 39
+          },
+          {
+            "sheet": "icons",
+            "frame": 40
           }
         ],
         "main": "def",

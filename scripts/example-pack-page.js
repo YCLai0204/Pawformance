@@ -82,6 +82,12 @@
     c.restore()
   }
 
+  /** 畫好之後整格移到腳底中間（躺下來這種轉過的圖用）。 */
+  const settle = (draw) => {
+    const b = bbox(render(draw))
+    return xf({ tx: FX - (b.x0 + b.x1 + 1) / 2, ty: FY - (b.y1 + 1) }, draw)
+  }
+
   // ---------------------------------------------------------------- 角色
 
   // 台灣黑熊：走路型，有爬牆（climb）沒有倒掛 → 像原本的黑熊扒著牆爬、爬上視窗坐著（sit）
@@ -104,6 +110,10 @@
     xf({ rot: -0.12, tx: -3 }, bear({ look: 1 })), xf({ rot: 0.22, tx: 12 }, bear({ look: 1 })), xf({ rot: 0.06, tx: 4 }, bear({ look: 1 })), // 28–30 攻擊 1
     xf({ tx: -4 }, bear({ pose: 'run', speed: 220 })), xf({ tx: 14 }, bear({ pose: 'run', speed: 220, phase: Math.PI })), // 31–32 攻擊 2
     xf({ rot: -0.18, tx: -6 }, bear({ blink: 1 })), xf({ rot: -0.08, tx: -3 }, bear({ blink: 1 })), // 33–34 被打
+    xf({ sx: 0.94, sy: 1.06 }, bear({ pose: 'held', phase: 0 })), xf({ sx: 1.08, sy: 0.92 }, bear({ blink: 1 })), // 35–36 被戳：嚇一跳、縮回來
+    ...range(8).map((i) => xf({ rot: Math.sin((i / 8) * TAU) * 0.1 }, bear({ blink: i % 4 === 2 ? 1 : 0, look: -Math.sin((i / 8) * TAU) * 0.9 }))), // 37–44 頭暈：左右晃（有圖的話程式不會再晃）
+    settle(xf({ rot: -Math.PI / 2 }, bear({ blink: 1 }))), settle(xf({ rot: -Math.PI / 2, sx: 1.04, sy: 0.97 }, bear({ blink: 1 }))), // 45–46 累倒：躺著喘氣
+    xf({ tx: 6, ty: -4, rot: 0.2 }, bear({ pose: 'run', speed: 220 })), xf({ tx: 10, ty: -6, rot: 0.3 }, bear({ pose: 'run', speed: 220, phase: Math.PI })), // 47–48 撲游標：在空中往前撲
   ]
 
   // 螃蟹：走路型，有爬牆也有倒掛 → 沿著螢幕四周爬、倒掛在天花板（爬牆、倒掛直接用走路的格子，程式會把圖轉過去）
@@ -169,8 +179,9 @@
     return out
   }
 
-  const foe = (id, name, fact, art) => ({ id, name, fact, art })
-  const tr = (id, name, fact, art) => ({ id, name, fact, art })
+  // more：scale（戰鬥畫面放大幾倍）、attack（一般怪物也有攻擊的圖）；收藏品的 rarity（稀有度）
+  const foe = (id, name, fact, art, more = {}) => ({ id, name, fact, art, ...more })
+  const tr = (id, name, fact, art, rarity) => ({ id, name, fact, art, rarity })
   const LAYERS = [
     {
       name: '草地',
@@ -241,6 +252,20 @@
         tr('cat-print', '貓的腳印', '有一隻貓常常在屋頂上散步。', { shape: 'paw', c: ['#e8d6b0', '#5a4632'], v: 'cat' }),
         tr('gold-coin', '金幣', '從屋簷的縫裡掉出來的。', { shape: 'gold', c: ['#f2c641', '#fff0a0'] }),
         tr('star-sand', '星星石', '晚上看起來像一顆小星星。', { shape: 'crystal', c: ['#c9a8f0', '#f0e8ff'] }),
+      ],
+    },
+    {
+      // 第 6 層：示範地圖不一定 5 層、收藏品少於 4 個時自己寫稀有度、一般怪物放大和攻擊
+      name: '雲端',
+      enemies: [
+        foe('plastic-bag', '飛上天的塑膠袋', '被風吹到雲上，飄來飄去找不到地方降落。', { shape: 'windbag', c: ['#f6d04a', '#e8403a'] }),
+        foe('sparrow', '愛吵的麻雀', '一大早就在窗外吵，還搶走了你的餅乾。', { shape: 'bird', c: ['#8a5a3a', '#e8d6b0'] }, { scale: 1.3, attack: true }),
+      ],
+      boss: foe('thunder', '打雷雲', '後院最高的地方，一生氣就轟隆隆。', { shape: 'cloud', c: ['#5a6070', '#f6d04a'], v: 'big' }),
+      treasures: [
+        tr('raindrop', '雨滴', '從雲上掉下來之前接住的那一滴。', { shape: 'drop', c: ['#7ad0ff', '#e8f6ff'] }, 'common'),
+        tr('lark-feather', '雲雀的羽毛', '飛得很高的鳥才會留下來。', { shape: 'feather', c: ['#c9a87a', '#fff3dc'], v: 'plume' }, 'rare'),
+        tr('rainbow', '彩虹石', '下完雨才找得到，七種顏色都在裡面。', { shape: 'cabochon', c: ['#f06c8a', '#7ad0ff'] }, 'legendary'),
       ],
     },
   ]
@@ -387,12 +412,24 @@
     for (let x = 0; x < w; x += 70) blob(c, x + 30, bank + 4, 40, 14, x % 140 ? '#c2b49a' : '#b3a588')
   })
 
-  // 屋頂：傍晚的天空，腳踩在屋瓦上（只寫路徑、PNG）
-  const roofBg = bgCanvas('roof.png', 1440, 420, (c, w, h) => {
+  // 屋頂和雲端：1440 × 840，上下各是一個戰鬥畫面。下半張傍晚的屋瓦（第 5 層只寫路徑），上半張腳踩在雲上（第 6 層框上半張）
+  const roofBg = bgCanvas('roof.png', 1440, 840, (c, w, full) => {
+    c.fillStyle = vgrad(c, 0, 420 + 353, ['#2a2a5a', '#5a4a8a', '#c87a9a', '#f6b26b'])
+    c.fillRect(0, 0, w, 420 + 353)
+    for (const [x, y] of [[120, 40], [380, 80], [700, 30], [980, 70], [1300, 50], [560, 120], [240, 200], [1100, 150], [860, 240]]) blob(c, x, y, 3, 3, '#fff6d8')
+    // 上半張：雲的地面在 353（420 × 84%），只畫在上半張裡面
+    c.save()
+    c.beginPath()
+    c.rect(0, 0, w, 420)
+    c.clip()
+    for (let x = -60; x < w + 80; x += 120) blob(c, x, 353 + 30, 90, 46, x % 240 ? '#f4e6f4' : '#ffffff')
+    c.fillStyle = '#f4e6f4'
+    c.fillRect(0, 353 + 30, w, 420 - 353 - 30)
+    c.restore()
+    // 下半張：原本的屋頂
+    c.translate(0, 420)
+    const h = 420
     const ground = Math.round(h * 0.84)
-    c.fillStyle = vgrad(c, 0, ground, ['#5a4a8a', '#c87a9a', '#f6b26b'])
-    c.fillRect(0, 0, w, ground)
-    for (const [x, y] of [[120, 40], [380, 80], [700, 30], [980, 70], [1300, 50], [560, 120]]) blob(c, x, y, 3, 3, '#fff6d8')
     blob(c, 1180, 210, 60, 60, '#ffd88a')
     // 遠處的屋頂
     c.fillStyle = '#4a3a62'
@@ -424,7 +461,7 @@
     salmon: put('salmon', 'characters', makeSheet(fishFrames, 7), { faceLeft: true }),
   }
   LAYERS.forEach((L, li) => {
-    packSheets[`monsters-${li + 1}`] = put(`monsters-${li + 1}`, 'monsters', makeSheet(L.enemies.flatMap((e) => foeFrames(e.art, 90, false)), 12))
+    packSheets[`monsters-${li + 1}`] = put(`monsters-${li + 1}`, 'monsters', makeSheet(L.enemies.flatMap((e) => foeFrames(e.art, 90, !!e.attack)), 12))
   })
   packSheets.bosses = put('bosses', 'monsters', makeSheet(LAYERS.flatMap((L) => foeFrames(L.boss.art, 110, true)), 15))
   packSheets.icons = put('icons', 'items', iconSheet())
@@ -449,7 +486,7 @@
       id: 'backyard',
       name: '後院',
       base: 'land',
-      intro: '範例造型包的地圖：從草地出發，經過花圃、水池、倉庫，最後爬上屋頂。照著它的寫法就能做自己的地圖。',
+      intro: '範例造型包的地圖：從草地出發，經過花圃、水池、倉庫、屋頂，最後到雲端。照著它的寫法就能做自己的地圖。',
       colors: ['#bfe3a0', '#f4fbe9', '#7fb04a'],
       background: yardBg, // 地圖預設的背景；第 3、5 層另外換
       series: '後院徽章',
@@ -458,13 +495,19 @@
       accIcons: accIcons.map(icon),
       layers: LAYERS.map((L, li) => ({
         name: L.name,
-        enemies: L.enemies.map((e, ei) => ({ id: e.id, name: e.name, fact: e.fact, anims: foeAnims(`monsters-${li + 1}`, ei * 12, false) })),
+        enemies: L.enemies.map((e, ei) => ({
+          id: e.id, name: e.name, fact: e.fact,
+          ...(e.scale ? { scale: e.scale } : {}),
+          // 每隻 12 格，有攻擊的多 3 格
+          anims: foeAnims(`monsters-${li + 1}`, L.enemies.slice(0, ei).reduce((n, x) => n + (x.attack ? 15 : 12), 0), !!e.attack),
+        })),
         boss: { id: L.boss.id, name: L.boss.name, fact: L.boss.fact, scale: 1.4, anims: foeAnims('bosses', li * 15, true) },
-        treasures: L.treasures.map((t, ti) => ({ id: t.id, name: t.name, fact: t.fact, icon: icon(layerIcons[li].treasures[ti]) })),
+        treasures: L.treasures.map((t, ti) => ({ id: t.id, name: t.name, fact: t.fact, icon: icon(layerIcons[li].treasures[ti]), ...(t.rarity ? { rarity: t.rarity } : {}) })),
         ...(L.hard ? { hard: { id: L.hard.id, name: L.hard.name, fact: L.hard.fact, icon: icon(layerIcons[li].hard) } } : {}),
-        // 水池框一塊用（{ file, crop }），屋頂整張用（只寫路徑）
+        // 水池框一塊用（{ file, crop }）；屋頂和雲端用同一張圖：屋頂只寫路徑（照比例填滿只切上面，看到下半張），雲端框上半張
         ...(li === 2 ? { background: { file: pondBg, crop: POND_CROP } } : {}),
         ...(li === 4 ? { background: roofBg } : {}),
+        ...(li === 5 ? { background: { file: roofBg, crop: [0, 0, 1440, 420] } } : {}),
       })),
     }],
     characters: [
@@ -472,7 +515,7 @@
         id: 'bear',
         name: '小黑熊',
         map: 'backyard',
-        trait: '走路型：有爬牆的圖沒有倒掛，會扒著牆爬、爬上視窗坐著',
+        trait: '走路型：有爬牆的圖沒有倒掛，會扒著牆爬、爬上視窗坐著；每個動作都有自己的圖',
         size: packSheets.bear.frameH,
         ap: { str: 4, dex: 1, int: 2, luk: 1 },
         move: 'walk',
@@ -489,6 +532,10 @@
           fall: run('bear', 26, 2, { fps: 6 }),
           attack: [run('bear', 28, 3, { delays: [160, 220, 180] }), run('bear', 31, 2, { delays: [160, 260] })],
           hit: run('bear', 33, 2, { fps: 8 }),
+          startle: run('bear', 35, 2, { delays: [160, 240] }),
+          dizzy: run('bear', 37, 8, { fps: 10 }),
+          faint: run('bear', 45, 2, { delays: [900, 900] }),
+          pounce: run('bear', 47, 2, { delays: [220, 320] }),
         },
         weapon: { names: ['木棒', '石頭棒', '鐵棒', '銀棒', '金棒'], icons: bearWeapon.map(icon), sig: 'atkP' },
         armor: { names: ['草帽', '木盾', '鐵盾', '銀盾', '金盾'], icons: bearArmor.map(icon), main: 'def', sig: 'hpP' },
