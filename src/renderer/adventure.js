@@ -463,7 +463,7 @@ function renderChar() {
   const canRebirth = m.level >= D.LEVEL_CAP && m.rebirths < D.MAX_REBIRTH
   const notes = [
     st.travel ? '<span class="note good">✈️ 旅行者：兩個飾品來自不同地圖，攻防體速 +5%</span>' : '<span class="note">兩個飾品放不同地圖的，會多「旅行者」加成（攻防體速 +5%）</span>',
-    S.resonance[S.region] ? `<span class="note good">🔗 ${reg.name}共鳴：${D.STATS[reg.resonance].name} +${S.resonance[S.region]}%</span>` : '',
+    S.resonance[S.region] ? `<span class="note good">🔗 ${esc(reg.name)}共鳴：${D.STATS[reg.resonance].name} +${S.resonance[S.region]}%</span>` : '',
     S.completed[S.region] ? `<span class="note good">📖 圖鑑集滿 ${S.completed[S.region]} 層：幸運 +${S.completed[S.region] * 2}%</span>` : '',
   ].filter(Boolean)
 
@@ -518,7 +518,7 @@ function renderChar() {
       <span class="lvl">${fid === id ? '桌面上' : f.exped ? '🧭 探險中' : `Lv.${f.level}${f.rebirths ? ` ★${f.rebirths}` : ''}`}</span>
     </button>`
   }).join('')
-  const resonance = vRegions().map((r) => `${D.REGIONS[r].name}共鳴 +${S.resonance[r]}%`).join('・')
+  const resonance = vRegions().map((r) => `${esc(D.REGIONS[r].name)}共鳴 +${S.resonance[r]}%`).join('・') // 地圖名字可能是造型包寫的
 
   const better = betterGear()
   setHTML($('#panel-char'), `
