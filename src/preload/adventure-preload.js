@@ -15,6 +15,5 @@ contextBridge.exposeInMainWorld('rpgAPI', {
   onGot: (cb) => ipcRenderer.on('rpg:got', (_e, data) => cb(data)),
   // 測試分頁（開發版才有；打包後主程序不理）
   dev: (name) => ipcRenderer.send('rpg:dev', name),
-  openSettings: () => ipcRenderer.send('rpg:open-settings'),
   setTitleBarTheme: (theme) => ipcRenderer.send('rpg:titlebar', theme),
 })

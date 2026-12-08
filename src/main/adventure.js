@@ -316,7 +316,6 @@ function createAdventure(hooks) {
     pushState()
     return { ...(res || {}), events: undefined, state: view() }
   })
-  ipcMain.on('rpg:open-settings', () => hooks.openSettings())
   // 冒險視窗的「測試」分頁（開發版才有，打包後的 exe 一律不理）
   ipcMain.on('rpg:dev', (e, name) => {
     if (!hooks.dev() || !fromAdv(e) || typeof name !== 'string') return

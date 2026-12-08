@@ -228,19 +228,6 @@ main {
   color: var(--pink);
 }
 
-.off-banner {
-  margin-top: 10px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--control);
-  border: 1.5px dashed var(--pink);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-weight: 600;
-}
-
 .tabs .dot {
   display: inline-block;
   width: 7px;

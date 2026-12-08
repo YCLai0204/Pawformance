@@ -763,7 +763,6 @@ function initAdventure() {
     titlebarColors: TITLEBAR_COLORS,
     titlebarHeight: TITLEBAR_HEIGHT,
     initialTheme: () => settingsTheme,
-    openSettings,
     packs: () => skinState.packs,
     sheet: (packId, sheetId) => skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId),
     background: (packId, file) => skins.backgroundDataUrl(app.getPath('userData'), skinState.packs, packId, file),

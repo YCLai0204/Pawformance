@@ -272,7 +272,6 @@ function renderHero() {
   badge.textContent = u.total > 99 ? '99+' : String(u.total)
   const parts = [u.gear ? `${u.gear} 件新裝備` : '', u.book ? `${u.book} 個新收藏品` : ''].filter(Boolean)
   $('#hero-pic').title = parts.length ? `有 ${parts.join('、')}，點一下去看` : `${mname(id)}`
-  $('#off-banner').hidden = !!S.enabled
   $('#bag-dot').hidden = !(S.bagAlert || u.gear || S.pending.length)
   $('#book-dot').hidden = !u.book
   $('#char-dot').hidden = !(m.apInfo.free > 0)
@@ -2561,7 +2560,6 @@ document.addEventListener('click', async (e) => {
   const a = el.dataset.action
   const id = Number(el.dataset.id)
   switch (a) {
-    case 'open-settings': api.openSettings(); break
     case 'hero-pic': {
       const u = unseen()
       if (u.gear) showTab('bag')
