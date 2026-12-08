@@ -291,10 +291,17 @@ function loadConfig() {
   if (!egg || typeof egg.hatchAt !== 'number' || egg.hatchAt <= Date.now()) config.salmonEgg = null // 關著的時候孵化了
 }
 
+/**
+ * 先寫成 settings.json.tmp 再改名蓋過去（跟冒險存檔一樣）：寫到一半當機、斷電，原本的設定檔還是好的，
+ * 不會整份變回預設值。改名遇到防毒、索引抓著檔案會等一下再試（skins.renameRetry）。
+ */
 function saveConfig() {
+  const file = configPath()
+  const tmp = `${file}.tmp`
   try {
-    fs.mkdirSync(path.dirname(configPath()), { recursive: true })
-    fs.writeFileSync(configPath(), JSON.stringify(config, null, 2))
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    fs.writeFileSync(tmp, JSON.stringify(config, null, 2))
+    skins.renameRetry(tmp, file)
   } catch (_) { /* 設定存不起來不是致命問題 */ }
 }
 
