@@ -141,12 +141,16 @@ function imageSize(file) {
   return jpg ? { ...jpg, type: 'jpg' } : null
 }
 
-/** 資料夾裡所有檔案的總大小和數量（不跟著捷徑走）。 */
+/**
+ * 資料夾裡所有檔案的總大小和數量（不跟著捷徑走）。超過檔案數上限就整個停下來不再數
+ * （原本只停掉目前那一層，其他資料夾還會繼續數，選錯一個很大的資料夾會掃很久）。
+ */
 function folderSize(dir) {
   let bytes = 0
   let files = 0
   const walk = (d) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (files > LIMITS.files) return
       if (e.isSymbolicLink()) continue
       const p = path.join(d, e.name)
       if (e.isDirectory()) walk(p)
@@ -154,7 +158,6 @@ function folderSize(dir) {
         bytes += fs.statSync(p).size
         files++
       }
-      if (files > LIMITS.files) return
     }
   }
   walk(dir)
