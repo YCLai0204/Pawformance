@@ -653,17 +653,21 @@ function skinList() {
   }
 }
 
-/** 匯入造型包：選資料夾 → 檢查 → 複製進來。dir 沒給就跳出選資料夾的視窗。 */
-async function importSkin(dir, parent) {
-  if (!dir) {
+/**
+ * 匯入造型包：.pawpack／.zip 檔、資料夾裡的 pack.json 或整個資料夾 → 檢查 → 複製進來。
+ * p 沒給就跳出選檔案的視窗（Windows 的選檔案視窗不能選資料夾，所以資料夾是選裡面的 pack.json）。
+ */
+async function importSkin(p, parent) {
+  if (!p) {
     const res = await dialog.showOpenDialog(parent, {
-      title: '選造型包的資料夾（裡面要有 pack.json）',
-      properties: ['openDirectory'],
+      title: '選造型包（.pawpack、.zip，或造型包資料夾裡的 pack.json）',
+      properties: ['openFile'],
+      filters: [{ name: '爪印造型包', extensions: ['pawpack', 'zip', 'json'] }],
     })
     if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true }
-    dir = res.filePaths[0]
+    p = res.filePaths[0]
   }
-  const r = skins.importPack(dir, app.getPath('userData'))
+  const r = skins.importPackPath(p, app.getPath('userData'))
   if (r.ok) {
     skinsChanged = true
     // 之前停用過同一個 id 的話，重新匯入就當作要用
@@ -1487,7 +1491,7 @@ if (!app.requestSingleInstanceLock()) {
       titlebar: { colors: TITLEBAR_COLORS, height: TITLEBAR_HEIGHT },
       state: skinsWindowState,
       update: (patch) => applySettings(patch),
-      importSkin: (parent) => importSkin(undefined, parent),
+      importSkin: (parent, file) => importSkin(file, parent),
       installExample: (parent) => installExampleSkin(parent),
       exportExample: (parent) => exportExampleSkin(parent),
       removeSkin: (id, parent) => removeSkin(id, parent),

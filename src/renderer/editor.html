@@ -59,7 +59,8 @@
           <button type="button" class="btn" id="skin-folder">打開造型包資料夾</button>
         </div>
         <p class="hint">Pawformance 造型包資料夾裡的每一個資料夾就是一個造型包（pack.json 和圖片），可以加入新的角色、地圖、怪物和收藏品。冒險的進度跟原本的共用；刪掉造型包進度還是留著，再匯入同一個就回來。裝新的、刪掉、啟用停用、改內容都要重新啟動才生效。
-「編輯」直接改這個造型包；「複製」只要取名字，複製出來的一開始是停用的；「匯出」把造型包複製到你選的地方，可以分享給別人。</p>
+「匯入造型包」選 .pawpack 檔（.zip 也可以），或造型包資料夾裡的 pack.json；也可以直接把檔案或資料夾拖進這個視窗。
+「編輯」直接改這個造型包；「複製」只要取名字，複製出來的一開始是停用的；「匯出」把造型包存成一個 .pawpack 檔，傳給別人就能匯入。</p>
         <p class="hint" id="skin-result"></p>
       </div>
       <div class="card">
@@ -225,5 +226,9 @@
   <script src="dolphin.js"></script>
   <script src="editor.js"></script>
   <script src="editor-forms.js"></script>
+  <!-- 檔案拖進視窗時蓋在最上面（不擋滑鼠，放開由 editor.js 處理） -->
+  <div class="drop-hint" id="drop-hint" hidden>
+    <div><strong>放開就匯入造型包</strong><span>.pawpack、.zip，或整個造型包資料夾</span></div>
+  </div>
 </body>
 </html>

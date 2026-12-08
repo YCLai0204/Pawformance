@@ -255,6 +255,143 @@ assert.strictEqual(S.backgroundDataUrl(userData, loaded.packs, 'nope', bgFile), 
 assert.strictEqual(S.removePack('../..', userData), false, '名字不合法的不刪')
 console.log('匯入 OK')
 
+// ---------------------------------------------------------------- zip（.pawpack 的內容）
+
+const Z = require(path.join(ROOT, 'src', 'main', 'zip'))
+const ZL = { files: S.LIMITS.files, bytes: S.LIMITS.packBytes }
+const unzipTo = (buf, name) => {
+  const dir = path.join(TMP, 'unzip', name)
+  fs.rmSync(dir, { recursive: true, force: true })
+  return { dir, files: Z.extractZip(buf, dir, ZL) }
+}
+const zipFails = (buf, word, msg) => assert.throws(() => unzipTo(buf, 'bad'), (e) => e instanceof Z.ZipError && e.message.includes(word), msg)
+const one = (name, data = Buffer.from('x')) => Z.createZip([{ name, data }])
+// 改 zip 裡第一個檔案的欄位（local 檔頭在最前面，central 目錄的位置寫在最後的 22 bytes 裡）
+const patch = (buf, fn) => {
+  const b = Buffer.from(buf)
+  fn(b, 0, b.readUInt32LE(b.length - 22 + 16), b.length - 22)
+  return b
+}
+{
+  // 自己寫自己讀：整個替代圖測試包，內容一模一樣、檢查通過
+  const files = Z.folderEntries(sample)
+  const buf = Z.createZip(files)
+  const { dir, files: out } = unzipTo(buf, 'roundtrip')
+  assert.strictEqual(out.length, files.length)
+  for (const f of files) assert(fs.readFileSync(path.join(dir, ...f.name.split('/'))).equals(f.data), `${f.name} 內容一樣`)
+  assert(S.validatePack(dir).ok, '解開的造型包檢查通過')
+  const ent = Z.listZip(buf)
+  assert.strictEqual(ent.find((e) => e.name.endsWith('.png')).method, 0, 'PNG 直接存')
+  assert.strictEqual(ent.find((e) => e.name === 'pack.json').method, 8, 'pack.json 有壓縮')
+  // 中文檔名（標 UTF-8）
+  assert.strictEqual(fs.readFileSync(path.join(unzipTo(one('說明/說明.md', Buffer.from('哈囉')), 'cn').dir, '說明', '說明.md'), 'utf8'), '哈囉')
+  // Big5 檔名（Windows 舊版的壓縮，沒標 UTF-8）：「說明」的 Big5 是 BB A1 A9 FA
+  const b5 = patch(one('xxxx.md'), (b, local, central) => {
+    for (const [at, flagAt] of [[local + 30, local + 6], [central + 46, central + 8]]) {
+      Buffer.from([0xbb, 0xa1, 0xa9, 0xfa]).copy(b, at)
+      b.writeUInt16LE(0, flagAt)
+    }
+  })
+  assert.deepStrictEqual(unzipTo(b5, 'big5').files, ['說明.md'], 'Big5 檔名')
+  // 資料夾、Mac 多出來的 __MACOSX 略過；從 Unix 壓的捷徑略過
+  const mixed = Z.createZip([{ name: 'folder/', data: Buffer.alloc(0) }, { name: 'folder/a.txt', data: Buffer.from('a') }, { name: '__MACOSX/._a.txt', data: Buffer.from('m') }])
+  assert.deepStrictEqual(unzipTo(mixed, 'mixed').files, ['folder/a.txt'])
+  const link = patch(one('link'), (b, local, central) => {
+    b.writeUInt16LE(0x0314, central + 4)
+    b.writeUInt32LE((0o120777 << 16) >>> 0, central + 38)
+  })
+  assert.deepStrictEqual(unzipTo(link, 'link').files, [], '捷徑略過')
+}
+// 壞的、不安全的：整個不要
+zipFails(Buffer.from('not a zip at all, just some text that is long enough'), '不是 zip')
+zipFails(one('../evil.txt'), '跑到外面')
+zipFails(one('a/../../evil.txt'), '跑到外面')
+zipFails(one('..\\evil.txt'), '跑到外面', '反斜線也算')
+zipFails(one('/abs.txt'), '絕對路徑')
+zipFails(one('C:/abs.txt'), '絕對路徑')
+zipFails(one('con.txt'), '不能用')
+zipFails(one('a?.txt'), '不能用')
+zipFails(Z.createZip([{ name: 'A.txt', data: Buffer.from('1') }, { name: 'a.txt', data: Buffer.from('2') }]), '重複', '不分大小寫')
+zipFails(Z.createZip([{ name: 'a', data: Buffer.from('1') }, { name: 'a/b', data: Buffer.from('2') }]), '重複', '同名的檔案和資料夾')
+zipFails(Z.createZip(Array.from({ length: S.LIMITS.files + 1 }, (_, i) => ({ name: `f${i}.txt`, data: Buffer.from('x') }))), '太多')
+{
+  const big = Z.createZip([{ name: 'zeros.bin', data: Buffer.alloc(S.LIMITS.packBytes + 1024) }])
+  assert(big.length < 200 * 1024, '一堆 0 壓起來很小')
+  zipFails(big, '太大', '檔頭寫的大小超過')
+  // 檔頭說謊（寫很小）：解到一半發現太大就停
+  zipFails(patch(big, (b, local, central) => { b.writeUInt32LE(100, central + 24) }), '太大', '檔頭說謊')
+}
+zipFails(patch(one('a.txt'), (b, local, central) => { b.writeUInt16LE(0x0801, central + 8) }), '加密')
+zipFails(patch(one('a.txt'), (b, local, central) => { b.writeUInt32LE(0x12345678, central + 16) }), '對不上', 'CRC 不對')
+zipFails(patch(one('a.txt'), (b, local, central, end) => { b.writeUInt16LE(0xffff, end + 10) }), 'zip64')
+zipFails(patch(one('a.txt', Buffer.alloc(1000, 65)), (b, local, central) => { b.writeUInt16LE(12, central + 10) }), '壓縮方式', 'bzip2 之類的不支援')
+// Windows 內建的 PowerShell 壓縮、解壓縮（PowerShell 5.1 的 Compress-Archive 路徑用反斜線）
+if (process.platform === 'win32') {
+  const ps = (cmd) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { stdio: 'ignore' })
+  const psZip = path.join(TMP, 'unzip', 'ps.zip')
+  ps(`Compress-Archive -LiteralPath '${sample}' -DestinationPath '${psZip}' -Force`)
+  const { dir, files } = unzipTo(fs.readFileSync(psZip), 'from-ps')
+  assert(files.includes('sample/pack.json'), 'PowerShell 壓的會包一層資料夾')
+  assert(S.validatePack(path.join(dir, 'sample')).ok, 'PowerShell 壓的解開後檢查通過')
+  const ours = path.join(TMP, 'unzip', 'ours.zip')
+  fs.writeFileSync(ours, Z.createZip(Z.folderEntries(sample)))
+  const back = path.join(TMP, 'unzip', 'to-ps')
+  ps(`Expand-Archive -LiteralPath '${ours}' -DestinationPath '${back}' -Force`)
+  assert(S.validatePack(back).ok, '我們壓的 PowerShell 解得開')
+  // PowerShell 壓的（包一層資料夾）直接匯入
+  const udPs = path.join(TMP, 'userData-ps')
+  const r = S.importPackPath(psZip, udPs)
+  assert(r.ok && r.id === 'sample', `包一層資料夾的 zip 能匯入：${(r.errors || []).join('；')}`)
+}
+// 匯出成 .pawpack、再匯入（造型包視窗的「匯出」和「匯入造型包」）
+{
+  const file = path.join(TMP, 'unzip', `sample${S.PACK_EXT}`)
+  const ex = S.exportPackFile('sample', userData, file)
+  assert(ex.ok && fs.existsSync(file) && !fs.existsSync(`${file}.tmp-${process.pid}`), '匯出成一個檔案、沒留暫存檔')
+  assert(Z.listZip(fs.readFileSync(file)).some((e) => e.name === 'pack.json'), 'pack.json 在最外層')
+  assert(!S.exportPackFile('../x', userData, file).ok && !S.exportPackFile('nope', userData, file).ok, 'id 不對、沒裝的不匯出')
+  const ud = path.join(TMP, 'userData-file')
+  const r = S.importPackPath(file, ud)
+  assert(r.ok && r.id === 'sample' && !r.replaced, `.pawpack 匯入：${(r.errors || []).join('；')}`)
+  const a = Z.folderEntries(path.join(userData, 'skins', 'sample'))
+  const b = Z.folderEntries(path.join(ud, 'skins', 'sample'))
+  assert.deepStrictEqual(b.map((f) => f.name).sort(), a.map((f) => f.name).sort(), '匯入後檔案一樣')
+  for (const f of a) assert(b.find((x) => x.name === f.name).data.equals(f.data), `${f.name} 內容一樣`)
+  assert.strictEqual(S.loadPacks(ud).packs.length, 1, '匯入的讀得到')
+  assert(S.importPackPath(file, ud).replaced, '再匯入一次是換掉')
+  // .zip、pack.json、資料夾也可以
+  const asZip = path.join(TMP, 'unzip', 'sample.zip')
+  fs.copyFileSync(file, asZip)
+  assert(S.importPackPath(asZip, path.join(TMP, 'userData-zip')).ok, '.zip 也收')
+  assert(S.importPackPath(path.join(sample, 'pack.json'), path.join(TMP, 'userData-json')).ok, '選 pack.json 是匯入那個資料夾')
+  assert(S.importPackPath(sample, path.join(TMP, 'userData-dir')).ok, '拖整個資料夾進來')
+  // 不行的：給清楚的原因，不留暫存資料夾
+  const err = (p, word, msg) => {
+    const res = S.importPackPath(p, ud)
+    assert(!res.ok && res.errors.join('').includes(word), `${msg}：${(res.errors || []).join('；')}`)
+  }
+  err(path.join(TMP, 'unzip', 'nope.pawpack'), '找不到', '不存在')
+  err('relative/x.pawpack', '找不到', '相對路徑')
+  const txt = path.join(TMP, 'unzip', 'a.txt')
+  fs.writeFileSync(txt, 'x')
+  err(txt, '.pawpack', '副檔名不對')
+  const noPack = path.join(TMP, 'unzip', 'nopack.pawpack')
+  fs.writeFileSync(noPack, Z.createZip([{ name: 'a/readme.txt', data: Buffer.from('x') }, { name: 'b/readme.txt', data: Buffer.from('x') }]))
+  err(noPack, 'pack.json', '找不到 pack.json')
+  const evil = path.join(TMP, 'unzip', 'evil.pawpack')
+  fs.writeFileSync(evil, one('../evil.txt'))
+  err(evil, '打不開', '不安全的 zip')
+  const broken = path.join(TMP, 'unzip', 'broken.pawpack')
+  fs.writeFileSync(broken, fs.readFileSync(file).subarray(0, 2000))
+  err(broken, '打不開', '下載到一半的')
+  // 解開來是壞掉的造型包：照原本的檢查擋下來
+  const bad = path.join(TMP, 'unzip', 'bad.pawpack')
+  fs.writeFileSync(bad, Z.createZip([{ name: 'pack.json', data: Buffer.from('{"format":1,"id":"Bad Id"}') }]))
+  assert(!S.importPackPath(bad, ud).ok, '檢查沒過的不匯入')
+  assert(!fs.readdirSync(S.skinsDir(ud)).some((n) => n.startsWith('.')), '暫存資料夾都清掉了')
+}
+console.log('zip OK')
+
 // ---------------------------------------------------------------- 引擎：造型包的地圖能打、能探險、能存檔
 
 D.addPack(loaded.packs[0])

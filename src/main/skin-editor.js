@@ -11,7 +11,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { BrowserWindow, dialog, ipcMain, shell, screen } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, shell, screen } = require('electron')
 const skins = require('./skins')
 
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -84,7 +84,7 @@ function freeImagePath(dir, base, folder, ext = '.png') {
  *   titlebar    { colors: { light, dark }, height }，跟設定視窗一樣自己畫標題列
  *   state()     管理頁要的資料（main.js 的 skinsWindowState）
  *   update(patch)            改設定（hiddenMascots、hiddenRegions、disabledPacks），不合法回傳 false
- *   importSkin(parent)       匯入（跳出選資料夾），removeSkin(id, parent) 刪掉（先問一次）
+ *   importSkin(parent, file) 匯入（file 沒給就跳出選檔案的視窗；拖進來的有 file），removeSkin(id, parent) 刪掉（先問一次）
  *   openSkinsFolder()        在檔案總管打開裝造型包的資料夾
  *   relaunch()               重新啟動
  *   installExample(parent)   把範例造型包裝進來，exportExample(parent) 複製到選的地方
@@ -139,6 +139,8 @@ function createSkinEditor(opts) {
       },
     })
     win.setMenu(null)
+    // 檔案拖進視窗時 Electron 預設會把它當網頁打開：一律不換頁（拖曳匯入由畫面自己處理）
+    win.webContents.on('will-navigate', (e) => e.preventDefault())
     win.webContents.on('console-message', (_e, level, message, line, source) => {
       if (level >= 2) console.error(`[editor] ${source}:${line} ${message}`)
     })
@@ -308,20 +310,20 @@ function createSkinEditor(opts) {
   })
 
   // 匯出：把 skins 裡的造型包複製到選的地方（分享給別人、自己留一份備份）
+  // 匯出：存成一個 .pawpack（內容是 zip），可以直接傳給別人匯入；存的是磁碟上的，還沒儲存的修改不算。存好不打開檔案總管（使用者要的），畫面上寫存到哪裡
   ipcMain.handle('editor:export', async (e, id) => {
     if (!owns(e) || typeof id !== 'string' || !skins.PACK_ID.test(id) || !fs.existsSync(packDir(id))) return { ok: false }
-    const res = await dialog.showOpenDialog(parent(), { title: `選要把「${id}」匯出到哪裡（會在裡面建一個 ${id} 資料夾）`, properties: ['openDirectory', 'createDirectory'] })
-    if (res.canceled || !res.filePaths.length) return { ok: false, canceled: true }
-    const target = path.join(res.filePaths[0], id)
-    if (fs.existsSync(target)) return { ok: false, error: `那裡已經有「${id}」資料夾了，換個地方` }
-    if (path.resolve(target).toLowerCase().startsWith(path.resolve(skinsRoot()).toLowerCase() + path.sep)) return { ok: false, error: '要匯出到 Pawformance 的造型包資料夾外面' }
-    try {
-      fs.cpSync(packDir(id), target, { recursive: true, filter: (p) => !fs.lstatSync(p).isSymbolicLink() })
-    } catch (err) {
-      return { ok: false, error: `匯出失敗（${err.message}）` }
-    }
-    shell.showItemInFolder(path.join(target, 'pack.json'))
-    return { ok: true, dir: target }
+    const res = await dialog.showSaveDialog(parent(), {
+      title: `把「${id}」存成一個造型包檔案`,
+      defaultPath: path.join(app.getPath('documents'), `${id}${skins.PACK_EXT}`),
+      filters: [{ name: '爪印造型包', extensions: ['pawpack'] }],
+    })
+    if (res.canceled || !res.filePath) return { ok: false, canceled: true }
+    let file = res.filePath
+    if (path.extname(file).toLowerCase() !== skins.PACK_EXT) file += skins.PACK_EXT
+    if (path.resolve(file).toLowerCase().startsWith(path.resolve(skinsRoot()).toLowerCase() + path.sep)) return { ok: false, error: '要存到 Pawformance 的造型包資料夾外面' }
+    const r = skins.exportPackFile(id, opts.userData(), file)
+    return r
   })
 
   // 儲存：整份 pack.json 寫回去（先寫暫存檔再換名字，寫到一半失敗不會弄壞原本的），存完檢查一次；重新啟動才生效
@@ -529,11 +531,16 @@ function createSkinEditor(opts) {
     for (const k of ['hiddenMascots', 'hiddenRegions', 'disabledPacks']) if (k in patch) allowed[k] = patch[k]
     return { ok: opts.update(allowed), state: opts.state() }
   })
-  ipcMain.handle('skins:import', async (e) => {
-    if (!owns(e)) return { ok: false }
-    const r = await opts.importSkin(win)
+  // 匯入：按鈕跳出選檔案的視窗；拖進視窗的直接給路徑（.pawpack、.zip、pack.json 或資料夾，skins.importPackPath 會再檢查）
+  const doImport = async (file) => {
+    const r = await opts.importSkin(win, file)
     if (r.ok && r.id === editId()) closePack('匯入的造型包換掉了正在編的這一個')
     return { ...r, state: opts.state() }
+  }
+  ipcMain.handle('skins:import', (e) => (owns(e) ? doImport() : { ok: false }))
+  ipcMain.handle('skins:import-path', (e, file) => {
+    if (!owns(e) || typeof file !== 'string' || !path.isAbsolute(file)) return { ok: false }
+    return doImport(file)
   })
   ipcMain.handle('skins:remove', async (e, id) => {
     if (!owns(e) || typeof id !== 'string') return { ok: false }

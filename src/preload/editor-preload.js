@@ -1,7 +1,7 @@
 'use strict'
 
 // 造型包視窗（skin-editor.js）：畫面只拿得到這幾個功能，讀寫檔案都在主程序檢查
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 contextBridge.exposeInMainWorld('editorAPI', {
   current: () => ipcRenderer.invoke('editor:current'),
@@ -28,6 +28,8 @@ contextBridge.exposeInMainWorld('editorAPI', {
   onSkinsState: (cb) => ipcRenderer.on('skins:state', (_e, data) => cb(data)),
   updateSkins: (patch) => ipcRenderer.invoke('skins:update', patch),
   importSkin: () => ipcRenderer.invoke('skins:import'),
+  // 拖進視窗的檔案或資料夾：畫面拿不到路徑，在這裡換成路徑交給主程序（主程序會再檢查）
+  importDropped: (file) => ipcRenderer.invoke('skins:import-path', webUtils.getPathForFile(file)),
   installExample: () => ipcRenderer.invoke('skins:example-install'),
   exportExample: () => ipcRenderer.invoke('skins:example-export'),
   removeSkin: (id) => ipcRenderer.invoke('skins:remove', id),

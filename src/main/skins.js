@@ -13,6 +13,7 @@
 
 const fs = require('fs')
 const path = require('path')
+const zip = require('./zip')
 
 const FORMAT = 1
 const LIMITS = {
@@ -677,6 +678,73 @@ function importPack(src, userData) {
   }
 }
 
+/** 造型包檔案的副檔名（內容是 zip）；匯入時 .zip 也收。 */
+const PACK_EXT = '.pawpack'
+
+/**
+ * 匯入一個造型包：p 可以是 .pawpack／.zip 檔、資料夾裡的 pack.json，或整個資料夾（拖進視窗的）。
+ * .pawpack 和 .zip 先解到造型包資料夾裡的暫存資料夾（名字開頭是 .，不會被當成造型包讀），
+ * pack.json 在最外層或在唯一的一個資料夾裡（Windows 壓縮資料夾會多包一層）都可以，
+ * 之後跟匯入資料夾一樣交給 importPack 檢查和複製，暫存的最後刪掉。見 docs/skins.md「打包成一個檔案」。
+ */
+function importPackPath(p, userData) {
+  let st
+  try {
+    st = typeof p === 'string' && path.isAbsolute(p) ? fs.statSync(p) : null
+  } catch (_) {
+    st = null
+  }
+  if (!st) return { ok: false, errors: ['找不到這個檔案或資料夾'] }
+  if (st.isDirectory()) return importPack(p, userData)
+  const base = path.basename(p).toLowerCase()
+  if (base === 'pack.json') return importPack(path.dirname(p), userData)
+  if (!['.pawpack', '.zip'].includes(path.extname(base))) {
+    return { ok: false, errors: [`要選 ${PACK_EXT} 檔、.zip 檔，或造型包資料夾裡的 pack.json`] }
+  }
+  // 檔案本身：裡面的內容解開最多 50 MB，PNG、JPG 不會再壓小，檔案頂多比內容多一點點
+  if (st.size > LIMITS.packBytes + 1024 * 1024) return { ok: false, errors: [`檔案太大了（上限 ${LIMITS.packBytes / 1048576} MB）`] }
+
+  const tmp = path.join(skinsDir(userData), `.incoming-${Date.now()}-${process.pid}`)
+  try {
+    try {
+      zip.extractZip(fs.readFileSync(p), tmp, { files: LIMITS.files, bytes: LIMITS.packBytes })
+    } catch (e) {
+      if (e instanceof zip.ZipError) return { ok: false, errors: [`檔案打不開：${e.message}`] }
+      throw e
+    }
+    let root = tmp
+    if (!fs.existsSync(path.join(tmp, 'pack.json'))) {
+      const top = fs.readdirSync(tmp, { withFileTypes: true })
+      if (top.length === 1 && top[0].isDirectory() && fs.existsSync(path.join(tmp, top[0].name, 'pack.json'))) root = path.join(tmp, top[0].name)
+      else return { ok: false, errors: ['裡面找不到 pack.json（要放在最外層，或在唯一的一個資料夾裡）'] }
+    }
+    return importPack(root, userData)
+  } catch (e) {
+    return { ok: false, errors: [`匯入失敗（${e.message}）`] }
+  } finally {
+    try { fs.rmSync(tmp, { recursive: true, force: true }) } catch (_) { /* 清不掉就算了，下次啟動不會讀開頭是 . 的資料夾 */ }
+  }
+}
+
+/**
+ * 把裝好的造型包存成一個 .pawpack 檔（zip，pack.json 在最外層）。
+ * 先寫成暫存檔再改名，寫到一半失敗不會留下壞掉的檔案。
+ */
+function exportPackFile(id, userData, file) {
+  if (typeof id !== 'string' || !PACK_ID.test(id)) return { ok: false, error: '造型包的 id 不對' }
+  const src = path.join(skinsDir(userData), id)
+  if (!fs.existsSync(path.join(src, 'pack.json'))) return { ok: false, error: '找不到這個造型包' }
+  const tmp = `${file}.tmp-${process.pid}`
+  try {
+    fs.writeFileSync(tmp, zip.createZip(zip.folderEntries(src)))
+    renameRetry(tmp, file)
+    return { ok: true, file }
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }) } catch (_) { /* 清不掉就算了 */ }
+    return { ok: false, error: `匯出失敗（${e.message}）` }
+  }
+}
+
 /**
  * 改名（搬檔案、資料夾）。Windows 上剛寫好的檔案常被防毒、搜尋索引暫時抓著，改名會 EPERM／EBUSY／EACCES，
  * 等一下再試（最多大約 1 秒）。2026-12-07 測到：匯入 300 次大約失敗 3 次「複製失敗（EPERM … rename …）」。
@@ -734,6 +802,6 @@ function backgroundDataUrl(userData, packs, packId, file) {
 }
 
 module.exports = {
-  validatePack, loadPacks, importPack, removePack, renameRetry, sheetDataUrl, backgroundDataUrl, skinsDir, insideFolder, pngSize, jpgSize, imageSize,
+  validatePack, loadPacks, importPack, importPackPath, exportPackFile, PACK_EXT, removePack, renameRetry, sheetDataUrl, backgroundDataUrl, skinsDir, insideFolder, pngSize, jpgSize, imageSize,
   LIMITS, CHAR_ANIMS, ENEMY_ANIMS, FORMAT, PACK_ID, LOCAL_ID, LAYERS, RARITY_KEYS, AP_START, apToStart,
 }

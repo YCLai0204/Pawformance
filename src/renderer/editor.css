@@ -1024,3 +1024,41 @@ textarea.has-problem,
 .ed-flash {
   animation: ed-flash 1.4s ease-out;
 }
+
+/* 檔案拖進視窗時的提示：蓋住整個視窗，不擋滑鼠（放開由 editor.js 的 drop 處理） */
+.drop-hint {
+  position: fixed;
+  inset: 10px;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 3px dashed var(--accent);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+  pointer-events: none;
+}
+
+.drop-hint[hidden] {
+  display: none;
+}
+
+.drop-hint > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 18px 28px;
+  border-radius: 14px;
+  background: var(--card);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+}
+
+.drop-hint strong {
+  font-size: 18px;
+}
+
+.drop-hint span {
+  color: var(--muted);
+  font-size: 13px;
+}

@@ -1354,13 +1354,45 @@ function renderInstalled() {
   }
 }
 
-$('#skin-import').addEventListener('click', async () => {
-  const res = await api.importSkin()
+function showImportResult(res, note = '') {
   const out = $('#skin-result')
   if (!res || res.canceled) out.textContent = ''
-  else if (res.ok) out.textContent = `${res.replaced ? '換成新版的' : '匯入了'}「${(res.info && res.info.name) || res.id}」，重新啟動後生效。`
+  else if (res.ok) out.textContent = `${res.replaced ? '換成新版的' : '匯入了'}「${(res.info && res.info.name) || res.id}」，重新啟動後生效。${note}`
   else out.textContent = `沒有匯入：${(res.errors || []).slice(0, 3).join('；')}${(res.errors || []).length > 3 ? '（還有別的）' : ''}`
   if (res && res.state) setSkins(res.state)
+}
+$('#skin-import').addEventListener('click', async () => showImportResult(await api.importSkin()))
+
+// 把 .pawpack、.zip 或造型包資料夾拖進視窗（哪一頁都可以）：匯入，切到「已安裝的造型包」看結果
+// 只理會拖進來的是檔案的（拖文字、圖片元素不理）；dragenter／dragleave 會在每個子元素觸發，用計數判斷還在不在視窗裡
+let dragDepth = 0
+const hasFiles = (e) => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files')
+const dropHint = (on) => { $('#drop-hint').hidden = !on }
+document.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return
+  e.preventDefault()
+  dragDepth++
+  dropHint(true)
+})
+document.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return
+  e.preventDefault()
+  e.dataTransfer.dropEffect = 'copy'
+})
+document.addEventListener('dragleave', (e) => {
+  if (!hasFiles(e)) return
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (!dragDepth) dropHint(false)
+})
+document.addEventListener('drop', async (e) => {
+  e.preventDefault()
+  dragDepth = 0
+  dropHint(false)
+  const files = e.dataTransfer ? [...e.dataTransfer.files] : []
+  if (!files.length) return
+  showView('installed')
+  $('#skin-result').textContent = '匯入中'
+  showImportResult(await api.importDropped(files[0]), files.length > 1 ? '一次只匯入一個，其他的再拖一次。' : '')
 })
 $('#skin-folder').addEventListener('click', () => api.openSkinsFolder())
 
@@ -1484,8 +1516,8 @@ async function editPack(id, errBox) {
 async function exportPack(id, errBox) {
   const res = await api.exportPack(id)
   if (res && res.ok) {
-    if (errBox) errBox.textContent = `匯出到 ${res.dir}`
-    else setStatus(`匯出到 ${res.dir}`)
+    if (errBox) errBox.textContent = `存成 ${res.file}`
+    else setStatus(`存成 ${res.file}`)
   } else showError(res, errBox)
 }
 
