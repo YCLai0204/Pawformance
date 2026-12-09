@@ -241,33 +241,11 @@ function renderMetrics(m) {
   if (!m) return
   meter('cpu', m.cpu && m.cpu.load, m.cpu && m.cpu.temp)
   meter('gpu', m.gpu && m.gpu.load, m.gpu && m.gpu.temp)
-  const net = m.net || {}
-  $('#net-value').textContent =
-    net.down == null && net.up == null ? 'N/A' : `↓ ${speed(net.down)}　↑ ${speed(net.up)}`
+  $('#net-value').textContent = window.NetSpeed.formatNet(m.net)
   if (state) {
     state.metrics = m
     renderHello() // 打招呼的心情跟著負載變
   }
-}
-
-/** 每秒幾個位元組 → 「3.2 Mbps」。用位元（×8）和 1000 進位，跟電信方案、工作管理員的單位一樣。 */
-function speed(bytes) {
-  if (bytes == null || Number.isNaN(bytes)) return 'N/A'
-  const units = ['bps', 'Kbps', 'Mbps', 'Gbps']
-  let v = Math.max(0, bytes) * 8
-  let i = 0
-  while (v >= 1000 && i < units.length - 1) {
-    v /= 1000
-    i++
-  }
-  // 小於 10 才留一位小數，大的數字小數點只會一直跳
-  let text = i === 0 || v >= 10 ? String(Math.round(v)) : v.toFixed(1)
-  if (text === '1000' && i < units.length - 1) {
-    // 999.6 四捨五入會變成 1000，直接進到下一個單位
-    text = '1.0'
-    i++
-  }
-  return `${text} ${units[i]}`
 }
 
 function meter(id, load, temp) {

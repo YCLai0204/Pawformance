@@ -345,7 +345,7 @@ const GUEST_PARAMS = new URLSearchParams(location.search)
 const GUEST = GUEST_PARAMS.get('guest')
 const GUEST_SLOT = GUEST ? (Number(GUEST_PARAMS.get('slot')) + 0.5) / Number(GUEST_PARAMS.get('slots')) : null
 
-let config = { source: 'cpu', showLabel: true, scale: 1, mascot: GUEST || 'crab', roamScreen: false, perchWindows: true }
+let config = { source: 'cpu', showLabel: true, labelCpu: true, labelGpu: true, labelTemp: true, labelDown: false, labelUp: false, scale: 1, mascot: GUEST || 'crab', roamScreen: false, perchWindows: true }
 
 /** 主程序送來的設定；客人要蓋掉牠自己的那幾項。 */
 function withGuest(c) {
@@ -3038,21 +3038,13 @@ function setLabelVisible(v) {
 
 function updateLabel() {
   const show = config.showLabel || pinned || hovering
-  if (!show) {
+  const text = show ? labelText() : ''
+  if (!text) {
+    // 設定裡標籤的項目全部關掉，就算滑鼠移上來也沒東西可以顯示
     setLabelVisible(false)
     return
   }
 
-  const cpu = metrics.cpu || {}
-  const gpu = metrics.gpu || {}
-  const parts = [`CPU ${fmt(cpu.load, '%')}${has(cpu.temp) ? ` ${fmt(cpu.temp, '°')}` : ''}`]
-  if (has(gpu.load)) {
-    parts.push(`GPU ${fmt(gpu.load, '%')}${has(gpu.temp) ? ` ${fmt(gpu.temp, '°')}` : ''}`)
-  } else if (has(gpu.temp)) {
-    parts.push(`GPU ${fmt(gpu.temp, '°')}`)
-  }
-
-  const text = parts.join('　')
   if (labelState.text !== text) {
     labelState.text = text
     label.textContent = text
@@ -3077,6 +3069,29 @@ function updateLabel() {
     label.style.transform = transform
   }
   setLabelVisible(true)
+}
+
+/**
+ * 數值標籤的文字，項目照設定視窗「標籤上顯示」選的。
+ * 溫度讀不到就不顯示；GPU 使用率讀不到（沒有計數器的電腦）就不顯示，不會一直掛著 N/A。
+ */
+function labelText() {
+  const cpu = metrics.cpu || {}
+  const gpu = metrics.gpu || {}
+  const part = (name, showLoad, load, temp) => {
+    const bits = []
+    if (showLoad) bits.push(fmt(load, '%'))
+    if (config.labelTemp && has(temp)) bits.push(fmt(temp, '°'))
+    return bits.length ? `${name} ${bits.join(' ')}` : null
+  }
+  const parts = [
+    part('CPU', config.labelCpu, cpu.load, cpu.temp),
+    part('GPU', config.labelGpu && has(gpu.load), gpu.load, gpu.temp),
+  ]
+  const net = metrics.net || {}
+  if (config.labelDown) parts.push(`↓ ${window.NetSpeed.formatNetSpeed(net.down)}`)
+  if (config.labelUp) parts.push(`↑ ${window.NetSpeed.formatNetSpeed(net.up)}`)
+  return parts.filter(Boolean).join('　')
 }
 
 /** 數值標籤要放的位置：x 是中心，y 是上緣（倒掛在天花板時放在身體下面，其他時候放在身體上面）。 */

@@ -60,6 +60,11 @@ const BAR_HEIGHT = 360 // 視窗高度：吉祥物 + 上方的數值氣泡 + 被
 const DEFAULTS = {
   source: 'cpu',          // 'cpu' | 'gpu' | 'max'
   showLabel: true,
+  labelCpu: true,         // 數值標籤上要顯示哪些：CPU 使用率、GPU 使用率、溫度、下載速度、上傳速度
+  labelGpu: true,
+  labelTemp: true,
+  labelDown: false,
+  labelUp: false,
   scale: 1,
   displayId: null,        // null = 主螢幕
   startOnLogin: false,
@@ -179,6 +184,11 @@ const SETTING_RULES = {
   sleepIdle: isBool,
   mousePlay: isBool,
   showLabel: isBool,
+  labelCpu: isBool,
+  labelGpu: isBool,
+  labelTemp: isBool,
+  labelDown: isBool,
+  labelUp: isBool,
   showCrab: isBool,
   showTray: isBool,
   startOnLogin: isBool,

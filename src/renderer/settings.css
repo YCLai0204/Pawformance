@@ -786,6 +786,14 @@ h2 {
   font-weight: 600;
 }
 
+/* 一組小開關排成兩欄（數值標籤上顯示哪些） */
+.check-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 16px;
+  padding-left: 4px;
+}
+
 .check small {
   color: var(--muted);
   font-size: 12px;

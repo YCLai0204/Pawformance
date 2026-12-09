@@ -150,17 +150,10 @@
       </section>
     </div>
 
-    <!-- 系統：顯示、效能、開機啟動、離開 -->
+    <!-- 系統：顯示、數值標籤、效能、開機啟動、離開 -->
     <div class="panel" role="tabpanel" id="panel-system" aria-labelledby="tab-system" data-panel="system" hidden>
       <section class="card">
         <h2><span class="h-icon" aria-hidden="true">🖼️</span>顯示</h2>
-        <label class="check">
-          <input type="checkbox" data-key="showLabel" />
-          <span>
-            <strong>一直顯示數值標籤</strong>
-            <small>關掉的話，滑鼠移到吉祥物身上才會出現</small>
-          </span>
-        </label>
         <label class="check">
           <input type="checkbox" data-key="showCrab" />
           <span>
@@ -175,6 +168,42 @@
             <small id="showTray-note"></small>
           </span>
         </label>
+      </section>
+
+      <section class="card">
+        <h2><span class="h-icon" aria-hidden="true">🏷️</span>數值標籤</h2>
+        <label class="check">
+          <input type="checkbox" data-key="showLabel" />
+          <span>
+            <strong>一直顯示數值標籤</strong>
+            <small>關掉的話，滑鼠移到吉祥物身上才會出現</small>
+          </span>
+        </label>
+        <div class="field" role="group" aria-labelledby="label-items-label">
+          <span class="row-label" id="label-items-label">標籤上顯示</span>
+          <div class="check-grid">
+            <label class="check">
+              <input type="checkbox" data-key="labelCpu" />
+              <span><strong>CPU 使用率</strong></span>
+            </label>
+            <label class="check">
+              <input type="checkbox" data-key="labelGpu" />
+              <span><strong>GPU 使用率</strong></span>
+            </label>
+            <label class="check">
+              <input type="checkbox" data-key="labelTemp" />
+              <span><strong>溫度</strong></span>
+            </label>
+            <label class="check">
+              <input type="checkbox" data-key="labelDown" />
+              <span><strong>下載速度</strong></span>
+            </label>
+            <label class="check">
+              <input type="checkbox" data-key="labelUp" />
+              <span><strong>上傳速度</strong></span>
+            </label>
+          </div>
+        </div>
       </section>
 
       <section class="card">
@@ -277,6 +306,7 @@
   <script src="salmon.js"></script>
   <script src="dolphin.js"></script>
   <script src="skin-art.js"></script>
+  <script src="netspeed.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

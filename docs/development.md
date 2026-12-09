@@ -96,6 +96,7 @@ src/
     holiday.js     台灣節日（農曆）的判斷、帽子和黑熊的節日點心
     keyboard.js    打字時變出來的小鍵盤（每種吉祥物共用）、變出來時的那團煙
     paw.js         兩個小腳掌：exe 圖示和設定視窗的工作列圖示
+    netspeed.js    網速的顯示方式（Kbps / Mbps），吉祥物的數值標籤和設定視窗最上面共用
     app.js         動作邏輯（爬、飛、游三套）、小動作、彩蛋、數值標籤、滑鼠命中判定
     settings.html  設定視窗（settings.css、settings.js、theme.js）
     adventure.html 冒險視窗（adventure.css 疊在 settings.css 上、adventure.js）
@@ -144,7 +145,9 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 | **GPU 使用率** | ① `nvidia-smi`（有 N 卡就用）<br>② LibreHardwareMonitor 的 WMI<br>③ Windows 內建的 `GPU Engine` 效能計數器 | ✅ Win10/11 幾乎都有第 ③ 層，NVIDIA / AMD / Intel 通吃 |
 | **CPU 溫度** | ① LibreHardwareMonitor 的 WMI<br>② ACPI 熱區 `MSAcpi_ThermalZoneTemperature` | ⚠️ 見下方說明 |
 | **GPU 溫度** | ① `nvidia-smi`<br>② LibreHardwareMonitor 的 WMI | ✅ N 卡沒問題，其他卡見下方說明 |
-| **網速** | `Get-NetAdapterStatistics` 累計收發的位元組數，跟上一輪相減再除以經過的時間 | ✅ Win8 以後都有；只在設定視窗最上面顯示，吉祥物不跟著動 |
+| **網速** | `Get-NetAdapterStatistics` 累計收發的位元組數，跟上一輪相減再除以經過的時間 | ✅ Win8 以後都有；顯示在設定視窗最上面，數值標籤要自己打開；吉祥物不跟著動 |
+
+吉祥物的數值標籤上要放哪些在「系統 → 數值標籤 → 標籤上顯示」選（`labelCpu`、`labelGpu`、`labelTemp`、`labelDown`、`labelUp`），預設跟以前一樣是 CPU、GPU、溫度，下載、上傳速度要自己打開；溫度讀不到、GPU 使用率讀不到時那一項直接省略。全部關掉的話滑鼠移上去也不會出現標籤。
 
 網速只算實體網卡（`Get-NetAdapter -Physical` 裡連著的有線、Wi-Fi），VirtualBox、Hyper-V、VPN 這類虛擬網卡不算，不然同一份流量會被算兩次。有哪些網卡連著 30 秒查一次就好（約 20 ms），每一輪只讀統計數字。網卡換了或計數器歸零（停用再啟用網卡）那一輪不顯示，下一輪就恢復；沒有連著的網卡就顯示 N/A。顯示的單位是位元（×8）、1000 進位的 Kbps / Mbps，跟電信方案和工作管理員一樣；這是「現在實際在傳多少」，不是方案最快能跑多少（那要連到外面測速，app 不連網所以不做）。只問 Windows 網卡的統計數字，不會自己連到任何地方。
 
