@@ -98,7 +98,16 @@ src/
     paw.js         兩個小腳掌：exe 圖示和設定視窗的工作列圖示
     history-chart.js 設定視窗「監控」分頁的負載歷史小折線圖（最近 5 分鐘、滑鼠移上去看每一秒）
     format.js      網速（Kbps / Mbps）、記憶體大小（GB）、電池的寫法，吉祥物的數值標籤、設定視窗、小圖示的提示共用（主程序 require 這一份）
-    app.js         動作邏輯（爬、飛、游三套）、小動作、彩蛋、數值標籤、滑鼠命中判定
+    app-*.js、app.js  桌面上的吉祥物，index.html 照下面的順序載入、共用同一個最外層（不是模組）：
+      app-defs.js  吉祥物清單（MASCOT_DEFS）、造型包的角色、共用常數和目前的狀態
+      app-loop.js  尺寸、主迴圈、回報吉祥物附近的範圍
+      app-crawl.js 爬行類（螃蟹、黑熊、穿山甲）
+      app-fly.js   飛行類（小鳥、黑面琵鷺）
+      app-swim.js  游泳類（綠蠵龜、鮭魚、白海豚）、泡泡
+      app-draw.js  畫面、數值標籤
+      app-eggs.js  彩蛋、黑熊吃鮭魚、動物之間的互動
+      app-fun.js   打字時拍鍵盤、睡覺、冒險的桌面提示、跟滑鼠玩
+      app.js       滑鼠命中判定、主程序來的資料；事件和主迴圈在這個檔案最後才開始
     settings.html  設定視窗（settings.css、settings.js、theme.js）
     adventure.html 冒險視窗（adventure.css 疊在 settings.css 上、adventure.js）
     editor.html    造型包視窗：管理和編輯器（editor.css 疊在 settings.css 上、editor.js；角色、地圖的表單在 editor-forms.js）
@@ -118,6 +127,8 @@ build/
 docs/              說明文件與 README 用的圖片（不會被打包進 exe）
 examples/skins/example/  範例造型包（npm run example-pack 產生，會打包進 exe 的 resources\example-skin）
 ```
+
+吉祥物視窗的程式在 2026-12-09 從一個 5000 多行的 app.js 照原本的分段切開，內容和順序都沒變。文件和註解裡寫「app.js 的 某某」指的是這一組檔案。載入時馬上執行的程式只能用到前面檔案的東西；切開時用 TypeScript 的解析器（node_modules 裡有）檢查過每一句，之後要搬動程式也照這個原則。
 
 ---
 
