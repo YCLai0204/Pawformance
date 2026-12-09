@@ -233,12 +233,15 @@ h1 {
   margin-left: 2px;
 }
 
+/* 角色名字很長時換到第二行，不截成「…」；「嗨～我是誰，」和後半句各自不拆開，從逗號後面換行 */
 #hello-line {
   color: var(--muted);
   font-size: 12.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+}
+
+#hello-line > span {
+  display: inline-block;
+  max-width: 100%;
 }
 
 /* 右上角：明亮 / 黑暗 / 跟著 Windows */
@@ -396,6 +399,21 @@ h1 {
   font-weight: 700;
 }
 
+/* 卡片裡的數值列：名稱跟其他分頁的項目名稱同一種字（粗體、一般顏色）；最上面那兩條小的維持淡色小字 */
+.card .meter-name {
+  color: var(--text);
+  font-size: inherit;
+  font-weight: 600;
+}
+
+/* 數值列的說明：在名稱底下、圖的上面，跟開關底下的小字一樣 */
+.meter-desc {
+  grid-column: 1 / -1;
+  color: var(--muted);
+  font-size: 12px;
+  text-wrap: pretty;
+}
+
 .meter-value {
   font-variant-numeric: tabular-nums;
   font-weight: 700;
@@ -521,7 +539,7 @@ h2 {
 
 .mascot-group {
   display: grid;
-  grid-template-columns: 34px repeat(3, 1fr);
+  grid-template-columns: 44px repeat(3, 1fr);
   gap: 6px;
   align-items: stretch;
 }
@@ -537,14 +555,14 @@ h2 {
   border-top: none;
 }
 
+/* 分類名稱：橫著寫的小標題 */
 .mascot-group-name {
   align-self: center;
-  justify-self: center;
+  justify-self: start;
   font-size: 12px;
   font-weight: 700;
   color: var(--muted);
-  writing-mode: vertical-rl;
-  letter-spacing: 4px;
+  white-space: nowrap;
 }
 
 .mascot {
@@ -894,6 +912,7 @@ h2 {
 .check small {
   color: var(--muted);
   font-size: 12px;
+  text-wrap: pretty;
 }
 
 /* 附屬在上一個開關底下的選項 */
@@ -901,10 +920,12 @@ h2 {
   margin-left: 50px;
 }
 
+/* 說明文字換行時避免最後一行只剩一兩個字 */
 .hint {
   font-size: 12px;
   color: var(--muted);
   white-space: pre-line;
+  text-wrap: pretty;
 }
 
 /* 收起來的長說明（例如繪圖方式要選哪一種） */

@@ -112,6 +112,7 @@
           <span>
             <strong>打字時拍鍵盤</strong>
             <small>一直打字的時候，變出一個鍵盤跟著亂拍</small>
+            <small>只數按了幾下，不會記錄按了哪些鍵</small>
           </span>
         </label>
         <label class="check">
@@ -126,9 +127,9 @@
           <span>
             <strong>跟滑鼠玩</strong>
             <small>看影片、寫文件時，偶爾追著游標撲一下；玩遊戲時不會</small>
+            <small>不會移動游標，也不會擋到點擊</small>
           </span>
         </label>
-        <p class="hint">拍鍵盤只數按了幾下，不會記錄按了哪些鍵；跟滑鼠玩不會移動游標，也不會擋到點擊。</p>
       </section>
 
       <section class="card">
@@ -137,17 +138,18 @@
           <input type="checkbox" data-key="rpgEnabled" />
           <span>
             <strong>冒險模式</strong>
-            <small>桌面上的吉祥物在背景慢慢升級、打怪，閒著的夥伴去探險挖寶；關掉就完全不跑</small>
+            <small>桌面上的吉祥物在背景慢慢升級、打怪，閒著的夥伴去探險挖寶</small>
+            <small>打字、玩遊戲時經驗漲比較快，一樣只數按了幾下</small>
+            <small>程式關著時不會成長；關掉這個就完全不跑</small>
           </span>
         </label>
         <div class="buttons">
           <button type="button" class="btn" id="open-adventure">打開冒險視窗</button>
         </div>
-        <p class="hint">打字、玩遊戲時經驗漲比較快，一樣只數按了幾下；程式關著的時候不會成長。</p>
       </section>
     </div>
 
-    <!-- 監控：使用率、網路、電池、最吃 CPU 的程式，和最近 5 分鐘的負載歷史圖 -->
+    <!-- 監控：使用率、網路、電池、最吃 CPU 的程式和最近 5 分鐘的負載歷史圖；最後是歷史圖、吉祥物數值標籤要顯示什麼 -->
     <div class="panel" role="tabpanel" id="panel-monitor" aria-labelledby="tab-monitor" data-panel="monitor" hidden>
       <section class="card">
         <h2><span class="h-icon" aria-hidden="true">📊</span>使用率</h2>
@@ -171,6 +173,10 @@
           <span class="meter-value" id="m-vram-value">—</span>
           <canvas class="spark" id="vram-spark" aria-label="顯示卡記憶體使用率最近 5 分鐘的變化" role="img"></canvas>
         </div>
+        <div class="row">
+          <span class="hint">CPU、GPU 後面是溫度，有些電腦讀不到</span>
+          <button type="button" class="btn small" id="temp-help">為什麼讀不到溫度</button>
+        </div>
       </section>
 
       <section class="card">
@@ -181,9 +187,9 @@
             <span class="line-key key-down" aria-hidden="true"></span><span id="net-down">—</span>
             <span class="line-key key-up" aria-hidden="true"></span><span id="net-up"></span>
           </span>
+          <small class="meter-desc">有線、Wi-Fi 每秒下載和上傳的量，單位跟電信方案一樣是 Mbps</small>
           <canvas class="spark spark-net" id="net-spark" aria-label="網路下載、上傳速度最近 5 分鐘的變化" role="img"></canvas>
         </div>
-        <p class="hint">實體網卡（有線、Wi-Fi）現在每秒下載和上傳的量，單位跟電信方案一樣是 Mbps</p>
       </section>
 
       <section class="card" id="battery-card" hidden>
@@ -196,44 +202,22 @@
 
       <section class="card">
         <h2><span class="h-icon" aria-hidden="true">🔥</span>最吃 CPU 的程式</h2>
+        <p class="hint">最近幾秒用最多 CPU 的程式，同名的加在一起（例如瀏覽器的分頁）</p>
         <ol class="top-list" id="top-list"></ol>
-        <p class="hint">最近幾秒用最多 CPU 的程式，同名的加在一起（例如瀏覽器的很多個分頁）</p>
       </section>
-    </div>
-
-    <!-- 系統：顯示、數值標籤、效能、開機啟動、離開 -->
-    <div class="panel" role="tabpanel" id="panel-system" aria-labelledby="tab-system" data-panel="system" hidden>
       <section class="card">
-        <h2><span class="h-icon" aria-hidden="true">🖼️</span>顯示</h2>
-        <label class="check">
-          <input type="checkbox" data-key="showCrab" />
-          <span>
-            <strong>在桌面顯示吉祥物</strong>
-            <small id="showCrab-note"></small>
-          </span>
-        </label>
-        <label class="check">
-          <input type="checkbox" data-key="showTray" />
-          <span>
-            <strong>在右下角顯示小圖示</strong>
-            <small id="showTray-note"></small>
-          </span>
-        </label>
+        <h2><span class="h-icon" aria-hidden="true">🏷️</span>顯示方式</h2>
         <label class="check">
           <input type="checkbox" data-key="showHistory" />
           <span>
-            <strong>在「監控」分頁顯示負載歷史圖</strong>
-            <small>每一項底下畫最近 5 分鐘的變化，滑鼠移上去看每一秒的數字</small>
+            <strong>負載歷史圖</strong>
+            <small>每一項底下畫最近 5 分鐘的變化，滑鼠移上去看數字</small>
           </span>
         </label>
-      </section>
-
-      <section class="card">
-        <h2><span class="h-icon" aria-hidden="true">🏷️</span>數值標籤</h2>
         <label class="check">
           <input type="checkbox" data-key="showLabel" />
           <span>
-            <strong>一直顯示數值標籤</strong>
+            <strong>一直顯示吉祥物的數值標籤</strong>
             <small>關掉的話，滑鼠移到吉祥物身上才會出現</small>
           </span>
         </label>
@@ -273,8 +257,29 @@
               <span><strong>上傳速度</strong></span>
             </label>
           </div>
-          <small class="hint" id="label-items-note">溫度、顯示卡記憶體、電池讀不到的電腦不會顯示（例如桌機沒有電池、內顯沒有自己的記憶體）</small>
+          <small class="hint" id="label-items-note">讀不到的不會顯示（例如桌機沒有電池、內顯沒有自己的記憶體）</small>
         </div>
+      </section>
+    </div>
+
+    <!-- 系統：顯示、效能、開機啟動、離開 -->
+    <div class="panel" role="tabpanel" id="panel-system" aria-labelledby="tab-system" data-panel="system" hidden>
+      <section class="card">
+        <h2><span class="h-icon" aria-hidden="true">🖼️</span>顯示</h2>
+        <label class="check">
+          <input type="checkbox" data-key="showCrab" />
+          <span>
+            <strong>在桌面顯示吉祥物</strong>
+            <small id="showCrab-note"></small>
+          </span>
+        </label>
+        <label class="check">
+          <input type="checkbox" data-key="showTray" />
+          <span>
+            <strong>在右下角顯示小圖示</strong>
+            <small id="showTray-note"></small>
+          </span>
+        </label>
       </section>
 
       <section class="card">
@@ -298,7 +303,7 @@
       </section>
 
       <section class="card">
-        <h2><span class="h-icon" aria-hidden="true">🔧</span>其他</h2>
+        <h2><span class="h-icon" aria-hidden="true">🚪</span>啟動與離開</h2>
         <label class="check">
           <input type="checkbox" data-key="startOnLogin" />
           <span>
@@ -307,7 +312,6 @@
           </span>
         </label>
         <div class="buttons">
-          <button type="button" class="btn" id="temp-help">溫度顯示 N/A？</button>
           <button type="button" class="btn danger" id="quit">離開程式</button>
         </div>
       </section>

@@ -152,7 +152,7 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 | **最吃 CPU 的程式** | `Process` 計數器的 `% Processor Time`（每個程式累計用了多少 CPU 時間），跟上一輪相減 | ✅ 所有電腦都可以，系統服務也算得到 |
 | **網速** | `Get-NetAdapterStatistics` 累計收發的位元組數，跟上一輪相減再除以經過的時間 | ✅ Win8 以後都有；顯示在設定視窗的「監控」分頁、小圖示的提示，數值標籤要自己打開；吉祥物不跟著動 |
 
-吉祥物的數值標籤上要放哪些在「系統 → 數值標籤 → 標籤上顯示」選（`labelCpu`、`labelGpu`、`labelMem`、`labelVram`、`labelTemp`、`labelBattery`、`labelDown`、`labelUp`），預設跟以前一樣是 CPU、GPU、溫度，其他要自己打開；溫度、GPU 使用率、顯示卡記憶體、電池讀不到時那一項直接省略。全部關掉的話滑鼠移上去也不會出現標籤。
+吉祥物的數值標籤上要放哪些在「監控 → 顯示方式 → 標籤上顯示」選（`labelCpu`、`labelGpu`、`labelMem`、`labelVram`、`labelTemp`、`labelBattery`、`labelDown`、`labelUp`），預設跟以前一樣是 CPU、GPU、溫度，其他要自己打開；溫度、GPU 使用率、顯示卡記憶體、電池讀不到時那一項直接省略。全部關掉的話滑鼠移上去也不會出現標籤。
 
 網速只算實體網卡（`Get-NetAdapter -Physical` 裡連著的有線、Wi-Fi），VirtualBox、Hyper-V、VPN 這類虛擬網卡不算，不然同一份流量會被算兩次。有哪些網卡連著 30 秒查一次就好（約 20 ms），每一輪只讀統計數字。網卡換了或計數器歸零（停用再啟用網卡）那一輪不顯示，下一輪就恢復；沒有連著的網卡就顯示 N/A。顯示的單位是位元（×8）、1000 進位的 Kbps / Mbps，跟電信方案和工作管理員一樣；這是「現在實際在傳多少」，不是方案最快能跑多少（那要連到外面測速，app 不連網所以不做）。只問 Windows 網卡的統計數字，不會自己連到任何地方。
 
@@ -166,7 +166,7 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 
 設定視窗最上面只放 CPU、GPU 兩條長條，其他數值（記憶體、顯示卡記憶體、網路、電池、最吃 CPU 的程式）和歷史圖都在「監控」分頁（使用者覺得全部擠在最上面太亂）。只有切到監控分頁時才畫圖。
 
-負載歷史圖：main.js 的 `recordHistory` 每秒記一個點（CPU、GPU、記憶體、顯示卡記憶體的 %，下載、上傳的位元組數），只留 5 分鐘；設定視窗關著也照記，打開時用 `settings:history` 拿全部，之後每秒收 `settings:history-point`。畫法在 `history-chart.js`：百分比的圖固定 0～100%，網路的高度跟著這 5 分鐘最快的那一秒取到 1、2、5、10 開頭的 Mbps（最少 1 Mbps），左上角寫刻度；兩個點隔超過 4 秒（電腦睡眠、探測程式重開）就斷開；讀不到的（null）也斷開。顏色是 settings.css 的 `--spark-1`（藍，單條線和下載）、`--spark-2`（橘，上傳），明亮和黑暗各一組，用色盲模擬驗過分得開；網速數字前面有同色的短線，看得出哪條是下載、哪條是上傳。設定 `showHistory`（系統 → 顯示，預設打開）關掉時監控分頁只剩數字，主程序照記。
+負載歷史圖：main.js 的 `recordHistory` 每秒記一個點（CPU、GPU、記憶體、顯示卡記憶體的 %，下載、上傳的位元組數），只留 5 分鐘；設定視窗關著也照記，打開時用 `settings:history` 拿全部，之後每秒收 `settings:history-point`。畫法在 `history-chart.js`：百分比的圖固定 0～100%，網路的高度跟著這 5 分鐘最快的那一秒取到 1、2、5、10 開頭的 Mbps（最少 1 Mbps），左上角寫刻度；兩個點隔超過 4 秒（電腦睡眠、探測程式重開）就斷開；讀不到的（null）也斷開。顏色是 settings.css 的 `--spark-1`（藍，單條線和下載）、`--spark-2`（橘，上傳），明亮和黑暗各一組，用色盲模擬驗過分得開；網速數字前面有同色的短線，看得出哪條是下載、哪條是上傳。設定 `showHistory`（監控 → 顯示方式，預設打開）關掉時監控分頁只剩數字，主程序照記。
 
 小圖示的提示最多 127 個字（Windows 的限制），放不下時從最後一行（最吃 CPU 的程式）開始省略；文字沒變就不重設。
 
@@ -253,7 +253,8 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 
 ## 設定視窗
 
-- 分成「吉祥物 / 小動作 / 系統」三頁（開發時多一頁「測試」），會記住上次開的是哪一頁
+- 分成「吉祥物 / 小動作 / 監控 / 系統」四頁（開發時多一頁「測試」），會記住上次開的是哪一頁；跟數字有關的（即時數值、歷史圖、數值標籤、溫度讀不到的說明）都在監控，系統只放顯示、效能、開機和離開
+- 說明文字放在那個項目底下（開關名稱下面的小字，一行說一件事），不在卡片最後放一整段
 - 角色縮圖用各自畫法的 `renderIcon` 畫，所以 `settings.html` 也要載入每支畫法；CSP 因此加上 `img-src data:`
 - 明亮 / 黑暗 / 跟著 Windows：選擇存在設定視窗的 `localStorage`，`theme.js` 在 `<head>` 裡先套上 `<html data-theme>`，畫面出來前就決定好顏色；顏色都是 `settings.css` 裡 `:root` 的變數
 - 標題列用 Electron 的 `titleBarOverlay`：Windows 的標題列藏起來，最上面那條是自己畫的，右上角的縮小、關閉按鈕是 Windows 蓋上來的，顏色由主程序跟著設定視窗的明亮 / 黑暗換（`settings:titlebar`），視窗沒在使用時變淡

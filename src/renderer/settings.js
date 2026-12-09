@@ -419,7 +419,16 @@ function renderHello() {
     : load < 25 ? '電腦很悠閒，我也慢慢晃～'
       : load < 70 ? '電腦在忙，我也跟著跑！'
         : '電腦好忙…我快跑不動了 💦'
-  $('#hello-line').textContent = `嗨～我是${name}，${mood}`
+  // 兩段各自不拆開：放不下的時候從逗號後面換行（每次數值更新都會進來，字一樣就不動）
+  const line = $('#hello-line')
+  const texts = [`嗨～我是${name}，`, mood]
+  if (line.textContent === texts.join('')) return
+  const parts = texts.map((text) => {
+    const span = document.createElement('span')
+    span.textContent = text
+    return span
+  })
+  line.replaceChildren(...parts)
 }
 
 // ---------------------------------------------------------------- 明亮／黑暗模式
