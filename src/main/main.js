@@ -94,6 +94,8 @@ const STATIC_TRAY_MASCOTS = MASCOTS.filter((id) => id !== 'crab' && id !== 'bird
 
 // 冒險模式的資料（地圖、每隻屬於哪張地圖），關掉角色、地圖的時候要用
 const D = require('../renderer/rpg-data')
+// 網速顯示成 Kbps / Mbps（右下角小圖示的提示用，跟設定視窗、數值標籤同一份）
+const NetSpeed = require('../renderer/netspeed')
 
 /** 造型包的角色（id 是「造型包 id:角色 id」）。 */
 const isPackMascot = (id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}:[a-z0-9][a-z0-9_-]{0,39}$/.test(id)
@@ -1533,7 +1535,8 @@ if (!app.requestSingleInstanceLock()) {
       if (tray) {
         tray.setToolTip(
           `CPU ${fmt(state.cpu.load, '%')}  ${fmt(state.cpu.temp, '°C')}\n` +
-          `GPU ${fmt(state.gpu.load, '%')}  ${fmt(state.gpu.temp, '°C')}`
+          `GPU ${fmt(state.gpu.load, '%')}  ${fmt(state.gpu.temp, '°C')}\n` +
+          `網路 ${NetSpeed.formatNet(state.net)}`
         )
       }
     })

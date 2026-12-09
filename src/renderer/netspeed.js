@@ -1,7 +1,8 @@
 'use strict'
 
 /**
- * 網速的顯示方式，吉祥物的數值標籤和設定視窗最上面共用（掛在 window.NetSpeed）。
+ * 網速的顯示方式，吉祥物的數值標籤、設定視窗最上面、右下角小圖示的提示共用。
+ * 主程序（require）和視窗（<script>，掛在 window.NetSpeed）用同一份。
  * 探測程式給的是每秒幾個位元組；顯示成位元（×8）、1000 進位的 Kbps / Mbps，跟電信方案、工作管理員的單位一樣。
  */
 ;(function (root, factory) {
