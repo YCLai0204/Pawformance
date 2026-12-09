@@ -60,9 +60,12 @@ const BAR_HEIGHT = 360 // 視窗高度：吉祥物 + 上方的數值氣泡 + 被
 const DEFAULTS = {
   source: 'cpu',          // 'cpu' | 'gpu' | 'max'
   showLabel: true,
-  labelCpu: true,         // 數值標籤上要顯示哪些：CPU 使用率、GPU 使用率、溫度、下載速度、上傳速度
+  labelCpu: true,         // 數值標籤上要顯示哪些：CPU、GPU 使用率、記憶體、顯示卡記憶體、溫度、電池、下載、上傳速度
   labelGpu: true,
+  labelMem: false,
+  labelVram: false,
   labelTemp: true,
+  labelBattery: false,
   labelDown: false,
   labelUp: false,
   scale: 1,
@@ -94,8 +97,8 @@ const STATIC_TRAY_MASCOTS = MASCOTS.filter((id) => id !== 'crab' && id !== 'bird
 
 // 冒險模式的資料（地圖、每隻屬於哪張地圖），關掉角色、地圖的時候要用
 const D = require('../renderer/rpg-data')
-// 網速顯示成 Kbps / Mbps（右下角小圖示的提示用，跟設定視窗、數值標籤同一份）
-const NetSpeed = require('../renderer/netspeed')
+// 網速、記憶體大小、電池的寫法（右下角小圖示的提示用，跟設定視窗、數值標籤同一份）
+const Format = require('../renderer/format')
 
 /** 造型包的角色（id 是「造型包 id:角色 id」）。 */
 const isPackMascot = (id) => typeof id === 'string' && /^[a-z0-9][a-z0-9-]{0,31}:[a-z0-9][a-z0-9_-]{0,39}$/.test(id)
@@ -188,7 +191,10 @@ const SETTING_RULES = {
   showLabel: isBool,
   labelCpu: isBool,
   labelGpu: isBool,
+  labelMem: isBool,
+  labelVram: isBool,
   labelTemp: isBool,
+  labelBattery: isBool,
   labelDown: isBool,
   labelUp: isBool,
   showCrab: isBool,
@@ -971,6 +977,7 @@ function applyTrayMascot() {
 
 function createTray() {
   lastIconLoad = -1
+  lastTrayTip = null
   tray = new Tray(trayImage(bucketOf(currentLoad)))
   tray.setToolTip(APP_LABEL)
   tray.setContextMenu(buildMenu())
@@ -1526,18 +1533,20 @@ if (!app.requestSingleInstanceLock()) {
     metrics = new Metrics({ probeScript: probeScriptPath() })
     metrics.on('update', (state) => {
       currentLoad = pickLoad(state)
-      lastMetrics = { cpu: { ...state.cpu }, gpu: { ...state.gpu }, net: { ...state.net }, load: currentLoad }
+      // 送出去時 IPC 本來就會複製一份，這裡不用再拷貝；每 0.5 秒一次（CPU 取樣），其他數字大約 2～3 秒才變
+      lastMetrics = { ...state, load: currentLoad }
       refreshTrayIcon(currentLoad)
-      if (win && !win.isDestroyed()) win.webContents.send('metrics', { ...state, load: currentLoad })
-      sendToGuests('metrics', { ...state, load: currentLoad })
+      if (win && !win.isDestroyed()) win.webContents.send('metrics', lastMetrics)
+      sendToGuests('metrics', lastMetrics)
       sendToSettings('settings:metrics', lastMetrics)
       sendLeisure() // GPU 負載變高（開始玩吃顯示卡的東西）就不玩
       if (tray) {
-        tray.setToolTip(
-          `CPU ${fmt(state.cpu.load, '%')}  ${fmt(state.cpu.temp, '°C')}\n` +
-          `GPU ${fmt(state.gpu.load, '%')}  ${fmt(state.gpu.temp, '°C')}\n` +
-          `網路 ${NetSpeed.formatNet(state.net)}`
-        )
+        // 提示的文字沒變就不重設，省一次系統呼叫
+        const tip = trayTip(state)
+        if (tip !== lastTrayTip) {
+          lastTrayTip = tip
+          tray.setToolTip(tip)
+        }
       }
     })
     metrics.start()
@@ -1805,6 +1814,29 @@ function withTimeout(promise, ms) {
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer))
 }
 
-function fmt(v, unit) {
-  return v === null || v === undefined ? 'N/A' : `${Math.round(v)}${unit}`
+// Windows 小圖示的提示最多 127 個字，超過會被切掉
+const TRAY_TIP_MAX = 127
+let lastTrayTip = null // 上一次設定的提示文字（重新建立小圖示時清掉）
+
+/** 右下角小圖示的提示：一項一行，放不下的時候從最後面（最吃 CPU 的程式）開始省略。 */
+function trayTip(state) {
+  const gpu = state.gpu
+  const vram = gpu.vramTotal ? `  VRAM ${Format.usedOfTotal(gpu.vramUsed, gpu.vramTotal)}` : ''
+  const battery = Format.battery(state.battery)
+  const top = state.topCpu[0]
+  const lines = [
+    `CPU ${Format.percent(state.cpu.load)}  ${Format.temp(state.cpu.temp) || 'N/A'}`,
+    `GPU ${Format.percent(gpu.load)}  ${Format.temp(gpu.temp) || 'N/A'}${vram}`,
+    `記憶體 ${Format.percent(state.mem.load)}  ${Format.usedOfTotal(state.mem.used, state.mem.total)}`,
+    `網路 ${Format.net(state.net)}`,
+    battery && `電池 ${battery}`,
+    top && `最吃 CPU：${top.name} ${Format.percent(top.cpu)}`,
+  ].filter(Boolean)
+  let tip = ''
+  for (const line of lines) {
+    const next = tip ? `${tip}\n${line}` : line
+    if (next.length > TRAY_TIP_MAX) break
+    tip = next
+  }
+  return tip
 }

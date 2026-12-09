@@ -345,7 +345,7 @@ const GUEST_PARAMS = new URLSearchParams(location.search)
 const GUEST = GUEST_PARAMS.get('guest')
 const GUEST_SLOT = GUEST ? (Number(GUEST_PARAMS.get('slot')) + 0.5) / Number(GUEST_PARAMS.get('slots')) : null
 
-let config = { source: 'cpu', showLabel: true, labelCpu: true, labelGpu: true, labelTemp: true, labelDown: false, labelUp: false, scale: 1, mascot: GUEST || 'crab', roamScreen: false, perchWindows: true }
+let config = { source: 'cpu', showLabel: true, labelCpu: true, labelGpu: true, labelTemp: true, labelMem: false, labelVram: false, labelBattery: false, labelDown: false, labelUp: false, scale: 1, mascot: GUEST || 'crab', roamScreen: false, perchWindows: true }
 
 /** 主程序送來的設定；客人要蓋掉牠自己的那幾項。 */
 function withGuest(c) {
@@ -3073,24 +3073,31 @@ function updateLabel() {
 
 /**
  * 數值標籤的文字，項目照設定視窗「標籤上顯示」選的。
- * 溫度讀不到就不顯示；GPU 使用率讀不到（沒有計數器的電腦）就不顯示，不會一直掛著 N/A。
+ * 溫度讀不到就不顯示；GPU 使用率讀不到（沒有計數器的電腦）、顯示卡記憶體（內顯）、電池（桌機）沒有就不顯示，不會一直掛著 N/A。
  */
 function labelText() {
+  const F = window.Format
   const cpu = metrics.cpu || {}
   const gpu = metrics.gpu || {}
   const part = (name, showLoad, load, temp) => {
     const bits = []
-    if (showLoad) bits.push(fmt(load, '%'))
-    if (config.labelTemp && has(temp)) bits.push(fmt(temp, '°'))
+    if (showLoad) bits.push(F.percent(load))
+    const t = config.labelTemp && F.temp(temp, '°')
+    if (t) bits.push(t)
     return bits.length ? `${name} ${bits.join(' ')}` : null
   }
   const parts = [
     part('CPU', config.labelCpu, cpu.load, cpu.temp),
-    part('GPU', config.labelGpu && has(gpu.load), gpu.load, gpu.temp),
+    part('GPU', config.labelGpu && F.has(gpu.load), gpu.load, gpu.temp),
   ]
+  const mem = metrics.mem || {}
+  if (config.labelMem) parts.push(`RAM ${F.percent(mem.load)}`)
+  if (config.labelVram && gpu.vramTotal) parts.push(`VRAM ${F.usedOfTotal(gpu.vramUsed, gpu.vramTotal)}`)
+  const battery = config.labelBattery && F.battery(metrics.battery, '⚡')
+  if (battery) parts.push(`電池 ${battery}`)
   const net = metrics.net || {}
-  if (config.labelDown) parts.push(`↓ ${window.NetSpeed.formatNetSpeed(net.down)}`)
-  if (config.labelUp) parts.push(`↑ ${window.NetSpeed.formatNetSpeed(net.up)}`)
+  if (config.labelDown) parts.push(`↓ ${F.netSpeed(net.down)}`)
+  if (config.labelUp) parts.push(`↑ ${F.netSpeed(net.up)}`)
   return parts.filter(Boolean).join('　')
 }
 
@@ -3102,14 +3109,6 @@ function labelAnchor() {
   }
   const birdHop = isFlyer() ? bird.hopY : 0
   return { x: actor.x, y: Math.max(2, feetY() - birdHop - topH() - 26 - typingLift() - bedLift()) }
-}
-
-function has(v) {
-  return v !== null && v !== undefined && !Number.isNaN(v)
-}
-
-function fmt(v, unit) {
-  return has(v) ? `${Math.round(v)}${unit}` : 'N/A'
 }
 
 // ---------------------------------------------------------------- 彩蛋

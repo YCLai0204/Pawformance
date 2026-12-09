@@ -63,8 +63,8 @@ npm run dist
 src/
   main/
     main.js           Electron 主程序：置頂穿透視窗、系統匣、選單、設定視窗、開機自動啟動、休閒判斷
-    metrics.js        取樣邏輯（CPU 用純 JS，其餘交給 probe）
-    probe.ps1         常駐的 PowerShell 取樣程序，每 2 秒吐一行 JSON
+    metrics.js        取樣邏輯（CPU、記憶體用純 JS，其餘交給 probe）
+    probe.ps1         常駐的 PowerShell 取樣程序，大約每 2～3 秒吐一行 JSON（溫度、GPU、顯示卡記憶體、網速、電池、最吃 CPU 的程式）
     window-watcher.js 常駐的 PowerShell，列出其他視窗的位置給小鳥找標題列停、螃蟹爬
     key-watcher.js    常駐的 PowerShell，數使用者按了幾下鍵盤（不記錄按了哪些鍵），也每秒看一次前景是哪個程式
     tray-icon.js      備用的點陣系統匣圖示（Canvas 版還沒畫好或畫失敗時才用）
@@ -96,7 +96,7 @@ src/
     holiday.js     台灣節日（農曆）的判斷、帽子和黑熊的節日點心
     keyboard.js    打字時變出來的小鍵盤（每種吉祥物共用）、變出來時的那團煙
     paw.js         兩個小腳掌：exe 圖示和設定視窗的工作列圖示
-    netspeed.js    網速的顯示方式（Kbps / Mbps），吉祥物的數值標籤、設定視窗最上面、小圖示的提示共用（主程序 require 這一份）
+    format.js      網速（Kbps / Mbps）、記憶體大小（GB）、電池的寫法，吉祥物的數值標籤、設定視窗最上面、小圖示的提示共用（主程序 require 這一份）
     app.js         動作邏輯（爬、飛、游三套）、小動作、彩蛋、數值標籤、滑鼠命中判定
     settings.html  設定視窗（settings.css、settings.js、theme.js）
     adventure.html 冒險視窗（adventure.css 疊在 settings.css 上、adventure.js）
@@ -145,11 +145,25 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 | **GPU 使用率** | ① `nvidia-smi`（有 N 卡就用）<br>② LibreHardwareMonitor 的 WMI<br>③ Windows 內建的 `GPU Engine` 效能計數器 | ✅ Win10/11 幾乎都有第 ③ 層，NVIDIA / AMD / Intel 通吃 |
 | **CPU 溫度** | ① LibreHardwareMonitor 的 WMI<br>② ACPI 熱區 `MSAcpi_ThermalZoneTemperature` | ⚠️ 見下方說明 |
 | **GPU 溫度** | ① `nvidia-smi`<br>② LibreHardwareMonitor 的 WMI | ✅ N 卡沒問題，其他卡見下方說明 |
+| **記憶體** | Node 內建的 `os.totalmem()` / `os.freemem()`（Windows 上 freemem 是「可用」的量） | ✅ 所有電腦都可以，跟工作管理員的「使用中」對得起來 |
+| **顯示卡記憶體** | ① `nvidia-smi`<br>② 總量讀目前裝著的顯示卡在登錄檔的驅動資訊（`HardwareInformation.qwMemorySize`），用了多少讀 `GPU Adapter Memory` 計數器的專用記憶體 | ⚠️ 只有獨立顯卡；內顯借用主記憶體，整個不顯示 |
+| **電池** | Windows 的電源狀態（`SystemInformation.PowerStatus`，也就是 `GetSystemPowerStatus`） | ✅ 筆電都有；桌機沒有電池就整個不顯示 |
+| **最吃 CPU 的程式** | `Process` 計數器的 `% Processor Time`（每個程式累計用了多少 CPU 時間），跟上一輪相減 | ✅ 所有電腦都可以，系統服務也算得到 |
 | **網速** | `Get-NetAdapterStatistics` 累計收發的位元組數，跟上一輪相減再除以經過的時間 | ✅ Win8 以後都有；顯示在設定視窗最上面、小圖示的提示，數值標籤要自己打開；吉祥物不跟著動 |
 
-吉祥物的數值標籤上要放哪些在「系統 → 數值標籤 → 標籤上顯示」選（`labelCpu`、`labelGpu`、`labelTemp`、`labelDown`、`labelUp`），預設跟以前一樣是 CPU、GPU、溫度，下載、上傳速度要自己打開；溫度讀不到、GPU 使用率讀不到時那一項直接省略。全部關掉的話滑鼠移上去也不會出現標籤。
+吉祥物的數值標籤上要放哪些在「系統 → 數值標籤 → 標籤上顯示」選（`labelCpu`、`labelGpu`、`labelMem`、`labelVram`、`labelTemp`、`labelBattery`、`labelDown`、`labelUp`），預設跟以前一樣是 CPU、GPU、溫度，其他要自己打開；溫度、GPU 使用率、顯示卡記憶體、電池讀不到時那一項直接省略。全部關掉的話滑鼠移上去也不會出現標籤。
 
 網速只算實體網卡（`Get-NetAdapter -Physical` 裡連著的有線、Wi-Fi），VirtualBox、Hyper-V、VPN 這類虛擬網卡不算，不然同一份流量會被算兩次。有哪些網卡連著 30 秒查一次就好（約 20 ms），每一輪只讀統計數字。網卡換了或計數器歸零（停用再啟用網卡）那一輪不顯示，下一輪就恢復；沒有連著的網卡就顯示 N/A。顯示的單位是位元（×8）、1000 進位的 Kbps / Mbps，跟電信方案和工作管理員一樣；這是「現在實際在傳多少」，不是方案最快能跑多少（那要連到外面測速，app 不連網所以不做）。只問 Windows 網卡的統計數字，不會自己連到任何地方。
+
+顯示卡記憶體：`Get-Counter` 每次都要等 1 秒，所以改用 .NET 的 `PerformanceCounterCategory('GPU Adapter Memory').ReadCategory()` 直接讀原始值（約 5 ms；.NET 認得英文名稱，不用翻成當地語言）。總量只算 `Win32_VideoController` 列出來、目前裝著的顯示卡（從裝置的 `Driver` 欄位對到顯示卡類別底下的機碼），換掉的舊顯卡留在登錄檔的資料不算。好幾張顯示卡時，總量和用量都取最大的那張，通常就是獨立顯卡（沒有用 LUID 把計數器和顯示卡一張一張對起來）。內顯的驅動也會在登錄檔寫一個大小（例如 Intel UHD 寫 1 GB），但專用記憶體一直用 0，所以要讀到過大於 0 才顯示；讀到過之後，獨立顯卡閒置斷電變回 0 也照樣顯示 0，混合顯卡的筆電才不會一下出現、一下消失。計數器不存在（太舊的 Windows）就不再試；一時讀不到（例如剛從睡眠恢復）跟 GPU 使用率一樣，連續 3 次才暫停 30 秒再試。
+
+電池：用 `System.Windows.Forms.SystemInformation.PowerStatus`，不經過 WMI，每次不到 1 ms，所以每一輪都讀，插拔電源馬上反應。`BatteryChargeStatus` 有 128（沒有電池）或是 255（不知道）就當作沒有電池。「接著電源」看的是 `PowerLineStatus`，不寫「充電中」是因為充飽的時候也是接著電源。
+
+最吃 CPU 的程式：一次讀出所有程式的 `Process` 計數器（`ReadCategory()`，約 7 ms），用 `% Processor Time` 的原始值（累計用了多少 CPU 時間，100 奈秒為單位）跟上一輪相減、除以經過的時間和邏輯核心數，跟工作管理員的百分比一樣。不用 `Process.TotalProcessorTime` 一個一個問，是因為一般權限問不到系統服務（防毒、svchost、Windows Update），PowerShell 還會默默給空值，而它們常常正是最吃 CPU 的。同名的加在一起（計數器把同名的叫做 chrome、chrome#1、chrome#2…），用 `ID Process` 分辨是不是同一個程式，取前三名。不到 1% 的顯示一位小數（`Format.percent`）。這個 app 自己的 electron、PowerShell（探測、鍵盤、視窗的那幾支）也會照實出現在裡面。
+
+`Process` 和 `GPU Adapter Memory` 這兩個計數器第一次載入要好幾秒，所以探測程式先送出第一行（CPU、GPU、溫度、網速），之後才載入它們，畫面不會因此晚出現。
+
+小圖示的提示最多 127 個字（Windows 的限制），放不下時從最後一行（最吃 CPU 的程式）開始省略；文字沒變就不重設。
 
 效能計數器的名稱會隨 Windows 語言在地化（中文版叫「GPU 引擎」），所以程式會先去登錄檔 `Perflib` 把英文名字翻成當地名字再查，中文版 Windows 一樣抓得到。讀不到時這一輪顯示 N/A、下一輪繼續讀；連續讀不到 3 次才暫停 30 秒再試，不會徹底放棄。
 

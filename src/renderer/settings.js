@@ -239,21 +239,62 @@ function renderRender(r) {
 
 function renderMetrics(m) {
   if (!m) return
-  meter('cpu', m.cpu && m.cpu.load, m.cpu && m.cpu.temp)
-  meter('gpu', m.gpu && m.gpu.load, m.gpu && m.gpu.temp)
-  $('#net-value').textContent = window.NetSpeed.formatNet(m.net)
+  const F = window.Format
+  const cpu = m.cpu || {}
+  const gpu = m.gpu || {}
+  const mem = m.mem || {}
+  meter('cpu', cpu.load, F.temp(cpu.temp))
+  meter('gpu', gpu.load, F.temp(gpu.temp))
+  meter('mem', mem.load, mem.total ? F.usedOfTotal(mem.used, mem.total) : null)
+  // 顯示卡記憶體只有獨立顯卡才有，內顯整個藏起來
+  $('#vram-meter').hidden = !gpu.vramTotal
+  if (gpu.vramTotal) meter('vram', F.percentOf(gpu.vramUsed, gpu.vramTotal), F.usedOfTotal(gpu.vramUsed, gpu.vramTotal))
+  $('#net-value').textContent = F.net(m.net)
+  // 電池：桌機沒有，整列藏起來
+  const battery = F.battery(m.battery)
+  $('#battery-row').hidden = !battery
+  if (battery) $('#battery-value').textContent = battery
+  renderTopCpu(Array.isArray(m.topCpu) ? m.topCpu : [])
   if (state) {
     state.metrics = m
     renderHello() // 打招呼的心情跟著負載變
   }
 }
 
-function meter(id, load, temp) {
-  const has = (v) => v !== null && v !== undefined && !Number.isNaN(v)
-  const value = has(load) ? `${Math.round(load)}%` : 'N/A'
-  $(`#${id}-value`).textContent = has(temp) ? `${value} · ${Math.round(temp)}°C` : value
+/**
+ * 最吃 CPU 的三個程式：固定三格、一格一個，名字太長只截名字（滑鼠移上去看全名），百分比一定看得到；
+ * 這一列永遠只有一行高，底下的分頁按鈕才不會跟著名字長短上下跳。
+ */
+const topCells = Array.from({ length: 3 }, () => {
+  const cell = document.createElement('span')
+  const name = document.createElement('span')
+  const pct = document.createElement('span')
+  name.className = 'top-name'
+  pct.className = 'top-pct'
+  cell.append(name, pct)
+  $('#top-value').append(cell)
+  return { cell, name, pct }
+})
+
+function renderTopCpu(top) {
+  topCells.forEach((c, i) => {
+    const p = top[i]
+    const name = p ? p.name : i === 0 ? '—' : ''
+    const pct = p ? window.Format.percent(p.cpu) : ''
+    if (c.name.textContent === name && c.pct.textContent === pct) return
+    c.name.textContent = name
+    c.pct.textContent = pct
+    c.cell.title = p ? `${name} ${pct}` : ''
+  })
+}
+
+/** 一條長條：右邊是使用率，後面可以再接一段（溫度、用了幾 GB）。 */
+function meter(id, load, extra) {
+  const F = window.Format
+  const value = F.percent(load)
+  $(`#${id}-value`).textContent = extra ? `${value} · ${extra}` : value
   const bar = $(`#${id}-bar`)
-  const pct = has(load) ? Math.max(0, Math.min(100, load)) : 0
+  const pct = F.has(load) ? Math.max(0, Math.min(100, load)) : 0
   bar.style.width = `${pct}%`
   // 跟吉祥物一樣：青色 → 紅色
   bar.style.setProperty('--hue', String(Math.round(186 - pct * 1.86)))

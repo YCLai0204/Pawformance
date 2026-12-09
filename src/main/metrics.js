@@ -9,10 +9,10 @@ const { spawn } = require('child_process')
 const CPU_INTERVAL_MS = 500 // CPU 用純 JS 算，取樣密一點才跟得上尖峰
 
 /**
- * 蒐集 CPU / GPU 的使用率與溫度。
+ * 蒐集 CPU / GPU 的使用率與溫度、記憶體、網速、電池、最吃 CPU 的程式。
  *
- * CPU 使用率完全靠 Node 內建的 os.cpus()，所以任何平台、任何權限都拿得到。
- * 溫度與 GPU 則交給 probe.ps1（Windows）或 /sys/class/thermal（Linux），
+ * CPU 使用率和記憶體完全靠 Node 內建的 os 模組，所以任何平台、任何權限都拿得到。
+ * 其他的交給 probe.ps1（Windows）或 /sys/class/thermal（Linux，只有溫度），
  * 抓不到就是 null，呼叫端負責顯示 N/A。
  */
 class Metrics extends EventEmitter {
@@ -21,9 +21,12 @@ class Metrics extends EventEmitter {
     this.probeScript = options.probeScript
     this.state = {
       cpu: { load: 0, temp: null, name: null },
-      gpu: { load: null, temp: null, name: null },
+      gpu: { load: null, temp: null, name: null, vramUsed: null, vramTotal: null }, // 顯示卡記憶體是位元組，內顯是 null
       gpuSource: 'none',
+      mem: { load: null, used: null, total: null }, // 記憶體：使用率 %、用了幾個位元組、總共幾個位元組
       net: { down: null, up: null }, // 每秒幾個位元組，抓不到是 null
+      battery: null, // { level: 剩幾 %, plugged: 有沒有接著電源 }；沒有電池（桌機）是 null
+      topCpu: [], // 最吃 CPU 的三個程式 [{ name, cpu: % }]
     }
     this._prev = null
     this._cpuTimer = null
@@ -65,7 +68,19 @@ class Metrics extends EventEmitter {
     this._smoothed = this._smoothed * 0.6 + load * 0.4
     this.state.cpu.load = Math.round(this._smoothed * 10) / 10
     if (!this.state.cpu.name) this.state.cpu.name = (os.cpus()[0] || {}).model || null
+    this._sampleMem()
     this.emit('update', this.state)
+  }
+
+  /** 記憶體：Windows 上 os.freemem() 是「可用」的量，跟工作管理員的「使用中」對得起來。 */
+  _sampleMem() {
+    const total = os.totalmem()
+    const used = total - os.freemem()
+    if (!(total > 0) || used < 0) {
+      this.state.mem = { load: null, used: null, total: null }
+      return
+    }
+    this.state.mem = { load: Math.round((used / total) * 1000) / 10, used, total }
   }
 
   _startProbe() {
@@ -117,8 +132,19 @@ class Metrics extends EventEmitter {
     this.state.gpu.load = numOrNull(data.gpuLoad)
     this.state.gpu.temp = numOrNull(data.gpuTemp)
     if (data.gpuName) this.state.gpu.name = data.gpuName
+    const vramUsed = numOrNull(data.vramUsed)
+    const vramTotal = numOrNull(data.vramTotal)
+    const vramOk = vramUsed !== null && vramTotal > 0
+    this.state.gpu.vramUsed = vramOk ? vramUsed : null
+    this.state.gpu.vramTotal = vramOk ? vramTotal : null
     this.state.gpuSource = data.source || 'none'
     this.state.net = { down: numOrNull(data.netDown), up: numOrNull(data.netUp) }
+    const level = numOrNull(data.batteryLevel)
+    this.state.battery = level === null ? null : { level, plugged: data.batteryPlugged === true }
+    this.state.topCpu = (Array.isArray(data.topCpu) ? data.topCpu : [])
+      .filter((p) => p && typeof p.name === 'string' && p.name && Number.isFinite(p.cpu))
+      .slice(0, 3)
+      .map((p) => ({ name: p.name.slice(0, 40), cpu: p.cpu }))
     this.emit('update', this.state)
   }
 

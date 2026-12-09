@@ -39,9 +39,27 @@
         <span class="meter-value" id="gpu-value">—</span>
         <span class="meter-bar"><span id="gpu-bar"></span></span>
       </div>
-      <div class="meter meter-net">
+      <div class="meter">
+        <span class="meter-name">記憶體</span>
+        <span class="meter-value" id="mem-value">—</span>
+        <span class="meter-bar"><span id="mem-bar"></span></span>
+      </div>
+      <div class="meter" id="vram-meter" hidden>
+        <span class="meter-name" title="獨立顯示卡自己的記憶體；內顯借用主記憶體，不會顯示">顯示卡記憶體</span>
+        <span class="meter-value" id="vram-value">—</span>
+        <span class="meter-bar"><span id="vram-bar"></span></span>
+      </div>
+      <div class="meter meter-line">
         <span class="meter-name">網路</span>
         <span class="meter-value" id="net-value" title="實體網卡（有線、Wi-Fi）現在每秒下載和上傳的量，單位跟電信方案一樣（Mbps）">—</span>
+      </div>
+      <div class="meter meter-line" id="battery-row" hidden>
+        <span class="meter-name">電池</span>
+        <span class="meter-value" id="battery-value">—</span>
+      </div>
+      <div class="meter meter-line">
+        <span class="meter-name" title="最近幾秒用最多 CPU 的程式，同名的加在一起（例如瀏覽器的很多個分頁）">最吃 CPU</span>
+        <span class="meter-value top-cpu" id="top-value"></span>
       </div>
     </div>
     <nav class="tabs" role="tablist" aria-label="設定分類">
@@ -179,7 +197,7 @@
             <small>關掉的話，滑鼠移到吉祥物身上才會出現</small>
           </span>
         </label>
-        <div class="field" role="group" aria-labelledby="label-items-label">
+        <div class="field" role="group" aria-labelledby="label-items-label" aria-describedby="label-items-note">
           <span class="row-label" id="label-items-label">標籤上顯示</span>
           <div class="check-grid">
             <label class="check">
@@ -191,8 +209,20 @@
               <span><strong>GPU 使用率</strong></span>
             </label>
             <label class="check">
+              <input type="checkbox" data-key="labelMem" />
+              <span><strong>記憶體</strong></span>
+            </label>
+            <label class="check">
+              <input type="checkbox" data-key="labelVram" />
+              <span><strong>顯示卡記憶體</strong></span>
+            </label>
+            <label class="check">
               <input type="checkbox" data-key="labelTemp" />
               <span><strong>溫度</strong></span>
+            </label>
+            <label class="check">
+              <input type="checkbox" data-key="labelBattery" />
+              <span><strong>電池</strong></span>
             </label>
             <label class="check">
               <input type="checkbox" data-key="labelDown" />
@@ -203,6 +233,7 @@
               <span><strong>上傳速度</strong></span>
             </label>
           </div>
+          <small class="hint" id="label-items-note">溫度、顯示卡記憶體、電池讀不到的電腦不會顯示（例如桌機沒有電池、內顯沒有自己的記憶體）</small>
         </div>
       </section>
 
@@ -306,7 +337,7 @@
   <script src="salmon.js"></script>
   <script src="dolphin.js"></script>
   <script src="skin-art.js"></script>
-  <script src="netspeed.js"></script>
+  <script src="format.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

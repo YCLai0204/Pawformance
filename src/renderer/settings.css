@@ -287,10 +287,36 @@ h1 {
   align-items: baseline;
 }
 
-/* 網路沒有百分比，不畫長條，自己佔一整列 */
-.meter-net {
+/* 網路、電池、最吃 CPU 的程式：沒有長條，一項佔一整列 */
+.meter-line {
   grid-column: 1 / -1;
   grid-template-rows: auto;
+}
+
+/* 最吃 CPU 的三個程式：固定三格，名字太長只截名字（title 看全名），百分比一定看得到，這一列永遠一行高 */
+.top-cpu {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+/* 每格都從左邊開始：靠右的話名字長短不同，起點會一直跳 */
+.top-cpu > span {
+  display: flex;
+  justify-content: flex-start;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.top-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top-pct {
+  flex: none;
 }
 
 .meter-name {

@@ -98,17 +98,170 @@ function Get-CpuTemperature {
 
 function Get-GpuFromNvidiaSmi {
     if (-not $hasNvidiaSmi) { return $null }
-    $raw = & nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,name --format=csv,noheader,nounits 2>$null
+    $raw = & nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,name --format=csv,noheader,nounits 2>$null
     if (-not $raw) { return $null }
     $line = @($raw)[0]
     if (-not $line) { return $null }
     $parts = $line -split ','
-    if ($parts.Count -lt 3) { return $null }
-    return [ordered]@{
-        load = [double]($parts[0].Trim())
-        temp = [double]($parts[1].Trim())
-        name = $parts[2].Trim()
+    if ($parts.Count -lt 5) { return $null }
+    # 用不分語言的格式讀數字（有些語言的小數點是逗號）；讀不到（例如 [N/A]）就是 null
+    $num = {
+        param($s)
+        $v = 0.0
+        if ([double]::TryParse($s.Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v)) { $v } else { $null }
     }
+    $result = [ordered]@{
+        load     = & $num $parts[0]
+        temp     = & $num $parts[1]
+        vramUsed = $null
+        vramTotal = $null
+        name     = ($parts[4..($parts.Count - 1)] -join ',').Trim()
+    }
+    # nvidia-smi 的記憶體單位是 MiB
+    $used = & $num $parts[2]
+    $total = & $num $parts[3]
+    if ($null -ne $used -and $total -gt 0) {
+        $result.vramUsed = [math]::Round($used * 1MB)
+        $result.vramTotal = [math]::Round($total * 1MB)
+    }
+    return $result
+}
+
+# 顯示卡記憶體（沒有 N 卡時）：總量從登錄檔的驅動資訊讀，用了多少讀 GPU Adapter Memory 計數器。
+# 只算目前裝著的顯示卡（Win32_VideoController 列出來的），換掉的舊顯卡留在登錄檔裡的資料不算。
+# 有好幾張顯示卡時取最大的那張：通常就是獨立顯卡，它用掉的專用記憶體也最多。
+function Get-VramTotal {
+    $max = 0
+    foreach ($c in Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue) {
+        if (-not $c.PNPDeviceID) { continue }
+        # 裝置的 Driver 欄位指到它在顯示卡類別底下的那一個機碼（例如 {4d36e968-…}\0001）
+        $drv = (Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$($c.PNPDeviceID)" -Name Driver -ErrorAction SilentlyContinue).Driver
+        if (-not $drv) { continue }
+        $p = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Control\Class\$drv" -ErrorAction SilentlyContinue
+        if (-not $p) { continue }
+        $v = $p.'HardwareInformation.qwMemorySize'
+        if ($null -eq $v) {
+            # 舊的驅動只有 4 個位元組的 MemorySize（可能是數字也可能是 byte 陣列）
+            $m = $p.'HardwareInformation.MemorySize'
+            if ($m -is [byte[]] -and $m.Length -ge 4) { $v = [BitConverter]::ToUInt32($m, 0) } elseif ($m) { $v = $m }
+        }
+        if ($v -is [byte[]] -and $v.Length -ge 8) { $v = [BitConverter]::ToUInt64($v, 0) }
+        try { $v = [double]$v } catch { continue }
+        if ($v -gt $max) { $max = $v }
+    }
+    if ($max -lt 512MB) { return $null }
+    return $max
+}
+
+$script:vramTotal = Get-VramTotal
+$script:vramCategory = $null
+$script:vramSeen = $false                  # 讀到過大於 0 的用量（確定是獨立顯卡）
+$script:vramFailures = 0
+$script:vramRetryAt = [datetime]::MinValue
+
+function Get-VramUsedFromCounter {
+    if (-not $script:vramTotal) { return $null }
+    if ((Get-Date) -lt $script:vramRetryAt) { return $null }
+    # Get-Counter 每次都要等 1 秒，這裡直接用 .NET 讀計數器的原始值（約 5 ms，只有第一次載入要幾秒）；
+    # .NET 認得英文的計數器名稱，不用翻成當地語言
+    if (-not $script:vramCategory) {
+        try {
+            if (-not [System.Diagnostics.PerformanceCounterCategory]::Exists('GPU Adapter Memory')) { throw 'none' }
+            $script:vramCategory = New-Object System.Diagnostics.PerformanceCounterCategory('GPU Adapter Memory')
+        }
+        catch {
+            # 沒有這個計數器（太舊的 Windows）就不再試了
+            $script:vramTotal = $null
+            return $null
+        }
+    }
+    $max = $null
+    try {
+        $data = $script:vramCategory.ReadCategory()['dedicated usage']
+        if ($data) { $max = ($data.Values | Measure-Object -Property RawValue -Maximum).Maximum }
+    }
+    catch {}
+    if ($null -eq $max) {
+        # 一時讀不到（例如剛從睡眠恢復）：跟 GPU 使用率一樣，連續 3 次才暫停 30 秒再試，不會永遠放棄
+        $script:vramFailures++
+        if ($script:vramFailures -ge 3) {
+            $script:vramFailures = 0
+            $script:vramRetryAt = (Get-Date).AddSeconds(30)
+        }
+        return $null
+    }
+    $script:vramFailures = 0
+    # 內顯的驅動也會在登錄檔寫一個大小（例如 Intel 寫 1 GB），但專用記憶體一直用 0；
+    # 獨立顯卡光是畫桌面就會用掉幾百 MB。所以要讀到過大於 0 才算數，之後就算閒置斷電變成 0 也照樣顯示，
+    # 混合顯卡的筆電才不會一下出現、一下消失
+    if ($max -gt 0) { $script:vramSeen = $true }
+    if (-not $script:vramSeen) { return $null }
+    return [math]::Round([double]$max)
+}
+
+# 電池：用 Windows 的電源狀態（GetSystemPowerStatus），不經過 WMI，每次不到 1 毫秒。
+# 桌機沒有電池就是 null，介面上整個不顯示。
+$script:powerStatusOk = $true
+try { Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop } catch { $script:powerStatusOk = $false }
+
+function Get-Battery {
+    if (-not $script:powerStatusOk) { return $null }
+    try { $s = [System.Windows.Forms.SystemInformation]::PowerStatus } catch { return $null }
+    $flags = [int]$s.BatteryChargeStatus
+    if (($flags -band 128) -or $flags -eq 255) { return $null }   # 128 = 沒有電池、255 = 不知道
+    $pct = [double]$s.BatteryLifePercent                            # 0～1，讀不到是 255
+    if ($pct -lt 0 -or $pct -gt 1) { return $null }
+    return [ordered]@{ level = [math]::Round($pct * 100); plugged = ($s.PowerLineStatus -eq 'Online') }
+}
+
+# 最吃 CPU 的程式：一次讀出所有程式的「% Processor Time」計數器（累計用了多少 CPU 時間，100 奈秒為單位），
+# 跟上一輪相減。用計數器而不是一個一個程式去問，是因為一般權限問不到系統服務（防毒、svchost、Windows Update），
+# 而它們常常正是最吃 CPU 的；一次讀全部也只要幾毫秒（第一次載入要幾秒）。
+# 同名的加在一起（例如瀏覽器的很多個分頁）；這一輪才出現的程式下一輪才會算到。
+$script:procCategory = $null
+$script:procLast = $null
+$script:procClock = [System.Diagnostics.Stopwatch]::StartNew()
+$cpuCount = [Math]::Max(1, [Environment]::ProcessorCount)
+
+function Get-TopCpu {
+    try {
+        if (-not $script:procCategory) { $script:procCategory = New-Object System.Diagnostics.PerformanceCounterCategory('Process') }
+        $data = $script:procCategory.ReadCategory()
+    }
+    catch { return $null }
+    $ms = $script:procClock.Elapsed.TotalMilliseconds
+    $times = $data['% processor time']
+    $ids = $data['id process']
+    if (-not $times -or -not $ids) { return $null }
+
+    $now = @{}
+    foreach ($t in $times.Values) {
+        $inst = $t.InstanceName
+        if ($inst -eq '_Total' -or $inst -eq 'Idle') { continue }   # 合計、系統閒置不是真的程式
+        $idData = $ids[$inst]
+        if (-not $idData) { continue }
+        $name = $inst -replace '#\d+$', ''   # 同名的程式是 chrome、chrome#1、chrome#2…
+        $now[[long]$idData.RawValue] = @($name, [double]$t.RawValue)
+    }
+    $last = $script:procLast
+    $script:procLast = @{ at = $ms; procs = $now }
+    if (-not $last) { return $null }
+    $elapsed = $ms - $last.at
+    if ($elapsed -le 0) { return $null }
+
+    $byName = @{}
+    foreach ($id in $now.Keys) {
+        $before = $last.procs[$id]
+        if (-not $before -or $before[0] -ne $now[$id][0]) { continue }   # 新的程式，或同一個編號換人用了
+        $d = ($now[$id][1] - $before[1]) / 10000.0   # 100 奈秒 → 毫秒
+        if ($d -le 0) { continue }
+        $name = $now[$id][0]
+        if ($byName.ContainsKey($name)) { $byName[$name] += $d } else { $byName[$name] = $d }
+    }
+    $top = $byName.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 3 | ForEach-Object {
+        [ordered]@{ name = $_.Key; cpu = [math]::Round([math]::Min(100, $_.Value / $elapsed / $cpuCount * 100), 1) }
+    }
+    return @($top | Where-Object { $_.cpu -ge 0.1 })
 }
 
 function Get-GpuFromHwm {
@@ -214,8 +367,10 @@ function Get-NetSpeed {
 $cachedGpuName = Get-GpuName
 $cpuName = (Get-CimInstance -ClassName Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1).Name
 $null = Get-NetSpeed   # 先記一次起點，第一行輸出就有網速可以算
+$round = 0
 
 while ($true) {
+    $round++
     $out = [ordered]@{
         cpuTemp = $null
         cpuName = $cpuName
@@ -225,6 +380,11 @@ while ($true) {
         source  = 'none'
         netDown = $null   # 每秒下載幾個位元組
         netUp   = $null   # 每秒上傳幾個位元組
+        vramUsed  = $null # 顯示卡記憶體用了幾個位元組
+        vramTotal = $null
+        batteryLevel   = $null # 電池剩幾 %，沒有電池是 null
+        batteryPlugged = $null # 有沒有接著電源
+        topCpu  = $null   # 最吃 CPU 的三個程式 [{ name, cpu }]
     }
 
     $out.cpuTemp = Get-CpuTemperature
@@ -235,11 +395,25 @@ while ($true) {
         $out.netUp = $net.up
     }
 
+    $bat = Get-Battery
+    if ($bat) {
+        $out.batteryLevel = $bat.level
+        $out.batteryPlugged = $bat.plugged
+    }
+
+    # 最吃 CPU 的程式、顯示卡記憶體第一次載入計數器要幾秒，等第一行輸出之後再開始（見迴圈最後）
+    if ($round -gt 1) {
+        $top = Get-TopCpu
+        if ($top) { $out.topCpu = @($top) }
+    }
+
     $nv = Get-GpuFromNvidiaSmi
     if ($nv) {
         $out.gpuLoad = $nv.load
         $out.gpuTemp = $nv.temp
         if ($nv.name) { $out.gpuName = $nv.name }
+        $out.vramUsed = $nv.vramUsed
+        $out.vramTotal = $nv.vramTotal
         $out.source = 'nvidia-smi'
     }
     else {
@@ -253,10 +427,23 @@ while ($true) {
             $out.gpuLoad = Get-GpuLoadFromCounter
             if ($null -ne $out.gpuLoad) { $out.source = 'perfcounter' }
         }
+        if ($round -gt 1) {
+            $used = Get-VramUsedFromCounter
+            if ($null -ne $used) {
+                $out.vramUsed = $used
+                $out.vramTotal = $script:vramTotal
+            }
+        }
     }
 
     try { [Console]::Out.WriteLine(($out | ConvertTo-Json -Compress -Depth 3)) } catch {}
     try { [Console]::Out.Flush() } catch {}
+
+    if ($round -eq 1) {
+        # 第一行已經送出去了，這時候才載入比較慢的計數器，順便記下最吃 CPU 的起點
+        $null = Get-TopCpu
+        if (-not $nv) { $null = Get-VramUsedFromCounter }
+    }
 
     Start-Sleep -Milliseconds $IntervalMs
 }
