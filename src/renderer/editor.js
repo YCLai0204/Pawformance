@@ -1,8 +1,8 @@
 'use strict'
 
 /**
- * 造型包視窗（docs/skins.md「造型包視窗」）：左邊上面是管理（裝好的造型包、原本的地圖和角色），
- * 下面是編輯器（打開一個造型包資料夾之後才有基本資料、圖片、動畫三頁）。
+ * 造型包視窗（docs/skins.md「造型包視窗」）：上面一排分頁，分隔線左邊是管理（裝好的造型包、原本的地圖和角色），
+ * 右邊是編輯器（打開一個造型包之後「開始編輯」換成基本資料、角色、地圖、圖片、動畫）。
  *
  * pack 是 pack.json 原本的樣子（不是 skins.js 整理過的），直接改它，儲存時整份交給主程序寫回去，
  * 所以手寫的欄位、這裡還不會編的欄位（地圖、角色的資料在第 6b 步）都會原樣留著。
@@ -131,7 +131,7 @@ function markDirty() {
 /**
  * 改了東西停一下（CHECK_DELAY）就把畫面上還沒存的內容送給主程序照匯入的規則檢查（docs/skins.md 第 6c 步），
  * 回來的每個問題有 path（例如 maps[0].layers[1].enemies[0].name），畫面上 data-path 對得上的欄位就標紅框，
- * 滑鼠移上去看原因；左邊的頁面、清單、每一層的分頁有問題的也標出來。只改外框和小圓點，不多出整行的字，打字時版面不會跳。
+ * 滑鼠移上去看原因；上面的分頁、清單、每一層的分頁有問題的也標出來。只改外框和小圓點，不多出整行的字，打字時版面不會跳。
  */
 const CHECK_DELAY = 500
 let problems = []   // [{ path, msg }]
@@ -195,7 +195,7 @@ function applyMarks() {
     const from = ats.length === 1 ? ats[0] : '' // 管好幾欄的（分頁）從頭寫位置
     e.title = mine.length ? mine.slice(0, 5).map((p) => `${describePath(p.path, from)}${p.msg}`).join('\n') : e.dataset.title0
   }
-  // 左邊的頁面：有幾個問題
+  // 上面的分頁：有幾個問題
   for (const b of $$('.ed-nav button[data-edit]')) {
     const n = problems.filter((p) => pageOf(p.path) === b.dataset.view).length
     if (n) b.dataset.count = n > 99 ? '99+' : String(n)
@@ -636,14 +636,14 @@ function load(res) {
   bgFiles = null
   curChar = 0
   animReturn = null
-  // 打開了：左邊換成基本資料、角色、地圖、圖片、動畫
+  // 打開了：「開始編輯」換成基本資料、角色、地圖、圖片、動畫
   $('#nav-start').hidden = true
   for (const b of $$('[data-edit]')) b.hidden = false
   setStatus('已打開')
   showView('info')
 }
 
-/** 不再編了（正在編的造型包被刪掉、被匯入的換掉）：左邊回到「開始編輯」。 */
+/** 不再編了（正在編的造型包被刪掉、被匯入的換掉）：分頁回到「開始編輯」。 */
 function unload(why) {
   pack = null
   packId = ''
@@ -701,7 +701,10 @@ function renderChrome() {
 function showView(v) {
   if (v === 'start' && pack) v = 'info'
   view = v
-  for (const b of $$('.ed-nav button')) b.classList.toggle('on', b.dataset.view === v)
+  for (const b of $$('.ed-nav button')) {
+    b.classList.toggle('on', b.dataset.view === v)
+    b.setAttribute('aria-selected', String(b.dataset.view === v))
+  }
   for (const s of $$('.ed-view')) s.hidden = s.id !== `view-${v}`
   $('#edit-bar').hidden = !EDIT_VIEWS.includes(v)
   renderChrome()

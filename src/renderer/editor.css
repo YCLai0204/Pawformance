@@ -1,6 +1,6 @@
 /*
- * 造型包編輯器：顏色、卡片、按鈕跟設定視窗共用（settings.css），這裡只放編輯器自己的版面。
- * 上面一條工具列，左邊分頁，右邊內容；圖片、動畫兩頁再分成左邊清單、右邊細節。
+ * 造型包編輯器：顏色、卡片、按鈕、上面那排分頁跟設定視窗共用（settings.css），這裡只放編輯器自己的版面。
+ * 上面一排分頁，編輯時底下多一條工具列，再底下是內容；角色、地圖、圖片、動畫再分成左邊清單、右邊細節。
  */
 
 body {
@@ -209,7 +209,7 @@ input:disabled {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 6px 14px 10px;
+  padding: 0 16px 10px;
   border-bottom: 1.5px solid var(--card-border);
 }
 
@@ -245,14 +245,18 @@ input:disabled {
 }
 
 .ed-start {
-  max-width: 620px;
   gap: 12px;
 }
 
-/* 管理頁的卡片不要拉太寬 */
-#view-installed .card,
-#view-builtin .card {
-  max-width: 760px;
+/* 長說明拆成一點一點（跟設定視窗的說明同樣大小、顏色） */
+.hint-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* ---------------------------------------------------------------- 打開之後 */
@@ -261,54 +265,31 @@ input:disabled {
   flex: 1;
   min-height: 0;
   display: flex;
+  flex-direction: column;
 }
 
+/* 上面一排分頁（樣子是 settings.css 的 .tabs） */
 .ed-nav {
   flex: none;
-  width: 184px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px 8px;
-  border-right: 1.5px solid var(--card-border);
+  margin: 10px 16px 8px;
+  align-items: center;
 }
 
-.ed-nav button {
-  border: none;
-  background: none;
-  text-align: left;
-  padding: 7px 10px;
-  border-radius: 10px;
-  cursor: pointer;
-  color: var(--muted);
-  font-weight: 600;
+/* 管理和編輯中間的分隔線 */
+.ed-nav-sep {
+  flex: none;
+  width: 1.5px;
+  height: 18px;
+  margin: 0 4px;
+  background: var(--card-border);
 }
 
-.ed-nav button:hover {
-  background: var(--control);
-}
-
-.ed-nav button.on {
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
-.ed-nav-group {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--muted);
-  margin: 8px 10px 0;
-  letter-spacing: 0.05em;
-}
-
-.ed-nav-group:first-child {
-  margin-top: 0;
-}
-
-/* 右邊：編輯時上面多一條工具列，底下是目前這一頁 */
+/* 分頁底下：編輯時多一條工具列，再底下是目前這一頁 */
+/* min-height: 0 才不會被內容撐高（撐高的話底下的清單、細節捲不動） */
 .ed-pane {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
@@ -973,13 +954,11 @@ textarea.has-problem,
   background: var(--danger);
 }
 
-/* 左邊的頁面：有幾個問題 */
+/* 上面的分頁：有幾個問題（接在名字後面） */
 .ed-nav button[data-count]::after {
   content: attr(data-count);
-  position: absolute;
-  right: 8px;
-  top: 50%;
-  transform: translateY(-50%);
+  display: inline-block;
+  margin-left: 6px;
   min-width: 18px;
   padding: 0 5px;
   border-radius: 999px;

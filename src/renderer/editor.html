@@ -23,17 +23,17 @@
   </div>
 
   <div class="ed-work">
-    <nav class="ed-nav" role="tablist">
-      <div class="ed-nav-group">管理</div>
-      <button type="button" data-view="installed" class="on">📦 已安裝的造型包</button>
-      <button type="button" data-view="builtin">🗺️ 原本的地圖和角色</button>
-      <div class="ed-nav-group">編輯造型包</div>
-      <button type="button" data-view="start" id="nav-start">✏️ 開始編輯</button>
-      <button type="button" data-view="info" data-edit hidden>📋 基本資料</button>
-      <button type="button" data-view="chars" data-edit hidden>🧑 角色</button>
-      <button type="button" data-view="maps" data-edit hidden>🗺️ 地圖</button>
-      <button type="button" data-view="sheets" data-edit hidden>🖼️ 圖片</button>
-      <button type="button" data-view="anims" data-edit hidden>🎞️ 動畫</button>
+    <!-- 上面一排分頁，跟設定、冒險視窗一樣；左邊兩個是管理，分隔線右邊是編輯（打開造型包後換成基本資料、角色……） -->
+    <nav class="tabs ed-nav" role="tablist" aria-label="造型包">
+      <button type="button" role="tab" data-view="installed" class="on"><span class="tab-icon" aria-hidden="true">📦</span>已安裝的造型包</button>
+      <button type="button" role="tab" data-view="builtin"><span class="tab-icon" aria-hidden="true">🗺️</span>原本的地圖和角色</button>
+      <span class="ed-nav-sep" aria-hidden="true"></span>
+      <button type="button" role="tab" data-view="start" id="nav-start"><span class="tab-icon" aria-hidden="true">✏️</span>開始編輯</button>
+      <button type="button" role="tab" data-view="info" data-edit hidden><span class="tab-icon" aria-hidden="true">📋</span>基本資料</button>
+      <button type="button" role="tab" data-view="chars" data-edit hidden><span class="tab-icon" aria-hidden="true">🧑</span>角色</button>
+      <button type="button" role="tab" data-view="maps" data-edit hidden><span class="tab-icon" aria-hidden="true">🗺️</span>地圖</button>
+      <button type="button" role="tab" data-view="sheets" data-edit hidden><span class="tab-icon" aria-hidden="true">🖼️</span>圖片</button>
+      <button type="button" role="tab" data-view="anims" data-edit hidden><span class="tab-icon" aria-hidden="true">🎞️</span>動畫</button>
     </nav>
 
     <div class="ed-pane">
@@ -58,14 +58,23 @@
           <button type="button" class="btn primary" id="skin-import">匯入造型包</button>
           <button type="button" class="btn" id="skin-folder">打開造型包資料夾</button>
         </div>
-        <p class="hint">Pawformance 造型包資料夾裡的每一個資料夾就是一個造型包（pack.json 和圖片），可以加入新的角色、地圖、怪物和收藏品。冒險的進度跟原本的共用；刪掉造型包進度還是留著，再匯入同一個就回來。裝新的、刪掉、啟用停用、改內容都要重新啟動才生效。
-「匯入造型包」選 .pawpack 檔（.zip 也可以），或造型包資料夾裡的 pack.json；也可以直接把檔案或資料夾拖進這個視窗。
-「編輯」直接改這個造型包；「複製」只要取名字，複製出來的一開始是停用的；「匯出」把造型包存成一個 .pawpack 檔，傳給別人就能匯入。</p>
+        <ul class="hint-list">
+          <li>造型包可以加入新的角色、地圖、怪物和收藏品；造型包資料夾裡的每一個資料夾就是一個（pack.json 和圖片）</li>
+          <li>「匯入造型包」選 .pawpack 檔（.zip 也可以）或造型包資料夾裡的 pack.json，也可以直接把檔案、資料夾拖進這個視窗</li>
+          <li>「編輯」直接改這個造型包；「複製」只要取名字，複製出來的一開始是停用的；「匯出」存成一個 .pawpack 檔，傳給別人就能匯入</li>
+          <li>冒險的進度跟原本的共用；刪掉造型包進度還是留著，再匯入同一個就回來</li>
+          <li>裝新的、刪掉、啟用停用、改內容都要重新啟動才生效</li>
+        </ul>
         <p class="hint" id="skin-result"></p>
       </div>
       <div class="card">
         <h2><span class="h-icon" aria-hidden="true">📘</span>範例造型包</h2>
-        <p class="hint">用 Pawformance 自己的動物做的完整範例：四種動法的角色（走路爬牆、沿著牆爬和倒掛、飛、游）、一張 6 層的地圖、怪物、頭目、收藏品、背景圖和圖示，裡面還有一份說明（說明.md）寫每一個欄位的意思。照著它的樣子就能做自己的造型包。</p>
+        <p class="hint">用 Pawformance 自己的動物做的完整範例，照著它的樣子就能做自己的造型包：</p>
+        <ul class="hint-list">
+          <li>四種動法的角色：走路爬牆、沿著牆爬和倒掛、飛、游</li>
+          <li>一張 6 層的地圖，有怪物、頭目、收藏品、背景圖和圖示</li>
+          <li>一份說明（說明.md），寫每一個欄位的意思</li>
+        </ul>
         <div class="buttons">
           <button type="button" class="btn" id="example-install">裝進來</button>
           <button type="button" class="btn" id="example-export">匯出到資料夾</button>
@@ -87,7 +96,11 @@
     <section class="ed-view" id="view-start" hidden>
       <div class="card ed-start">
         <h2><span class="h-icon" aria-hidden="true">✏️</span>編輯造型包</h2>
-        <p>編輯器直接改 Pawformance 造型包資料夾裡的造型包，儲存之後重新啟動就會用新的。改壞了只會變成「有問題，沒有載入」，冒險的進度都還在；怕改壞的話先「複製」一份，或「匯出」留一份備份。</p>
+        <ul class="hint-list">
+          <li>直接改造型包資料夾裡的造型包，儲存之後重新啟動就會用新的</li>
+          <li>改壞了只會變成「有問題，沒有載入」，冒險的進度都還在</li>
+          <li>怕改壞的話，先到「已安裝的造型包」複製一份，或匯出留一份備份</li>
+        </ul>
         <div class="buttons">
           <button type="button" class="btn primary" id="start-new">新增造型包</button>
         </div>
