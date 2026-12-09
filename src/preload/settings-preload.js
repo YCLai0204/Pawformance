@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('settingsAPI', {
   update: (patch) => ipcRenderer.invoke('settings:update', patch),
   onState: (cb) => ipcRenderer.on('settings:state', (_e, data) => cb(data)),
   onMetrics: (cb) => ipcRenderer.on('settings:metrics', (_e, data) => cb(data)),
+  history: () => ipcRenderer.invoke('settings:history'), // 最近 5 分鐘的負載（每秒一個點）
+  onHistoryPoint: (cb) => ipcRenderer.on('settings:history-point', (_e, point) => cb(point)),
   temperatureHelp: () => ipcRenderer.send('settings:temp-help'),
   openAdventure: () => ipcRenderer.send('settings:open-adventure'),
   quit: () => ipcRenderer.send('settings:quit'),

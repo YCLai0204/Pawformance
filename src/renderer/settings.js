@@ -159,6 +159,8 @@ function render(next) {
   }
 
   for (const box of $$('input[type=checkbox][data-key]')) box.checked = !!c[box.dataset.key]
+  $('#panel-monitor').classList.toggle('no-history', !c.showHistory)
+  drawHistory() // 剛打開的圖要量到大小才畫得出來
 
   buildPicker()
   renderMascots(c.mascot)
@@ -243,16 +245,25 @@ function renderMetrics(m) {
   const cpu = m.cpu || {}
   const gpu = m.gpu || {}
   const mem = m.mem || {}
+  // 最上面：CPU、GPU 兩條長條
   meter('cpu', cpu.load, F.temp(cpu.temp))
   meter('gpu', gpu.load, F.temp(gpu.temp))
-  meter('mem', mem.load, mem.total ? F.usedOfTotal(mem.used, mem.total) : null)
+  // 監控分頁：每一項的數字（底下的歷史圖見 drawHistory）
+  $('#m-cpu-value').textContent = loadText(cpu.load, F.temp(cpu.temp))
+  $('#m-gpu-value').textContent = loadText(gpu.load, F.temp(gpu.temp))
+  $('#m-mem-value').textContent = loadText(mem.load, mem.total ? F.usedOfTotal(mem.used, mem.total) : null)
   // 顯示卡記憶體只有獨立顯卡才有，內顯整個藏起來
-  $('#vram-meter').hidden = !gpu.vramTotal
-  if (gpu.vramTotal) meter('vram', F.percentOf(gpu.vramUsed, gpu.vramTotal), F.usedOfTotal(gpu.vramUsed, gpu.vramTotal))
-  $('#net-value').textContent = F.net(m.net)
-  // 電池：桌機沒有，整列藏起來
+  $('#vram-stat').hidden = !gpu.vramTotal
+  if (gpu.vramTotal) {
+    $('#m-vram-value').textContent = loadText(F.percentOf(gpu.vramUsed, gpu.vramTotal), F.usedOfTotal(gpu.vramUsed, gpu.vramTotal))
+  }
+  const net = m.net || {}
+  const noNet = !F.has(net.down) && !F.has(net.up)
+  $('#net-down').textContent = noNet ? 'N/A' : `↓ ${F.netSpeed(net.down)}`
+  $('#net-up').textContent = noNet ? '' : `↑ ${F.netSpeed(net.up)}`
+  // 電池：桌機沒有，整張卡片藏起來
   const battery = F.battery(m.battery)
-  $('#battery-row').hidden = !battery
+  $('#battery-card').hidden = !battery
   if (battery) $('#battery-value').textContent = battery
   renderTopCpu(Array.isArray(m.topCpu) ? m.topCpu : [])
   if (state) {
@@ -262,17 +273,17 @@ function renderMetrics(m) {
 }
 
 /**
- * 最吃 CPU 的三個程式：固定三格、一格一個，名字太長只截名字（滑鼠移上去看全名），百分比一定看得到；
- * 這一列永遠只有一行高，底下的分頁按鈕才不會跟著名字長短上下跳。
+ * 最吃 CPU 的三個程式：固定三列、名字在左、百分比在右；名字太長只截名字（滑鼠移上去看全名），
+ * 列數不變，卡片的高度才不會跟著跳。
  */
 const topCells = Array.from({ length: 3 }, () => {
-  const cell = document.createElement('span')
+  const cell = document.createElement('li')
   const name = document.createElement('span')
   const pct = document.createElement('span')
   name.className = 'top-name'
   pct.className = 'top-pct'
   cell.append(name, pct)
-  $('#top-value').append(cell)
+  $('#top-list').append(cell)
   return { cell, name, pct }
 })
 
@@ -288,17 +299,104 @@ function renderTopCpu(top) {
   })
 }
 
-/** 一條長條：右邊是使用率，後面可以再接一段（溫度、用了幾 GB）。 */
+/** 使用率，後面可以再接一段（溫度、用了幾 GB）：「54% · 17.1 / 31.6 GB」。 */
+function loadText(load, extra) {
+  const value = window.Format.percent(load)
+  return extra ? `${value} · ${extra}` : value
+}
+
+/** 最上面的一條長條：右邊是使用率和溫度。 */
 function meter(id, load, extra) {
   const F = window.Format
-  const value = F.percent(load)
-  $(`#${id}-value`).textContent = extra ? `${value} · ${extra}` : value
+  $(`#${id}-value`).textContent = loadText(load, extra)
   const bar = $(`#${id}-bar`)
   const pct = F.has(load) ? Math.max(0, Math.min(100, load)) : 0
   bar.style.width = `${pct}%`
   // 跟吉祥物一樣：青色 → 紅色
   bar.style.setProperty('--hue', String(Math.round(186 - pct * 1.86)))
 }
+
+// ---------------------------------------------------------------- 負載歷史圖
+
+/**
+ * 監控分頁每一項底下最近 5 分鐘的小折線圖（畫法在 history-chart.js）。
+ * 打開視窗時跟主程序拿這 5 分鐘的點，之後主程序每秒送一個新的點來；不在監控分頁、關著設定、視窗縮小時不畫。
+ */
+const HC = window.HistoryChart
+let historyPoints = []
+
+const percentChart = (id, key) => ({
+  id,
+  lines: [{ key, color: '--spark-1' }],
+  max: 100,
+  tip: (p) => window.Format.percent(p[key]),
+})
+
+const historyCharts = [
+  percentChart('cpu', 'cpu'),
+  percentChart('gpu', 'gpu'),
+  percentChart('mem', 'mem'),
+  percentChart('vram', 'vram'),
+  {
+    id: 'net',
+    lines: [{ key: 'down', color: '--spark-1' }, { key: 'up', color: '--spark-2' }],
+    max: null, // 跟著這 5 分鐘最快的那一秒調整
+    floor: 125000, // 最少 1 Mbps
+    unit: 8, // 資料是位元組、顯示是位元
+    maxLabel: (max) => window.Format.netSpeed(max),
+    tip: (p) => `↓ ${window.Format.netSpeed(p.down)}　↑ ${window.Format.netSpeed(p.up)}`,
+  },
+].map((c) => ({ ...c, canvas: $(`#${c.id}-spark`), hoverT: null, hoverX: null }))
+
+function drawHistory() {
+  if (!state || !state.config.showHistory || document.hidden || currentTab !== 'monitor') return
+  const now = Date.now()
+  let hovered = null
+  for (const chart of historyCharts) {
+    if (!chart.canvas.offsetParent) continue // 藏起來的（例如內顯沒有顯示卡記憶體）不畫
+    chart.hoverT = chart.hoverX === null ? null : HC.timeAt(chart.canvas, chart.hoverX, now)
+    HC.draw(chart, historyPoints, now)
+    if (chart.hoverT !== null) hovered = chart
+  }
+  renderHistoryTip(hovered, now)
+}
+
+/** 滑鼠對到的那一秒：數值在前，幾秒前在後；提示放在滑鼠右下，碰到視窗右邊就往左放。 */
+function renderHistoryTip(chart, now) {
+  const tip = $('#spark-tip')
+  const p = chart && historyPoints.length ? HC.nearest(historyPoints, chart.hoverT) : null
+  tip.hidden = !p
+  if (!p) return
+  tip.querySelector('strong').textContent = chart.tip(p)
+  tip.querySelector('small').textContent = HC.ago(now - p.t)
+  const r = chart.canvas.getBoundingClientRect()
+  const left = Math.min(chart.hoverX + 12, window.innerWidth - tip.offsetWidth - 8)
+  tip.style.left = `${Math.max(8, left)}px`
+  tip.style.top = `${r.bottom + 6}px`
+}
+
+for (const chart of historyCharts) {
+  chart.canvas.addEventListener('pointermove', (e) => {
+    chart.hoverX = e.clientX
+    drawHistory()
+  })
+  chart.canvas.addEventListener('pointerleave', () => {
+    chart.hoverX = null
+    drawHistory()
+  })
+}
+
+api.history().then((points) => {
+  historyPoints = Array.isArray(points) ? points : []
+  drawHistory()
+})
+api.onHistoryPoint((point) => {
+  historyPoints.push(point)
+  while (historyPoints.length && point.t - historyPoints[0].t > HC.SPAN_MS) historyPoints.shift()
+  drawHistory()
+})
+window.addEventListener('resize', drawHistory)
+document.addEventListener('visibilitychange', drawHistory)
 
 // ---------------------------------------------------------------- 打招呼
 
@@ -382,6 +480,7 @@ function showTab(id) {
   }
   for (const p of $$('[data-panel]')) p.hidden = p.dataset.panel !== id
   try { localStorage.setItem(TAB_KEY, id) } catch (_) { /* 存不了就算了，下次從第一頁開始 */ }
+  if (id === 'monitor') drawHistory() // 分頁藏著的時候圖量不到大小，切過來才畫
 }
 
 for (const b of $$('[data-tab]')) b.addEventListener('click', () => showTab(b.dataset.tab))

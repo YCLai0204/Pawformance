@@ -22,6 +22,8 @@
   --switch-off: #4a4668;
   --danger: #ff7f8a;
   --bar-track: #3a3756;
+  --spark-1: #338ced;       /* 負載歷史圖的線：藍（單條線、網路的下載） */
+  --spark-2: #e76624;       /* 橘（網路的上傳） */
 }
 
 @media (prefers-color-scheme: light) {
@@ -43,6 +45,8 @@
     --switch-off: #e8d7c4;
     --danger: #e45d68;
     --bar-track: #f4e4d2;
+    --spark-1: #257de0;
+    --spark-2: #e2621f;
   }
 }
 
@@ -64,6 +68,8 @@
   --switch-off: #e8d7c4;
   --danger: #e45d68;
   --bar-track: #f4e4d2;
+  --spark-1: #257de0;
+  --spark-2: #e2621f;
 }
 
 * {
@@ -287,25 +293,88 @@ h1 {
   align-items: baseline;
 }
 
-/* 網路、電池、最吃 CPU 的程式：沒有長條，一項佔一整列 */
-.meter-line {
+/* 負載歷史圖（監控分頁）：每一項底下一張最近 5 分鐘的小折線圖（畫法在 history-chart.js） */
+.spark {
   grid-column: 1 / -1;
-  grid-template-rows: auto;
+  display: block;
+  width: 100%;
+  height: 28px;
+  margin-top: 2px;
+  cursor: crosshair;
 }
 
-/* 最吃 CPU 的三個程式：固定三格，名字太長只截名字（title 看全名），百分比一定看得到，這一列永遠一行高 */
-.top-cpu {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+.spark-net {
+  height: 36px;
 }
 
-/* 每格都從左邊開始：靠右的話名字長短不同，起點會一直跳 */
-.top-cpu > span {
+/* 網速數字前面的短線：跟圖上的線同色，分得出哪條是下載、哪條是上傳 */
+.line-key {
+  display: inline-block;
+  width: 12px;
+  height: 2px;
+  margin: 0 5px 0 10px;
+  border-radius: 1px;
+  vertical-align: middle;
+}
+
+.line-key:first-child {
+  margin-left: 0;
+}
+
+.key-down {
+  background: var(--spark-1);
+}
+
+.key-up {
+  background: var(--spark-2);
+}
+
+/* 設定裡關掉歷史圖：圖和對應顏色的短線一起藏起來 */
+.no-history .spark,
+.no-history .line-key {
+  display: none;
+}
+
+/* 滑鼠移到歷史圖上的提示：數值在前、粗體，幾秒前在後、淡色 */
+.spark-tip {
+  position: fixed;
+  z-index: 10;
+  pointer-events: none;
   display: flex;
-  justify-content: flex-start;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 3px 0 var(--lift);
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.spark-tip strong {
+  font-variant-numeric: tabular-nums;
+}
+
+.spark-tip small {
+  color: var(--muted);
+}
+
+/* 最吃 CPU 的程式（監控分頁）：固定三列，名字在左、百分比在右；名字太長只截名字（title 看全名），高度不會跳 */
+.top-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
   gap: 4px;
-  min-width: 0;
+}
+
+.top-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 1.5em;
   white-space: nowrap;
 }
 
@@ -317,6 +386,8 @@ h1 {
 
 .top-pct {
   flex: none;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
 .meter-name {

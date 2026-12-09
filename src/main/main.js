@@ -79,6 +79,7 @@ const DEFAULTS = {
   mousePlay: true,        // 看影片、寫文件這類休閒的時候，偶爾跟游標玩一下（玩遊戲時不會）
   showCrab: true,         // 在桌面（工具列上）顯示吉祥物
   showTray: true,         // 小圖示直接顯示在時鐘旁邊；關掉的話收進 ^ 裡面（圖示一直都在，才找得到設定）
+  showHistory: true,      // 設定視窗最上面每一項底下畫最近 5 分鐘的小折線圖
   renderMode: 'auto',     // 繪圖方式：'auto' 依核心數自動選 | 'cpu' 省 GPU（關掉硬體加速）| 'gpu' 用顯示卡；重新啟動才生效
   promotedTrayPaths: [],  // 已經自動設成「直接顯示在右下角」過的 exe 路徑
   salmonEgg: null,        // 彩蛋：黑熊吃掉鮭魚後留下的魚卵 { hatchAt: 孵化時間(ms), x: 螢幕座標 | null }，孵化前不能選鮭魚
@@ -199,6 +200,7 @@ const SETTING_RULES = {
   labelUp: isBool,
   showCrab: isBool,
   showTray: isBool,
+  showHistory: isBool,
   startOnLogin: isBool,
   rpgEnabled: isBool,
   hiddenMascots: idList(MASCOTS),
@@ -239,6 +241,31 @@ let settingsWin = null
 let tray = null
 let metrics = null
 let lastMetrics = null
+
+// 負載歷史圖：每秒記一個點、留 5 分鐘，給設定視窗最上面的小折線圖用。
+// 設定視窗關著也照記（一秒一個小物件，幾乎不花什麼），打開就看得到剛才的變化
+const HISTORY_MS = 5 * 60 * 1000
+const HISTORY_STEP_MS = 1000
+const history = []
+
+function recordHistory(state) {
+  const t = Date.now()
+  const last = history[history.length - 1]
+  if (last && t - last.t < HISTORY_STEP_MS) return
+  const gpu = state.gpu
+  const point = {
+    t,
+    cpu: state.cpu.load,
+    gpu: gpu.load,
+    mem: state.mem.load,
+    vram: gpu.vramTotal ? (gpu.vramUsed / gpu.vramTotal) * 100 : null,
+    down: state.net.down,
+    up: state.net.up,
+  }
+  history.push(point)
+  while (history.length && t - history[0].t > HISTORY_MS) history.shift()
+  sendToSettings('settings:history-point', point)
+}
 let config = { ...DEFAULTS }
 let lastIconLoad = -1
 let currentLoad = 0
@@ -1539,6 +1566,7 @@ if (!app.requestSingleInstanceLock()) {
       if (win && !win.isDestroyed()) win.webContents.send('metrics', lastMetrics)
       sendToGuests('metrics', lastMetrics)
       sendToSettings('settings:metrics', lastMetrics)
+      recordHistory(state)
       sendLeisure() // GPU 負載變高（開始玩吃顯示卡的東西）就不玩
       if (tray) {
         // 提示的文字沒變就不重設，省一次系統呼叫
@@ -1658,6 +1686,7 @@ if (!app.requestSingleInstanceLock()) {
   })
   // 設定視窗的吉祥物選單：造型包角色的縮圖
   ipcMain.handle('settings:packs', (e) => (fromSettings(e) ? skinState.packs : []))
+  ipcMain.handle('settings:history', (e) => (fromSettings(e) ? history : []))
   ipcMain.handle('settings:sheet', (e, packId, sheetId) => {
     if (!fromSettings(e) || typeof packId !== 'string' || typeof sheetId !== 'string') return null
     return skins.sheetDataUrl(app.getPath('userData'), skinState.packs, packId, sheetId)

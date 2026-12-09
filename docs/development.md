@@ -96,7 +96,8 @@ src/
     holiday.js     台灣節日（農曆）的判斷、帽子和黑熊的節日點心
     keyboard.js    打字時變出來的小鍵盤（每種吉祥物共用）、變出來時的那團煙
     paw.js         兩個小腳掌：exe 圖示和設定視窗的工作列圖示
-    format.js      網速（Kbps / Mbps）、記憶體大小（GB）、電池的寫法，吉祥物的數值標籤、設定視窗最上面、小圖示的提示共用（主程序 require 這一份）
+    history-chart.js 設定視窗「監控」分頁的負載歷史小折線圖（最近 5 分鐘、滑鼠移上去看每一秒）
+    format.js      網速（Kbps / Mbps）、記憶體大小（GB）、電池的寫法，吉祥物的數值標籤、設定視窗、小圖示的提示共用（主程序 require 這一份）
     app.js         動作邏輯（爬、飛、游三套）、小動作、彩蛋、數值標籤、滑鼠命中判定
     settings.html  設定視窗（settings.css、settings.js、theme.js）
     adventure.html 冒險視窗（adventure.css 疊在 settings.css 上、adventure.js）
@@ -149,7 +150,7 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 | **顯示卡記憶體** | ① `nvidia-smi`<br>② 總量讀目前裝著的顯示卡在登錄檔的驅動資訊（`HardwareInformation.qwMemorySize`），用了多少讀 `GPU Adapter Memory` 計數器的專用記憶體 | ⚠️ 只有獨立顯卡；內顯借用主記憶體，整個不顯示 |
 | **電池** | Windows 的電源狀態（`SystemInformation.PowerStatus`，也就是 `GetSystemPowerStatus`） | ✅ 筆電都有；桌機沒有電池就整個不顯示 |
 | **最吃 CPU 的程式** | `Process` 計數器的 `% Processor Time`（每個程式累計用了多少 CPU 時間），跟上一輪相減 | ✅ 所有電腦都可以，系統服務也算得到 |
-| **網速** | `Get-NetAdapterStatistics` 累計收發的位元組數，跟上一輪相減再除以經過的時間 | ✅ Win8 以後都有；顯示在設定視窗最上面、小圖示的提示，數值標籤要自己打開；吉祥物不跟著動 |
+| **網速** | `Get-NetAdapterStatistics` 累計收發的位元組數，跟上一輪相減再除以經過的時間 | ✅ Win8 以後都有；顯示在設定視窗的「監控」分頁、小圖示的提示，數值標籤要自己打開；吉祥物不跟著動 |
 
 吉祥物的數值標籤上要放哪些在「系統 → 數值標籤 → 標籤上顯示」選（`labelCpu`、`labelGpu`、`labelMem`、`labelVram`、`labelTemp`、`labelBattery`、`labelDown`、`labelUp`），預設跟以前一樣是 CPU、GPU、溫度，其他要自己打開；溫度、GPU 使用率、顯示卡記憶體、電池讀不到時那一項直接省略。全部關掉的話滑鼠移上去也不會出現標籤。
 
@@ -162,6 +163,10 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 最吃 CPU 的程式：一次讀出所有程式的 `Process` 計數器（`ReadCategory()`，約 7 ms），用 `% Processor Time` 的原始值（累計用了多少 CPU 時間，100 奈秒為單位）跟上一輪相減、除以經過的時間和邏輯核心數，跟工作管理員的百分比一樣。不用 `Process.TotalProcessorTime` 一個一個問，是因為一般權限問不到系統服務（防毒、svchost、Windows Update），PowerShell 還會默默給空值，而它們常常正是最吃 CPU 的。同名的加在一起（計數器把同名的叫做 chrome、chrome#1、chrome#2…），用 `ID Process` 分辨是不是同一個程式，取前三名。不到 1% 的顯示一位小數（`Format.percent`）。這個 app 自己的 electron、PowerShell（探測、鍵盤、視窗的那幾支）也會照實出現在裡面。
 
 `Process` 和 `GPU Adapter Memory` 這兩個計數器第一次載入要好幾秒，所以探測程式先送出第一行（CPU、GPU、溫度、網速），之後才載入它們，畫面不會因此晚出現。
+
+設定視窗最上面只放 CPU、GPU 兩條長條，其他數值（記憶體、顯示卡記憶體、網路、電池、最吃 CPU 的程式）和歷史圖都在「監控」分頁（使用者覺得全部擠在最上面太亂）。只有切到監控分頁時才畫圖。
+
+負載歷史圖：main.js 的 `recordHistory` 每秒記一個點（CPU、GPU、記憶體、顯示卡記憶體的 %，下載、上傳的位元組數），只留 5 分鐘；設定視窗關著也照記，打開時用 `settings:history` 拿全部，之後每秒收 `settings:history-point`。畫法在 `history-chart.js`：百分比的圖固定 0～100%，網路的高度跟著這 5 分鐘最快的那一秒取到 1、2、5、10 開頭的 Mbps（最少 1 Mbps），左上角寫刻度；兩個點隔超過 4 秒（電腦睡眠、探測程式重開）就斷開；讀不到的（null）也斷開。顏色是 settings.css 的 `--spark-1`（藍，單條線和下載）、`--spark-2`（橘，上傳），明亮和黑暗各一組，用色盲模擬驗過分得開；網速數字前面有同色的短線，看得出哪條是下載、哪條是上傳。設定 `showHistory`（系統 → 顯示，預設打開）關掉時監控分頁只剩數字，主程序照記。
 
 小圖示的提示最多 127 個字（Windows 的限制），放不下時從最後一行（最吃 CPU 的程式）開始省略；文字沒變就不重設。
 
