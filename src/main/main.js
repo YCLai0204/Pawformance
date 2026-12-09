@@ -1514,7 +1514,7 @@ if (!app.requestSingleInstanceLock()) {
     metrics = new Metrics({ probeScript: probeScriptPath() })
     metrics.on('update', (state) => {
       currentLoad = pickLoad(state)
-      lastMetrics = { cpu: { ...state.cpu }, gpu: { ...state.gpu }, load: currentLoad }
+      lastMetrics = { cpu: { ...state.cpu }, gpu: { ...state.gpu }, net: { ...state.net }, load: currentLoad }
       refreshTrayIcon(currentLoad)
       if (win && !win.isDestroyed()) win.webContents.send('metrics', { ...state, load: currentLoad })
       sendToGuests('metrics', { ...state, load: currentLoad })

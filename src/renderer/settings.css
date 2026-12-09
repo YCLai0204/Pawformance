@@ -287,6 +287,12 @@ h1 {
   align-items: baseline;
 }
 
+/* 網路沒有百分比，不畫長條，自己佔一整列 */
+.meter-net {
+  grid-column: 1 / -1;
+  grid-template-rows: auto;
+}
+
 .meter-name {
   color: var(--muted);
   font-size: 12px;

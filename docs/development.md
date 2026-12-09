@@ -144,6 +144,9 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 | **GPU 使用率** | ① `nvidia-smi`（有 N 卡就用）<br>② LibreHardwareMonitor 的 WMI<br>③ Windows 內建的 `GPU Engine` 效能計數器 | ✅ Win10/11 幾乎都有第 ③ 層，NVIDIA / AMD / Intel 通吃 |
 | **CPU 溫度** | ① LibreHardwareMonitor 的 WMI<br>② ACPI 熱區 `MSAcpi_ThermalZoneTemperature` | ⚠️ 見下方說明 |
 | **GPU 溫度** | ① `nvidia-smi`<br>② LibreHardwareMonitor 的 WMI | ✅ N 卡沒問題，其他卡見下方說明 |
+| **網速** | `Get-NetAdapterStatistics` 累計收發的位元組數，跟上一輪相減再除以經過的時間 | ✅ Win8 以後都有；只在設定視窗最上面顯示，吉祥物不跟著動 |
+
+網速只算實體網卡（`Get-NetAdapter -Physical` 裡連著的有線、Wi-Fi），VirtualBox、Hyper-V、VPN 這類虛擬網卡不算，不然同一份流量會被算兩次。有哪些網卡連著 30 秒查一次就好（約 20 ms），每一輪只讀統計數字。網卡換了或計數器歸零（停用再啟用網卡）那一輪不顯示，下一輪就恢復；沒有連著的網卡就顯示 N/A。顯示的單位是位元（×8）、1000 進位的 Kbps / Mbps，跟電信方案和工作管理員一樣；這是「現在實際在傳多少」，不是方案最快能跑多少（那要連到外面測速，app 不連網所以不做）。只問 Windows 網卡的統計數字，不會自己連到任何地方。
 
 效能計數器的名稱會隨 Windows 語言在地化（中文版叫「GPU 引擎」），所以程式會先去登錄檔 `Perflib` 把英文名字翻成當地名字再查，中文版 Windows 一樣抓得到。讀不到時這一輪顯示 N/A、下一輪繼續讀；連續讀不到 3 次才暫停 30 秒再試，不會徹底放棄。
 

@@ -23,6 +23,7 @@ class Metrics extends EventEmitter {
       cpu: { load: 0, temp: null, name: null },
       gpu: { load: null, temp: null, name: null },
       gpuSource: 'none',
+      net: { down: null, up: null }, // 每秒幾個位元組，抓不到是 null
     }
     this._prev = null
     this._cpuTimer = null
@@ -117,6 +118,7 @@ class Metrics extends EventEmitter {
     this.state.gpu.temp = numOrNull(data.gpuTemp)
     if (data.gpuName) this.state.gpu.name = data.gpuName
     this.state.gpuSource = data.source || 'none'
+    this.state.net = { down: numOrNull(data.netDown), up: numOrNull(data.netUp) }
     this.emit('update', this.state)
   }
 

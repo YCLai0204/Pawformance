@@ -171,10 +171,49 @@ function Get-GpuName {
     return $null
 }
 
+# 網速：把實體網卡（有線、Wi-Fi）累計收發的位元組數，跟上一輪相減再除以經過的時間。
+# 只問 Windows 網卡的統計數字，不會自己連到任何地方。
+# 虛擬網卡（VirtualBox、Hyper-V、VPN）不算，不然同一份流量會被算兩次。
+$script:netNames = @()
+$script:netNamesAt = [datetime]::MinValue   # 到這個時間重新查一次有哪些網卡連著
+$script:netLast = $null                     # 上一輪的累計數字
+$script:netClock = [System.Diagnostics.Stopwatch]::StartNew()
+
+function Get-NetSpeed {
+    if ((Get-Date) -ge $script:netNamesAt) {
+        # 插拔網路線、換 Wi-Fi 才會變，不用每一輪都查
+        $script:netNames = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue |
+            Where-Object { $_.Status -eq 'Up' } | ForEach-Object { $_.Name } | Sort-Object)
+        $script:netNamesAt = (Get-Date).AddSeconds(30)
+    }
+    if ($script:netNames.Count -eq 0) { $script:netLast = $null; return $null }
+
+    $stats = @(Get-NetAdapterStatistics -Name $script:netNames -ErrorAction SilentlyContinue)
+    if ($stats.Count -eq 0) { $script:netLast = $null; return $null }
+    $now = [ordered]@{
+        key = $script:netNames -join '|'
+        rx  = [double](($stats | Measure-Object -Property ReceivedBytes -Sum).Sum)
+        tx  = [double](($stats | Measure-Object -Property SentBytes -Sum).Sum)
+        ms  = $script:netClock.Elapsed.TotalMilliseconds
+    }
+    $last = $script:netLast
+    $script:netLast = $now
+
+    # 第一輪、網卡換了、或計數器歸零（停用再啟用網卡）時沒有可以比的，這一輪先不顯示
+    if (-not $last -or $last.key -ne $now.key) { return $null }
+    $sec = ($now.ms - $last.ms) / 1000.0
+    if ($sec -le 0 -or $now.rx -lt $last.rx -or $now.tx -lt $last.tx) { return $null }
+    return [ordered]@{
+        down = [math]::Round(($now.rx - $last.rx) / $sec)
+        up   = [math]::Round(($now.tx - $last.tx) / $sec)
+    }
+}
+
 # ---------------------------------------------------------------- 主迴圈
 
 $cachedGpuName = Get-GpuName
 $cpuName = (Get-CimInstance -ClassName Win32_Processor -ErrorAction SilentlyContinue | Select-Object -First 1).Name
+$null = Get-NetSpeed   # 先記一次起點，第一行輸出就有網速可以算
 
 while ($true) {
     $out = [ordered]@{
@@ -184,9 +223,17 @@ while ($true) {
         gpuTemp = $null
         gpuName = $cachedGpuName
         source  = 'none'
+        netDown = $null   # 每秒下載幾個位元組
+        netUp   = $null   # 每秒上傳幾個位元組
     }
 
     $out.cpuTemp = Get-CpuTemperature
+
+    $net = Get-NetSpeed
+    if ($net) {
+        $out.netDown = $net.down
+        $out.netUp = $net.up
+    }
 
     $nv = Get-GpuFromNvidiaSmi
     if ($nv) {
