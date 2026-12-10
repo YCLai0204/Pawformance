@@ -18,7 +18,7 @@
 
 ## 下載與使用
 
-1. 到 [Releases](https://github.com/YCLai0204/Pawformance/releases/latest) 下載最新的 `Pawformance 1.6.0.exe`（或自己打包，見[開發](#開發)），放在任何資料夾 <!-- x-release-please-version -->
+1. 到 [Releases](https://github.com/YCLai0204/Pawformance/releases/latest) 下載最新的 `Pawformance 1.7.0.exe`（或自己打包，見[開發](#開發)），放在任何資料夾 <!-- x-release-please-version -->
 2. 雙擊打開，吉祥物就會出現在工具列上，右下角時鐘旁邊也會多一個小圖示
 
 不需要安裝，也不需要管理員權限。設定存在 `%APPDATA%\Pawformance\settings.json`；從舊名字 Monitor-CPU 換過來的話，第一次打開會自動沿用原本的設定。
