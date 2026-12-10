@@ -663,7 +663,8 @@ function importPack(src, userData) {
   const id = res.pack.id
   const dir = skinsDir(userData)
   const dst = path.join(dir, id)
-  if (path.resolve(src) === path.resolve(dst)) return { ok: true, id, replaced: false, warnings: res.warnings, info: res.info }
+  // 選到的就是已經裝好的那個資料夾：什麼都不用做，same 讓呼叫的地方知道沒有東西被換掉
+  if (path.resolve(src).toLowerCase() === path.resolve(dst).toLowerCase()) return { ok: true, id, replaced: false, same: true, warnings: res.warnings, info: res.info }
   const tmp = path.join(dir, `.${id}-${Date.now()}`)
   try {
     fs.mkdirSync(dir, { recursive: true })

@@ -1360,6 +1360,7 @@ function renderInstalled() {
 function showImportResult(res, note = '') {
   const out = $('#skin-result')
   if (!res || res.canceled) out.textContent = ''
+  else if (res.ok && res.same) out.textContent = `「${(res.info && res.info.name) || res.id}」已經裝好了，選的就是裝好的那一個，不用再匯入。${note}`
   else if (res.ok) out.textContent = `${res.replaced ? '換成新版的' : '匯入了'}「${(res.info && res.info.name) || res.id}」，重新啟動後生效。${note}`
   else out.textContent = `沒有匯入：${(res.errors || []).slice(0, 3).join('；')}${(res.errors || []).length > 3 ? '（還有別的）' : ''}`
   if (res && res.state) setSkins(res.state)

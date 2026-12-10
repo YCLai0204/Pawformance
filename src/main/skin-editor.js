@@ -534,7 +534,7 @@ function createSkinEditor(opts) {
   // 匯入：按鈕跳出選檔案的視窗；拖進視窗的直接給路徑（.pawpack、.zip、pack.json 或資料夾，skins.importPackPath 會再檢查）
   const doImport = async (file) => {
     const r = await opts.importSkin(win, file)
-    if (r.ok && r.id === editId()) closePack('匯入的造型包換掉了正在編的這一個')
+    if (r.ok && !r.same && r.id === editId()) closePack('匯入的造型包換掉了正在編的這一個')
     return { ...r, state: opts.state() }
   }
   ipcMain.handle('skins:import', (e) => (owns(e) ? doImport() : { ok: false }))

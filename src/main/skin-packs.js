@@ -72,7 +72,7 @@ function createSkinPacks(hooks) {
     }
     const r = skins.importPackPath(p, userData())
     if (r.ok) {
-      changed = true
+      if (!r.same) changed = true
       // 之前停用過同一個 id 的話，重新匯入就當作要用
       if (disabled().includes(r.id)) hooks.update({ disabledPacks: disabled().filter((x) => x !== r.id) })
     }
