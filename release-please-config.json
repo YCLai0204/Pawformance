@@ -1,0 +1,69 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "pawformance",
+      "include-component-in-tag": false,
+      "changelog-path": "CHANGELOG.md",
+      "changelog-sections": [
+        {
+          "type": "feat",
+          "section": "新功能"
+        },
+        {
+          "type": "fix",
+          "section": "修正"
+        },
+        {
+          "type": "perf",
+          "section": "效能"
+        },
+        {
+          "type": "style",
+          "section": "畫面調整"
+        },
+        {
+          "type": "revert",
+          "section": "還原"
+        },
+        {
+          "type": "docs",
+          "section": "說明文件",
+          "hidden": true
+        },
+        {
+          "type": "refactor",
+          "section": "程式整理",
+          "hidden": true
+        },
+        {
+          "type": "test",
+          "section": "測試",
+          "hidden": true
+        },
+        {
+          "type": "build",
+          "section": "打包",
+          "hidden": true
+        },
+        {
+          "type": "ci",
+          "section": "自動化",
+          "hidden": true
+        },
+        {
+          "type": "chore",
+          "section": "其他",
+          "hidden": true
+        }
+      ],
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "README.md"
+        }
+      ]
+    }
+  }
+}

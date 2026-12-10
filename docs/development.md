@@ -49,6 +49,19 @@ npm run dist
 
 產生的 `dist\Pawformance <版本>.exe`（約 70 MB）是免安裝的可攜檔，複製到別台 Windows 電腦上雙擊就能跑。
 
+### 發版（release-please）
+
+版本號、CHANGELOG、tag 和 GitHub Release 交給 [release-please](https://github.com/googleapis/release-please)（`.github/workflows/release-please.yml`），**不要自己改 `package.json` 的版本號、自己打 tag**。
+
+1. 平常照舊 commit、推到 main。release-please 讀上一版之後的 commit 標題，開一個（之後一直更新同一個）「chore(main): release x.y.z」的 PR，裡面改好 `package.json`、`package-lock.json` 的版本號、`CHANGELOG.md`，和 README 下載那一行的檔名（那一行最後的 `x-release-please-version` 註解是給它找的記號）。
+2. 版本號看 commit 標題的前綴：有 `feat:` 升中間那一位（1.6.0 → 1.7.0），只有 `fix:` 升最後一位（→ 1.6.1），`feat!:` 或內文有 `BREAKING CHANGE:` 升第一位；只有 `docs:`、`refactor:`、`test:` 這些不會開發版 PR。要指定版本號就在某個 commit 的內文最後寫一行 `Release-As: 2.0.0`。
+3. CHANGELOG 只放 commit 的標題，分類照 `release-please-config.json` 的 `changelog-sections`：新功能（`feat`）、修正（`fix`）、效能（`perf`）、畫面調整（`style`）；`docs`、`refactor`、`test`、`build`、`chore` 不列。所以標題要寫成使用者看得懂的一句話。
+4. 要發版時：先在本機 `npm run dist` 打包、打開 exe 測過，再到 GitHub merge 發版 PR。merge 之後 release-please 打 tag、建 Release，接著在 Windows 機器上 `npm test`、`npm run dist`，把 exe 傳到那個 Release。傳好後下載下來打開一次確認。
+5. merge 完在本機 `git pull`：發版 PR 是在 GitHub 上 merge 的，本機的 main 少了那個改版本號的 commit，不拉下來下次推會被拒絕。
+6. Release 的說明想補充（截圖、這版重點）：發版後到 GitHub 的 Release 頁面直接編輯。發版前改 PR 裡的 CHANGELOG 會在下次推 commit 時被重新產生的內容蓋掉。
+
+第一次用之前要在 GitHub 的專案設定 **Settings → Actions → General → Workflow permissions** 勾「Allow GitHub Actions to create and approve pull requests」，不然它開不了 PR。GitHub 的限制：用 Actions 自己的權限開的 PR 不會觸發自動測試（`test.yml`），所以發版 PR 旁邊不會有 ✓；打包 exe 前會再跑一次 `npm test`，失敗就不會傳 exe。目前的版本記在 `.release-please-manifest.json`，由 release-please 自己改。
+
 `build.extraResources` 除了 `probe.ps1`，還把範例造型包（`examples/skins/example`）放到 exe 的 `resources\example-skin`（asar 外面），造型包視窗的「範例造型包」從那裡裝進來、匯出（skin-packs.js 的 `exampleDir`，開發時直接用專案裡的）。範例造型包的圖是用 Pawformance 自己的畫法畫的（`npm run example-pack`，跟 `npm run icon` 一樣在隱藏視窗裡畫），改了畫法或造型包的格式就重跑一次。
 
 > `build.electronDist` 特意指向 `node_modules/electron/dist`。electron-builder 預設會再去 GitHub 抓一份 115MB 的 Electron，而它的 8 執行緒分段下載器在某些網路環境會整個卡死（而且不會逾時重試）。`npm install` 早就把同版本抓好了，直接用現成的既快又不會卡。

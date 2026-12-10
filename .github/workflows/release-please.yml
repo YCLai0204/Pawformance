@@ -1,0 +1,53 @@
+# 發版（release-please）：推到 main 時讀上一版之後的 commit，開一個（或更新）「發版 PR」，
+# 裡面改好 package.json 的版本號、CHANGELOG.md 和 README 下載那一行的檔名。
+# merge 那個 PR 才真的發版：打 tag、建 GitHub Release，再用 Windows 機器打包 exe 附到 Release 上。
+# 設定在 release-please-config.json，目前的版本記在 .release-please-manifest.json。
+name: 發版
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # 剛發版（merge 了發版 PR）才跑：照 tag 的內容測試、打包，把 exe 傳到那個 Release
+  exe:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.release-please.outputs.tag_name }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      # release-please 用 GitHub 給的權限開的 PR 不會觸發自動測試（GitHub 的限制），所以打包前在這裡再測一次
+      - run: npm test
+      # --publish never：只打包，上傳由下一步做
+      - run: npm run dist -- --publish never
+      - name: 把 exe 傳到 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = Get-ChildItem dist -Filter 'Pawformance *.exe' | Select-Object -First 1
+          if (-not $exe) { throw '找不到打包好的 exe' }
+          gh release upload "${{ needs.release-please.outputs.tag_name }}" "$($exe.FullName)" --clobber
