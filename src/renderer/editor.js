@@ -1388,6 +1388,7 @@ document.addEventListener('dragleave', (e) => {
   if (!dragDepth) dropHint(false)
 })
 document.addEventListener('drop', async (e) => {
+  if (!hasFiles(e)) return // 在欄位裡拖文字：交給瀏覽器照平常移動
   e.preventDefault()
   dragDepth = 0
   dropHint(false)
