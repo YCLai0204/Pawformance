@@ -1,0 +1,23 @@
+# 自動測試：推到 GitHub（main）或開 pull request 時，在 GitHub 的 Windows 機器上跑 npm test。
+# 結果在 GitHub 專案頁的 Actions 分頁；失敗時 commit 旁邊會出現紅色的 ✗。
+name: 自動測試
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # Actions 分頁上也可以手動按「Run workflow」
+
+jobs:
+  test:
+    # 用 Windows：造型包測試會叫 PowerShell，探測程式（probe.ps1）也只能在 Windows 跑
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 20 # 跟 Electron 33 內建的 Node 同一版
+          cache: npm
+      - run: npm ci
+      - run: npm test

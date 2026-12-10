@@ -26,6 +26,8 @@ npm install
 npm start
 ```
 
+改完程式跑 `npm test`：語法檢查、造型包測試、冒險引擎測試、探測程式測試，全部約 20～30 秒，每一段最後印「全部通過」，有一段失敗就停下來。推到 GitHub 的 main 或開 pull request 時，GitHub 會在 Windows 機器上自動跑一次同樣的 `npm test`（`.github/workflows/test.yml`），結果在專案頁的 Actions 分頁。GitHub 的機器沒有顯示卡、讀不到溫度，所以探測程式測試只檢查格式，不檢查數值；畫面、動畫、打包後的 exe 還是要自己開來看。
+
 用 `npm start` 跑的時候，設定視窗會多一頁**測試**：可以直接觸發各種彩蛋和小動作（假裝打字、假裝閒置、假裝在休閒），也可以「呼叫所有生物」把其他動物都叫到工具列上一起做，不用一隻一隻切換。打包後的 exe 看不到這一頁。
 
 ### `npm start` 出現 `Cannot read properties of undefined (reading 'requestSingleInstanceLock')`
@@ -126,6 +128,10 @@ scripts/
   skin-test.js     造型包的檢查、匯入、讀圖、zip 和 .pawpack 匯入匯出、引擎測試
   rpg-sim.js       冒險的節奏模擬（幾天升到幾級、打到哪一層、勝率）
   rpg-test.js      冒險引擎的動作檢查
+  check-syntax.js  src、scripts 底下每一個 .js 的語法檢查
+  probe-test.js    真的跑一次 probe.ps1，檢查輸出的 JSON 格式（只有 Windows）
+.github/workflows/
+  test.yml         GitHub 上的自動測試（推上去、開 pull request 時跑 npm test）
 build/
   icon.ico         exe 圖示（16–256px）
   icon.png         256px 預覽

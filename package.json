@@ -5,6 +5,7 @@
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
+    "test": "node scripts/check-syntax.js && node scripts/skin-test.js && node scripts/rpg-test.js && node scripts/probe-test.js",
     "icon": "electron scripts/make-icon.js",
     "example-pack": "electron scripts/example-pack.js",
     "dist": "electron-builder --win portable",
