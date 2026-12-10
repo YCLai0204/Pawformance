@@ -322,6 +322,18 @@ function createSkinEditor(opts) {
     let file = res.filePath
     if (path.extname(file).toLowerCase() !== skins.PACK_EXT) file += skins.PACK_EXT
     if (path.resolve(file).toLowerCase().startsWith(path.resolve(skinsRoot()).toLowerCase() + path.sep)) return { ok: false, error: '要存到 Pawformance 的造型包資料夾外面' }
+    // 副檔名是自己補上的時候，存檔視窗沒問過要不要覆蓋，這裡補問一次
+    if (file !== res.filePath && fs.existsSync(file)) {
+      const ask = await dialog.showMessageBox(parent(), {
+        type: 'question',
+        title: '覆蓋檔案',
+        message: `「${path.basename(file)}」已經有了，要換掉嗎？`,
+        buttons: ['換掉', '取消'],
+        defaultId: 1,
+        cancelId: 1,
+      })
+      if (ask.response !== 0) return { ok: false, canceled: true }
+    }
     const r = skins.exportPackFile(id, opts.userData(), file)
     return r
   })
