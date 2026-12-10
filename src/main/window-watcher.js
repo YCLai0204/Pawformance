@@ -2,6 +2,7 @@
 
 const { EventEmitter } = require('events')
 const { spawn } = require('child_process')
+const { screen } = require('electron')
 
 const INTERVAL_MS = 200
 
@@ -156,4 +157,48 @@ class WindowWatcher extends EventEmitter {
   }
 }
 
-module.exports = { WindowWatcher }
+/** [a, b] 區間扣掉 [c, d]。 */
+function subtractRange(segs, c, d) {
+  const out = []
+  for (const [a, b] of segs) {
+    if (d <= a || c >= b) {
+      out.push([a, b])
+      continue
+    }
+    if (c > a) out.push([a, c])
+    if (d < b) out.push([d, b])
+  }
+  return out
+}
+
+/**
+ * 視窗清單（實體像素、最上層的在前）→ 換成螢幕 DIP 座標的外框（螃蟹沿著爬），
+ * 以及可以站的上緣線段（小鳥降落、螃蟹跳下去落腳）。
+ * 上緣被上層視窗蓋住的那一段扣掉，不然會看起來停在別的視窗中間。
+ */
+function computeWindowShapes(list) {
+  const rects = list.map((w) => {
+    const phys = { x: w.l, y: w.t, width: w.r - w.l, height: w.b - w.t }
+    let r = phys
+    try { r = screen.screenToDipRect(null, phys) } catch (_) { /* 換不了就當作 100% 縮放 */ }
+    return { id: w.id, x: r.x, y: r.y, w: r.width, h: r.height }
+  })
+  const perches = []
+  rects.forEach((w, i) => {
+    let segs = [[w.x, w.x + w.w]]
+    for (let j = 0; j < i && segs.length; j++) {
+      const o = rects[j]
+      if (o.y > w.y + 1 || o.y + o.h < w.y) continue
+      segs = subtractRange(segs, o.x, o.x + o.w)
+    }
+    for (const [x1, x2] of segs) {
+      if (x2 - x1 >= 60) {
+        perches.push({ id: w.id, wx: Math.round(w.x), y: Math.round(w.y), x1: Math.round(x1), x2: Math.round(x2) })
+      }
+    }
+  })
+  const windows = rects.map((w) => ({ id: w.id, x: Math.round(w.x), y: Math.round(w.y), w: Math.round(w.w), h: Math.round(w.h) }))
+  return { perches, windows }
+}
+
+module.exports = { WindowWatcher, computeWindowShapes }

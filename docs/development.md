@@ -47,7 +47,7 @@ npm run dist
 
 產生的 `dist\Pawformance <版本>.exe`（約 70 MB）是免安裝的可攜檔，複製到別台 Windows 電腦上雙擊就能跑。
 
-`build.extraResources` 除了 `probe.ps1`，還把範例造型包（`examples/skins/example`）放到 exe 的 `resources\example-skin`（asar 外面），造型包視窗的「範例造型包」從那裡裝進來、匯出（main.js 的 `exampleSkinDir`，開發時直接用專案裡的）。範例造型包的圖是用 Pawformance 自己的畫法畫的（`npm run example-pack`，跟 `npm run icon` 一樣在隱藏視窗裡畫），改了畫法或造型包的格式就重跑一次。
+`build.extraResources` 除了 `probe.ps1`，還把範例造型包（`examples/skins/example`）放到 exe 的 `resources\example-skin`（asar 外面），造型包視窗的「範例造型包」從那裡裝進來、匯出（skin-packs.js 的 `exampleDir`，開發時直接用專案裡的）。範例造型包的圖是用 Pawformance 自己的畫法畫的（`npm run example-pack`，跟 `npm run icon` 一樣在隱藏視窗裡畫），改了畫法或造型包的格式就重跑一次。
 
 > `build.electronDist` 特意指向 `node_modules/electron/dist`。electron-builder 預設會再去 GitHub 抓一份 115MB 的 Electron，而它的 8 執行緒分段下載器在某些網路環境會整個卡死（而且不會逾時重試）。`npm install` 早就把同版本抓好了，直接用現成的既快又不會卡。
 
@@ -62,10 +62,15 @@ npm run dist
 ```
 src/
   main/
-    main.js           Electron 主程序：置頂穿透視窗、系統匣、選單、設定視窗、開機自動啟動、休閒判斷
+    main.js           Electron 主程序：吉祥物的置頂穿透視窗、滑鼠穿透、套用設定、選單、IPC、開機自動啟動、休閒判斷、啟動流程
+    config.js         設定檔：預設值、吉祥物清單（MASCOTS）、讀寫 settings.json、改名前的舊設定搬過來、繪圖方式（啟動前決定）
+    tray.js           右下角的小圖示：跟著吉祥物換圖示（螃蟹變色、小鳥搖頭、造型包角色）、提示文字、直接顯示 / 收進 ^
+    settings-window.js 設定視窗：打開、標題列跟著明亮／黑暗換色、溫度讀不到的說明
+    skin-packs.js     這次載入了哪些造型包、匯入、裝範例造型包、匯出範例、刪除
+    dev-tools.js      開發時的 --dev-* 指令（截圖、測試）和設定視窗「測試」分頁的按鈕，打包後不理
     metrics.js        取樣邏輯（CPU、記憶體用純 JS，其餘交給 probe）
     probe.ps1         常駐的 PowerShell 取樣程序，大約每 2～3 秒吐一行 JSON（溫度、GPU、顯示卡記憶體、網速、電池、最吃 CPU 的程式）
-    window-watcher.js 常駐的 PowerShell，列出其他視窗的位置給小鳥找標題列停、螃蟹爬
+    window-watcher.js 常駐的 PowerShell，列出其他視窗的位置給小鳥找標題列停、螃蟹爬；換算成可以站的上緣和外框
     key-watcher.js    常駐的 PowerShell，數使用者按了幾下鍵盤（不記錄按了哪些鍵），也每秒看一次前景是哪個程式
     tray-icon.js      備用的點陣系統匣圖示（Canvas 版還沒畫好或畫失敗時才用）
     adventure.js      冒險模式在主程序這邊：每 5 秒推進遊戲、存檔、冒險視窗和它的 IPC、請吉祥物冒提示
@@ -130,6 +135,8 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 
 吉祥物視窗的程式在 2026-12-09 從一個 5000 多行的 app.js 照原本的分段切開，內容和順序都沒變。文件和註解裡寫「app.js 的 某某」指的是這一組檔案。載入時馬上執行的程式只能用到前面檔案的東西；切開時用 TypeScript 的解析器（node_modules 裡有）檢查過每一句，之後要搬動程式也照這個原則。
 
+主程序的 main.js（原本 1900 行）在 2026-12-10 把可以獨立的部分拆成 config.js、tray.js、settings-window.js、skin-packs.js、dev-tools.js，其他視窗的形狀換算併進 window-watcher.js。Node 的模組不共用最外層，拆出去的檔案照 adventure.js、skin-editor.js 的做法匯出 `create…(hooks)`：要用到的設定、視窗、其他功能都由 main.js 用 hooks 傳進去，模組自己的狀態（例如系統匣的圖示快取、設定視窗）關在裡面。改設定的規則（`SETTING_RULES`）和套用（`applySettings`）、吉祥物視窗、滑鼠穿透、IPC 牽涉到的東西太多，留在 main.js。
+
 ---
 
 ## 新增一隻動物
@@ -141,7 +148,7 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
    - 游泳類的選項：`aquatic`（一直待在水裡、不上岸）、`waterDepth`（淺水多深）、`leap`（跳出水面）、`spout`（噴氣孔噴水）
    - `typing` 決定打字時怎麼拍鍵盤（`hands` 用手拍、`stomp` 站上去踩、`front` 放在面前），沒寫的話站上去踩；`front` 的鍵盤放哪一邊由 `typingSide()` 決定，面向的那一邊放不下（會超出螢幕）就放另一邊，打字途中每一格都重新算，吉祥物也跟著轉過去面向鍵盤
    - `sleep` 決定睡姿（`pose` 睡覺的姿勢、`bed` 變出小床），沒寫的話原地閉眼睛睡
-3. 在 `src/main/main.js` 與 `src/renderer/settings.js` 的 `MASCOTS` 各加一筆；settings.js 那筆的 `group` 決定牠的縮圖排在設定視窗角色的哪一排（`sky` 空中、`water` 水裡、`land` 地上）
+3. 在 `src/main/config.js` 與 `src/renderer/settings.js` 的 `MASCOTS` 各加一筆；settings.js 那筆的 `group` 決定牠的縮圖排在設定視窗角色的哪一排（`sky` 空中、`water` 水裡、`land` 地上）
 
 活動範圍的開關、跟滑鼠玩不用另外做，三套動作都已經接好。
 
