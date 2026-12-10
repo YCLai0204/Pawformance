@@ -217,6 +217,23 @@ input:disabled {
   flex: 1;
 }
 
+/* 正在編輯的造型包：直接從選單換編別的 */
+.ed-pack-pick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.ed-pack-pick select {
+  font-size: 12px;
+  padding: 3px 6px;
+  max-width: 220px;
+  color: var(--text);
+}
+
 .ed-status {
   font-size: 12px;
   color: var(--muted);

@@ -612,7 +612,7 @@ function sheetRefs(sid, fn) {
 
 // ---------------------------------------------------------------- 打開、儲存
 
-function load(res) {
+function load(res, stay) {
   pack = isObj(res.raw) ? res.raw : {}
   if (!isObj(pack.sheets)) pack.sheets = {}
   packDir = res.dir
@@ -640,7 +640,7 @@ function load(res) {
   $('#nav-start').hidden = true
   for (const b of $$('[data-edit]')) b.hidden = false
   setStatus('已打開')
-  showView('info')
+  showView(stay && stay !== 'start' && EDIT_VIEWS.includes(stay) ? stay : 'info')
 }
 
 /** 不再編了（正在編的造型包被刪掉、被匯入的換掉）：分頁回到「開始編輯」。 */
@@ -696,7 +696,35 @@ function renderChrome() {
   // 儲存一直按得下去：沒有修改的話也會重新檢查一次、告訴你結果（灰掉的按鈕看起來像壞掉）
   for (const id of ['#btn-save', '#btn-folder', '#btn-copy', '#btn-export']) $(id).disabled = !pack
   if (dirty) setStatus('有修改還沒儲存', 'dirty')
+  renderPackPick()
 }
+
+/** 工具列上「正在編輯」的選單：列出裝好的造型包，選別的就換編那一個（有沒存的修改會先問）。內容沒變就不重畫，免得打開的選單被關掉。 */
+let packPickKey = ''
+function renderPackPick() {
+  const sel = $('#pack-pick')
+  const items = ((skins && skins.skins.list) || []).map((p) => ({ id: p.id, name: p.name || p.id, ok: p.ok }))
+  if (packId && !items.some((p) => p.id === packId)) items.unshift({ id: packId, name: packId, ok: true })
+  // 正在編的那一個用編輯中的名字（基本資料改了名字，選單跟著變）
+  for (const p of items) if (p.id === packId && pack) p.name = pack.name || packId
+  const key = JSON.stringify([packId, items])
+  if (key === packPickKey) return
+  packPickKey = key
+  sel.textContent = ''
+  for (const p of items) sel.append(el('option', { value: p.id, text: p.ok ? p.name : `${p.name}（有問題）` }))
+  sel.value = packId
+}
+$('#pack-pick').addEventListener('change', async (e) => {
+  const id = e.target.value
+  if (!id || id === packId) return
+  const res = await api.editPack(id)
+  if (res && res.ok) load(res, view)
+  else {
+    // 取消（不想丟掉沒存的修改）或打不開：選單換回原本的
+    e.target.value = packId
+    showError(res)
+  }
+})
 
 function showView(v) {
   if (v === 'start' && pack) v = 'info'
@@ -1315,6 +1343,7 @@ function setSkins(s) {
   if (view === 'installed') renderInstalled()
   else if (view === 'builtin') renderBuiltin()
   else if (view === 'start') renderStart()
+  renderPackPick()
 }
 
 function fmtBytes(n) {
