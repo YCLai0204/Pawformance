@@ -327,8 +327,11 @@ zipFails(patch(one('a.txt'), (b, local, central, end) => { b.writeUInt16LE(0xfff
 zipFails(patch(one('a.txt', Buffer.alloc(1000, 65)), (b, local, central) => { b.writeUInt16LE(12, central + 10) }), '壓縮方式', 'bzip2 之類的不支援')
 // Windows 內建的 PowerShell 壓縮、解壓縮（PowerShell 5.1 的 Compress-Archive 路徑用反斜線）
 if (process.platform === 'win32') {
-  // 有錯就停下來，錯誤訊息會出現在測試失敗的訊息裡（不然 PowerShell 的錯誤看不到）
-  const ps = (cmd) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; ${cmd}`], { stdio: ['ignore', 'pipe', 'pipe'] })
+  // 有錯就停下來，錯誤訊息會出現在測試失敗的訊息裡（不然 PowerShell 的錯誤看不到）。
+  // 明確載入 Windows 內建的那一份 Archive 模組：GitHub 的測試機器另外裝了新版，蓋過內建的，
+  // 新版的 Expand-Archive 在 PowerShell 5.1 會出錯（找不到 3 個參數的 ExtractToDirectory），要測的是使用者電腦上的內建版
+  const ps = (cmd) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+    `$ErrorActionPreference = 'Stop'; Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Archive') -Force; ${cmd}`], { stdio: ['ignore', 'pipe', 'pipe'] })
   // 失敗時列出檢查到的問題和解出來的檔案，在 GitHub 的測試紀錄上才看得出是哪裡不一樣
   const why = (res, dir) => `${(res.errors || []).slice(0, 5).join('；')}
 解出來的檔案：${Z.folderEntries(dir).map((f) => f.name).slice(0, 10).join(', ')}`
