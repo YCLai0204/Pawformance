@@ -327,17 +327,23 @@ zipFails(patch(one('a.txt'), (b, local, central, end) => { b.writeUInt16LE(0xfff
 zipFails(patch(one('a.txt', Buffer.alloc(1000, 65)), (b, local, central) => { b.writeUInt16LE(12, central + 10) }), '壓縮方式', 'bzip2 之類的不支援')
 // Windows 內建的 PowerShell 壓縮、解壓縮（PowerShell 5.1 的 Compress-Archive 路徑用反斜線）
 if (process.platform === 'win32') {
-  const ps = (cmd) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { stdio: 'ignore' })
+  // 有錯就停下來，錯誤訊息會出現在測試失敗的訊息裡（不然 PowerShell 的錯誤看不到）
+  const ps = (cmd) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$ErrorActionPreference = 'Stop'; ${cmd}`], { stdio: ['ignore', 'pipe', 'pipe'] })
+  // 失敗時列出檢查到的問題和解出來的檔案，在 GitHub 的測試紀錄上才看得出是哪裡不一樣
+  const why = (res, dir) => `${(res.errors || []).slice(0, 5).join('；')}
+解出來的檔案：${Z.folderEntries(dir).map((f) => f.name).slice(0, 10).join(', ')}`
   const psZip = path.join(TMP, 'unzip', 'ps.zip')
   ps(`Compress-Archive -LiteralPath '${sample}' -DestinationPath '${psZip}' -Force`)
   const { dir, files } = unzipTo(fs.readFileSync(psZip), 'from-ps')
   assert(files.includes('sample/pack.json'), 'PowerShell 壓的會包一層資料夾')
-  assert(S.validatePack(path.join(dir, 'sample')).ok, 'PowerShell 壓的解開後檢查通過')
+  const fromPs = S.validatePack(path.join(dir, 'sample'))
+  assert(fromPs.ok, `PowerShell 壓的解開後檢查通過：${why(fromPs, dir)}`)
   const ours = path.join(TMP, 'unzip', 'ours.zip')
   fs.writeFileSync(ours, Z.createZip(Z.folderEntries(sample)))
   const back = path.join(TMP, 'unzip', 'to-ps')
   ps(`Expand-Archive -LiteralPath '${ours}' -DestinationPath '${back}' -Force`)
-  assert(S.validatePack(back).ok, '我們壓的 PowerShell 解得開')
+  const toPs = S.validatePack(back)
+  assert(toPs.ok, `我們壓的 PowerShell 解得開：${why(toPs, back)}`)
   // PowerShell 壓的（包一層資料夾）直接匯入
   const udPs = path.join(TMP, 'userData-ps')
   const r = S.importPackPath(psZip, udPs)
