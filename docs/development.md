@@ -165,7 +165,7 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 | **CPU 溫度** | ① LibreHardwareMonitor 的 WMI<br>② ACPI 熱區 `MSAcpi_ThermalZoneTemperature` | ⚠️ 見下方說明 |
 | **GPU 溫度** | ① `nvidia-smi`<br>② LibreHardwareMonitor 的 WMI | ✅ N 卡沒問題，其他卡見下方說明 |
 | **記憶體** | Node 內建的 `os.totalmem()` / `os.freemem()`（Windows 上 freemem 是「可用」的量） | ✅ 所有電腦都可以，跟工作管理員的「使用中」對得起來 |
-| **顯示卡記憶體** | ① `nvidia-smi`<br>② 總量讀目前裝著的顯示卡在登錄檔的驅動資訊（`HardwareInformation.qwMemorySize`），用了多少讀 `GPU Adapter Memory` 計數器的專用記憶體 | ⚠️ 只有獨立顯卡；內顯借用主記憶體，整個不顯示 |
+| **顯示卡記憶體** | ① `nvidia-smi`（N 卡，每張一行）<br>② 名稱和總量讀登錄檔 `HKLM\SOFTWARE\Microsoft\DirectX` 底下每張顯示卡的資料，用了多少讀 `GPU Adapter Memory` 計數器的專用記憶體，兩邊用 LUID 對起來 | ⚠️ 只有獨立顯卡，好幾張時每張分開；內顯借用主記憶體，整個不顯示 |
 | **電池** | Windows 的電源狀態（`SystemInformation.PowerStatus`，也就是 `GetSystemPowerStatus`） | ✅ 筆電都有；桌機沒有電池就整個不顯示 |
 | **最吃 CPU 的程式** | `Process` 計數器的 `% Processor Time`（每個程式累計用了多少 CPU 時間），跟上一輪相減 | ✅ 所有電腦都可以，系統服務也算得到 |
 | **網速** | `Get-NetAdapterStatistics` 累計收發的位元組數，跟上一輪相減再除以經過的時間 | ✅ Win8 以後都有；顯示在設定視窗的「監控」分頁、小圖示的提示，數值標籤要自己打開；吉祥物不跟著動 |
@@ -174,7 +174,7 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 
 網速只算實體網卡（`Get-NetAdapter -Physical` 裡連著的有線、Wi-Fi），VirtualBox、Hyper-V、VPN 這類虛擬網卡不算，不然同一份流量會被算兩次。有哪些網卡連著 30 秒查一次就好（約 20 ms），每一輪只讀統計數字。網卡換了或計數器歸零（停用再啟用網卡）那一輪不顯示，下一輪就恢復；沒有連著的網卡就顯示 N/A。顯示的單位是位元（×8）、1000 進位的 Kbps / Mbps，跟電信方案和工作管理員一樣；這是「現在實際在傳多少」，不是方案最快能跑多少（那要連到外面測速，app 不連網所以不做）。只問 Windows 網卡的統計數字，不會自己連到任何地方。
 
-顯示卡記憶體：`Get-Counter` 每次都要等 1 秒，所以改用 .NET 的 `PerformanceCounterCategory('GPU Adapter Memory').ReadCategory()` 直接讀原始值（約 5 ms；.NET 認得英文名稱，不用翻成當地語言）。總量只算 `Win32_VideoController` 列出來、目前裝著的顯示卡（從裝置的 `Driver` 欄位對到顯示卡類別底下的機碼），換掉的舊顯卡留在登錄檔的資料不算。好幾張顯示卡時，總量和用量都取最大的那張，通常就是獨立顯卡（沒有用 LUID 把計數器和顯示卡一張一張對起來）。內顯的驅動也會在登錄檔寫一個大小（例如 Intel UHD 寫 1 GB），但專用記憶體一直用 0，所以要讀到過大於 0 才顯示；讀到過之後，獨立顯卡閒置斷電變回 0 也照樣顯示 0，混合顯卡的筆電才不會一下出現、一下消失。計數器不存在（太舊的 Windows）就不再試；一時讀不到（例如剛從睡眠恢復）跟 GPU 使用率一樣，連續 3 次才暫停 30 秒再試。
+顯示卡記憶體：**每張獨立顯卡分開**（2026-12-10 改的，原本總量和用量各自取最大的那張，好幾張顯示卡時可能是不同張的數字湊在一起）。`GPU Adapter Memory` 計數器每張顯示卡一筆，名稱是 `luid_0x高位_0x低位_phys_0`，只有 LUID 沒有名字；Windows 在登錄檔 `HKLM\SOFTWARE\Microsoft\DirectX\{…}` 替每張顯示卡記了 `Description`、`DedicatedVideoMemory`、`AdapterLuid`、`VendorId`，probe.ps1 的 `Get-VramAdapters` 把兩邊用 LUID 對起來。沒有用 DXGI（要 `Add-Type` 臨時編譯 C#，防毒軟體常把 PowerShell 編譯程式碼當成可疑行為，可攜版在別台電腦可能被擋）。換掉的舊顯卡也留在登錄檔，但 LUID 不會出現在計數器裡；同一個 LUID 有好幾筆時用 `LastSeen` 最新的。外接顯示卡之類後來才出現的 LUID，最多一分鐘重新讀一次登錄檔。`Get-Counter` 每次都要等 1 秒，所以改用 .NET 的 `PerformanceCounterCategory('GPU Adapter Memory').ReadCategory()` 直接讀原始值（約 5 ms；.NET 認得英文名稱，不用翻成當地語言）。專用記憶體小於 512 MB 的（內顯，Intel 寫 128 MB）不算；有的內顯驅動也寫一個夠大的大小，但專用記憶體一直用 0，所以每張卡都要讀到過大於 0 才顯示，讀到過之後，閒置斷電變回 0 也照樣顯示 0，混合顯卡的筆電才不會一下出現、一下消失。有 `nvidia-smi` 時 N 卡（`VendorId` 0x10DE）用它的數字，其他廠牌的獨立顯卡還是讀計數器。輸出是 `vram: [{ name, used, total }]`，metrics.js 最多留 3 張（`VRAM_MAX`），設定視窗監控分頁一張一列、底下寫顯示卡名稱（HTML 只寫第一列，settings.js 照著複製），數值標籤和小圖示提示用「、」隔開。計數器不存在（太舊的 Windows）就不再試；一時讀不到（例如剛從睡眠恢復）跟 GPU 使用率一樣，連續 3 次才暫停 30 秒再試。
 
 電池：用 `System.Windows.Forms.SystemInformation.PowerStatus`，不經過 WMI，每次不到 1 ms，所以每一輪都讀，插拔電源馬上反應。`BatteryChargeStatus` 有 128（沒有電池）或是 255（不知道）就當作沒有電池。「接著電源」看的是 `PowerLineStatus`，不寫「充電中」是因為充飽的時候也是接著電源。
 
@@ -184,7 +184,7 @@ examples/skins/example/  範例造型包（npm run example-pack 產生，會打�
 
 設定視窗最上面只放 CPU、GPU 兩條長條，其他數值（記憶體、顯示卡記憶體、網路、電池、最吃 CPU 的程式）和歷史圖都在「監控」分頁（使用者覺得全部擠在最上面太亂）。只有切到監控分頁時才畫圖。
 
-負載歷史圖：main.js 的 `recordHistory` 每秒記一個點（CPU、GPU、記憶體、顯示卡記憶體的 %，下載、上傳的位元組數），只留 5 分鐘；設定視窗關著也照記，打開時用 `settings:history` 拿全部，之後每秒收 `settings:history-point`。畫法在 `history-chart.js`：百分比的圖固定 0～100%，網路的高度跟著這 5 分鐘最快的那一秒取到 1、2、5、10 開頭的 Mbps（最少 1 Mbps），左上角寫刻度；兩個點隔超過 4 秒（電腦睡眠、探測程式重開）就斷開；讀不到的（null）也斷開。顏色是 settings.css 的 `--spark-1`（藍，單條線和下載）、`--spark-2`（橘，上傳），明亮和黑暗各一組，用色盲模擬驗過分得開；網速數字前面有同色的短線，看得出哪條是下載、哪條是上傳。設定 `showHistory`（監控 → 顯示方式，預設打開）關掉時監控分頁只剩數字，主程序照記。
+負載歷史圖：main.js 的 `recordHistory` 每秒記一個點（CPU、GPU、記憶體、顯示卡記憶體的 %（每張顯示卡一個 `vram0`、`vram1`…），下載、上傳的位元組數），只留 5 分鐘；設定視窗關著也照記，打開時用 `settings:history` 拿全部，之後每秒收 `settings:history-point`。畫法在 `history-chart.js`：百分比的圖固定 0～100%，網路的高度跟著這 5 分鐘最快的那一秒取到 1、2、5、10 開頭的 Mbps（最少 1 Mbps），左上角寫刻度；兩個點隔超過 4 秒（電腦睡眠、探測程式重開）就斷開；讀不到的（null）也斷開。顏色是 settings.css 的 `--spark-1`（藍，單條線和下載）、`--spark-2`（橘，上傳），明亮和黑暗各一組，用色盲模擬驗過分得開；網速數字前面有同色的短線，看得出哪條是下載、哪條是上傳。設定 `showHistory`（監控 → 顯示方式，預設打開）關掉時監控分頁只剩數字，主程序照記。
 
 小圖示的提示最多 127 個字（Windows 的限制），放不下時從最後一行（最吃 CPU 的程式）開始省略；文字沒變就不重設。
 

@@ -100,68 +100,86 @@ function Get-GpuFromNvidiaSmi {
     if (-not $hasNvidiaSmi) { return $null }
     $raw = & nvidia-smi --query-gpu=utilization.gpu,temperature.gpu,memory.used,memory.total,name --format=csv,noheader,nounits 2>$null
     if (-not $raw) { return $null }
-    $line = @($raw)[0]
-    if (-not $line) { return $null }
-    $parts = $line -split ','
-    if ($parts.Count -lt 5) { return $null }
     # 用不分語言的格式讀數字（有些語言的小數點是逗號）；讀不到（例如 [N/A]）就是 null
     $num = {
         param($s)
         $v = 0.0
         if ([double]::TryParse($s.Trim(), [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$v)) { $v } else { $null }
     }
-    $result = [ordered]@{
-        load     = & $num $parts[0]
-        temp     = & $num $parts[1]
-        vramUsed = $null
-        vramTotal = $null
-        name     = ($parts[4..($parts.Count - 1)] -join ',').Trim()
-    }
-    # nvidia-smi 的記憶體單位是 MiB
-    $used = & $num $parts[2]
-    $total = & $num $parts[3]
-    if ($null -ne $used -and $total -gt 0) {
-        $result.vramUsed = [math]::Round($used * 1MB)
-        $result.vramTotal = [math]::Round($total * 1MB)
+    # 一張 N 卡一行：使用率、溫度用第一張的，顯示卡記憶體每一張分開
+    $result = $null
+    foreach ($line in @($raw)) {
+        if (-not $line) { continue }
+        $parts = $line -split ','
+        if ($parts.Count -lt 5) { continue }
+        $name = ($parts[4..($parts.Count - 1)] -join ',').Trim()
+        if (-not $result) {
+            $result = [ordered]@{
+                load = & $num $parts[0]
+                temp = & $num $parts[1]
+                name = $name
+                vram = @()
+            }
+        }
+        # nvidia-smi 的記憶體單位是 MiB
+        $used = & $num $parts[2]
+        $total = & $num $parts[3]
+        if ($null -ne $used -and $total -gt 0) {
+            $result.vram += [ordered]@{ name = $name; used = [math]::Round($used * 1MB); total = [math]::Round($total * 1MB) }
+        }
     }
     return $result
 }
 
-# 顯示卡記憶體（沒有 N 卡時）：總量從登錄檔的驅動資訊讀，用了多少讀 GPU Adapter Memory 計數器。
-# 只算目前裝著的顯示卡（Win32_VideoController 列出來的），換掉的舊顯卡留在登錄檔裡的資料不算。
-# 有好幾張顯示卡時取最大的那張：通常就是獨立顯卡，它用掉的專用記憶體也最多。
-function Get-VramTotal {
-    $max = 0
-    foreach ($c in Get-CimInstance -ClassName Win32_VideoController -ErrorAction SilentlyContinue) {
-        if (-not $c.PNPDeviceID) { continue }
-        # 裝置的 Driver 欄位指到它在顯示卡類別底下的那一個機碼（例如 {4d36e968-…}\0001）
-        $drv = (Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Enum\$($c.PNPDeviceID)" -Name Driver -ErrorAction SilentlyContinue).Driver
-        if (-not $drv) { continue }
-        $p = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Control\Class\$drv" -ErrorAction SilentlyContinue
-        if (-not $p) { continue }
-        $v = $p.'HardwareInformation.qwMemorySize'
-        if ($null -eq $v) {
-            # 舊的驅動只有 4 個位元組的 MemorySize（可能是數字也可能是 byte 陣列）
-            $m = $p.'HardwareInformation.MemorySize'
-            if ($m -is [byte[]] -and $m.Length -ge 4) { $v = [BitConverter]::ToUInt32($m, 0) } elseif ($m) { $v = $m }
+# 顯示卡記憶體（N 卡以外的顯示卡，或沒有 nvidia-smi 時）：每張顯示卡分開算。
+# GPU Adapter Memory 計數器每一張顯示卡一筆，名稱裡有顯示卡的 LUID（luid_0x高位_0x低位_phys_0），但沒有顯示卡的名字；
+# Windows 在登錄檔 HKLM\SOFTWARE\Microsoft\DirectX 底下替每張顯示卡記了名稱、專用記憶體大小和 LUID，兩邊對起來就知道哪一筆是哪張卡。
+# 不用另外編譯程式（防毒軟體常把 PowerShell 臨時編譯程式碼當成可疑的行為），只讀登錄檔和計數器。
+# 換掉的舊顯卡也會留在登錄檔裡，但它的 LUID 不會出現在計數器裡；同一個 LUID 有好幾筆時用最近看到的（LastSeen）。
+$vramMinTotal = 512MB   # 內顯的專用記憶體只有幾十、一百多 MB（Intel 寫 128 MB），不算
+$nvidiaVendor = 0x10DE
+
+function Get-VramAdapters {
+    $map = @{}
+    foreach ($k in @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\DirectX' -ErrorAction SilentlyContinue)) {
+        $p = Get-ItemProperty -LiteralPath $k.PSPath -ErrorAction SilentlyContinue
+        if (-not $p -or $null -eq $p.AdapterLuid -or -not $p.Description) { continue }
+        try {
+            $luid = [int64]$p.AdapterLuid
+            $total = [double]$p.DedicatedVideoMemory
+            $vendor = [int64]$p.VendorId
         }
-        if ($v -is [byte[]] -and $v.Length -ge 8) { $v = [BitConverter]::ToUInt64($v, 0) }
-        try { $v = [double]$v } catch { continue }
-        if ($v -gt $max) { $max = $v }
+        catch { continue }
+        if ($total -lt $vramMinTotal) { continue }
+        $low = $luid -band [int64]4294967295
+        $high = ($luid -shr 32) -band [int64]4294967295
+        $key = ('luid_0x{0:X8}_0x{1:X8}' -f $high, $low).ToLowerInvariant()
+        $seen = 0.0
+        try { $seen = [double]$p.LastSeen } catch {}
+        if ($map.ContainsKey($key) -and $map[$key].seen -ge $seen) { continue }
+        $map[$key] = @{ name = [string]$p.Description.Trim(); total = $total; vendor = $vendor; seen = $seen }
     }
-    if ($max -lt 512MB) { return $null }
-    return $max
+    return $map
 }
 
-$script:vramTotal = Get-VramTotal
+$script:vramAdapters = Get-VramAdapters
+$script:vramAdaptersAt = Get-Date
 $script:vramCategory = $null
-$script:vramSeen = $false                  # 讀到過大於 0 的用量（確定是獨立顯卡）
+$script:vramSeen = @{}                     # 讀到過大於 0 的用量的顯示卡（LUID）
 $script:vramFailures = 0
 $script:vramRetryAt = [datetime]::MinValue
 
-function Get-VramUsedFromCounter {
-    if (-not $script:vramTotal) { return $null }
+# 有沒有 N 卡以外、專用記憶體夠大的顯示卡（有 nvidia-smi 時，只有這種才需要讀計數器）
+function Test-NonNvidiaVram {
+    foreach ($a in $script:vramAdapters.Values) { if ($a.vendor -ne $nvidiaVendor) { return $true } }
+    return $false
+}
+
+# 回傳每張顯示卡 [{ name, used, total }]；$skipNvidia 是 N 卡已經由 nvidia-smi 讀過了
+function Get-VramFromCounter($skipNvidia) {
     if ((Get-Date) -lt $script:vramRetryAt) { return $null }
+    # 外接顯示卡插上去之後 LUID 才會出現：計數器裡有沒看過的 LUID 時，最多一分鐘重新讀一次登錄檔
+    if (-not $script:vramAdapters.Count -and ((Get-Date) - $script:vramAdaptersAt).TotalSeconds -lt 60) { return $null }
     # Get-Counter 每次都要等 1 秒，這裡直接用 .NET 讀計數器的原始值（約 5 ms，只有第一次載入要幾秒）；
     # .NET 認得英文的計數器名稱，不用翻成當地語言
     if (-not $script:vramCategory) {
@@ -171,17 +189,26 @@ function Get-VramUsedFromCounter {
         }
         catch {
             # 沒有這個計數器（太舊的 Windows）就不再試了
-            $script:vramTotal = $null
+            $script:vramRetryAt = [datetime]::MaxValue
             return $null
         }
     }
-    $max = $null
+    $used = $null
     try {
         $data = $script:vramCategory.ReadCategory()['dedicated usage']
-        if ($data) { $max = ($data.Values | Measure-Object -Property RawValue -Maximum).Maximum }
+        if ($data) {
+            # 同一張顯示卡可能有好幾筆（phys_0、phys_1，串在一起的顯示卡），加起來
+            $used = @{}
+            foreach ($v in $data.Values) {
+                $m = [regex]::Match($v.InstanceName, '^(luid_0x[0-9a-f]{8}_0x[0-9a-f]{8})', 'IgnoreCase')
+                if (-not $m.Success) { continue }
+                $key = $m.Groups[1].Value.ToLowerInvariant()
+                $used[$key] = [double]$used[$key] + [double]$v.RawValue
+            }
+        }
     }
     catch {}
-    if ($null -eq $max) {
+    if ($null -eq $used) {
         # 一時讀不到（例如剛從睡眠恢復）：跟 GPU 使用率一樣，連續 3 次才暫停 30 秒再試，不會永遠放棄
         $script:vramFailures++
         if ($script:vramFailures -ge 3) {
@@ -191,12 +218,23 @@ function Get-VramUsedFromCounter {
         return $null
     }
     $script:vramFailures = 0
-    # 內顯的驅動也會在登錄檔寫一個大小（例如 Intel 寫 1 GB），但專用記憶體一直用 0；
-    # 獨立顯卡光是畫桌面就會用掉幾百 MB。所以要讀到過大於 0 才算數，之後就算閒置斷電變成 0 也照樣顯示，
-    # 混合顯卡的筆電才不會一下出現、一下消失
-    if ($max -gt 0) { $script:vramSeen = $true }
-    if (-not $script:vramSeen) { return $null }
-    return [math]::Round([double]$max)
+    $unknown = @($used.Keys | Where-Object { -not $script:vramAdapters.ContainsKey($_) -and $used[$_] -gt 0 })
+    if ($unknown.Count -and ((Get-Date) - $script:vramAdaptersAt).TotalSeconds -ge 60) {
+        $script:vramAdapters = Get-VramAdapters
+        $script:vramAdaptersAt = Get-Date
+    }
+    $list = @()
+    foreach ($key in ($script:vramAdapters.Keys | Sort-Object)) {
+        $a = $script:vramAdapters[$key]
+        if ($skipNvidia -and $a.vendor -eq $nvidiaVendor) { continue }
+        if (-not $used.ContainsKey($key)) { continue }
+        # 內顯的驅動有時也寫一個夠大的大小，但專用記憶體一直用 0；獨立顯卡光是畫桌面就會用掉幾百 MB。
+        # 所以要讀到過大於 0 才算數，之後就算閒置斷電變成 0 也照樣顯示，混合顯卡的筆電才不會一下出現、一下消失
+        if ($used[$key] -gt 0) { $script:vramSeen[$key] = $true }
+        if (-not $script:vramSeen[$key]) { continue }
+        $list += [ordered]@{ name = $a.name; used = [math]::Round($used[$key]); total = [math]::Round($a.total) }
+    }
+    return , $list
 }
 
 # 電池：用 Windows 的電源狀態（GetSystemPowerStatus），不經過 WMI，每次不到 1 毫秒。
@@ -380,8 +418,7 @@ while ($true) {
         source  = 'none'
         netDown = $null   # 每秒下載幾個位元組
         netUp   = $null   # 每秒上傳幾個位元組
-        vramUsed  = $null # 顯示卡記憶體用了幾個位元組
-        vramTotal = $null
+        vram    = @()     # 顯示卡記憶體，每張顯示卡一筆 [{ name, used, total }]（位元組）；內顯不算
         batteryLevel   = $null # 電池剩幾 %，沒有電池是 null
         batteryPlugged = $null # 有沒有接著電源
         topCpu  = $null   # 最吃 CPU 的三個程式 [{ name, cpu }]
@@ -412,9 +449,13 @@ while ($true) {
         $out.gpuLoad = $nv.load
         $out.gpuTemp = $nv.temp
         if ($nv.name) { $out.gpuName = $nv.name }
-        $out.vramUsed = $nv.vramUsed
-        $out.vramTotal = $nv.vramTotal
+        $out.vram = @($nv.vram)
         $out.source = 'nvidia-smi'
+        # N 卡以外還有獨立顯卡（例如另一張 A 卡）：那張從計數器讀
+        if ($round -gt 1 -and (Test-NonNvidiaVram)) {
+            $more = Get-VramFromCounter $true
+            if ($more) { $out.vram = @($out.vram) + @($more) }
+        }
     }
     else {
         $hwm = Get-GpuFromHwm
@@ -428,11 +469,8 @@ while ($true) {
             if ($null -ne $out.gpuLoad) { $out.source = 'perfcounter' }
         }
         if ($round -gt 1) {
-            $used = Get-VramUsedFromCounter
-            if ($null -ne $used) {
-                $out.vramUsed = $used
-                $out.vramTotal = $script:vramTotal
-            }
+            $list = Get-VramFromCounter $false
+            if ($list) { $out.vram = @($list) }
         }
     }
 
@@ -442,7 +480,7 @@ while ($true) {
     if ($round -eq 1) {
         # 第一行已經送出去了，這時候才載入比較慢的計數器，順便記下最吃 CPU 的起點
         $null = Get-TopCpu
-        if (-not $nv) { $null = Get-VramUsedFromCounter }
+        if (-not $nv -or (Test-NonNvidiaVram)) { $null = Get-VramFromCounter ([bool]$nv) }
     }
 
     Start-Sleep -Milliseconds $IntervalMs

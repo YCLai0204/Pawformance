@@ -334,7 +334,9 @@ function labelText() {
   ]
   const mem = metrics.mem || {}
   if (config.labelMem) parts.push(`RAM ${F.percent(mem.load)}`)
-  if (config.labelVram && gpu.vramTotal) parts.push(`VRAM ${F.usedOfTotal(gpu.vramUsed, gpu.vramTotal)}`)
+  // 好幾張獨立顯卡時一張一段：「VRAM 3.1 / 8.0 GB、1.2 / 4.0 GB」
+  const vram = Array.isArray(gpu.vram) ? gpu.vram : []
+  if (config.labelVram && vram.length) parts.push(`VRAM ${vram.map((v) => F.usedOfTotal(v.used, v.total)).join('、')}`)
   const battery = config.labelBattery && F.battery(metrics.battery, '⚡')
   if (battery) parts.push(`電池 ${battery}`)
   const net = metrics.net || {}

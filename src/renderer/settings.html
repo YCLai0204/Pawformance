@@ -168,10 +168,12 @@
           <span class="meter-value" id="m-mem-value">—</span>
           <canvas class="spark" id="mem-spark" aria-label="記憶體使用率最近 5 分鐘的變化" role="img"></canvas>
         </div>
-        <div class="meter" id="vram-stat" hidden>
+        <!-- 顯示卡記憶體：每張獨立顯卡一列（settings.js 照這一列複製出 vram1、vram2），內顯整個藏起來 -->
+        <div class="meter" id="vram0-stat" hidden>
           <span class="meter-name">顯示卡記憶體</span>
-          <span class="meter-value" id="m-vram-value">—</span>
-          <canvas class="spark" id="vram-spark" aria-label="顯示卡記憶體使用率最近 5 分鐘的變化" role="img"></canvas>
+          <span class="meter-value" id="m-vram0-value">—</span>
+          <small class="meter-desc" id="m-vram0-name"></small>
+          <canvas class="spark" id="vram0-spark" aria-label="顯示卡記憶體使用率最近 5 分鐘的變化" role="img"></canvas>
         </div>
         <div class="row">
           <span class="hint">CPU、GPU 後面是溫度，有些電腦讀不到</span>

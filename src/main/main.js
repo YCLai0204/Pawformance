@@ -174,10 +174,11 @@ function recordHistory(state) {
     cpu: state.cpu.load,
     gpu: gpu.load,
     mem: state.mem.load,
-    vram: gpu.vramTotal ? (gpu.vramUsed / gpu.vramTotal) * 100 : null,
     down: state.net.down,
     up: state.net.up,
   }
+  // 顯示卡記憶體：每張顯示卡一個 vram0、vram1…（照 probe.ps1 給的順序）
+  gpu.vram.forEach((v, i) => { point[`vram${i}`] = (v.used / v.total) * 100 })
   history.push(point)
   while (history.length && t - history[0].t > HISTORY_MS) history.shift()
   sendToSettings('settings:history-point', point)

@@ -15,13 +15,15 @@ const CPU_INTERVAL_MS = 500 // CPU 用純 JS 算，取樣密一點才跟得上�
  * 其他的交給 probe.ps1（Windows）或 /sys/class/thermal（Linux，只有溫度），
  * 抓不到就是 null，呼叫端負責顯示 N/A。
  */
+const VRAM_MAX = 3 // 顯示卡記憶體最多列幾張顯示卡
+
 class Metrics extends EventEmitter {
   constructor(options = {}) {
     super()
     this.probeScript = options.probeScript
     this.state = {
       cpu: { load: 0, temp: null, name: null },
-      gpu: { load: null, temp: null, name: null, vramUsed: null, vramTotal: null }, // 顯示卡記憶體是位元組，內顯是 null
+      gpu: { load: null, temp: null, name: null, vram: [] }, // 顯示卡記憶體：每張獨立顯卡一筆 [{ name, used, total }]（位元組），內顯不算
       gpuSource: 'none',
       mem: { load: null, used: null, total: null }, // 記憶體：使用率 %、用了幾個位元組、總共幾個位元組
       net: { down: null, up: null }, // 每秒幾個位元組，抓不到是 null
@@ -132,11 +134,11 @@ class Metrics extends EventEmitter {
     this.state.gpu.load = numOrNull(data.gpuLoad)
     this.state.gpu.temp = numOrNull(data.gpuTemp)
     if (data.gpuName) this.state.gpu.name = data.gpuName
-    const vramUsed = numOrNull(data.vramUsed)
-    const vramTotal = numOrNull(data.vramTotal)
-    const vramOk = vramUsed !== null && vramTotal > 0
-    this.state.gpu.vramUsed = vramOk ? vramUsed : null
-    this.state.gpu.vramTotal = vramOk ? vramTotal : null
+    // 有好幾張獨立顯卡時每張分開（最多 VRAM_MAX 張，設定視窗的監控分頁也只準備了這麼多列）
+    this.state.gpu.vram = (Array.isArray(data.vram) ? data.vram : [])
+      .filter((v) => v && numOrNull(v.used) !== null && numOrNull(v.total) > 0)
+      .slice(0, VRAM_MAX)
+      .map((v) => ({ name: typeof v.name === 'string' ? v.name.trim().slice(0, 60) : '', used: v.used, total: v.total }))
     this.state.gpuSource = data.source || 'none'
     this.state.net = { down: numOrNull(data.netDown), up: numOrNull(data.netUp) }
     const level = numOrNull(data.batteryLevel)
@@ -191,4 +193,4 @@ function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v
 }
 
-module.exports = { Metrics }
+module.exports = { Metrics, VRAM_MAX }

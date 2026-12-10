@@ -355,7 +355,7 @@ function longPath(p) {
 /** 右下角小圖示的提示：一項一行，放不下的時候從最後面（最吃 CPU 的程式）開始省略。 */
 function tipText(state) {
   const gpu = state.gpu
-  const vram = gpu.vramTotal ? `  VRAM ${Format.usedOfTotal(gpu.vramUsed, gpu.vramTotal)}` : ''
+  const vram = gpu.vram.length ? `  VRAM ${gpu.vram.map((v) => Format.usedOfTotal(v.used, v.total)).join('、')}` : ''
   const battery = Format.battery(state.battery)
   const top = state.topCpu[0]
   const lines = [

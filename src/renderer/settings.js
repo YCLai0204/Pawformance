@@ -252,10 +252,16 @@ function renderMetrics(m) {
   $('#m-cpu-value').textContent = loadText(cpu.load, F.temp(cpu.temp))
   $('#m-gpu-value').textContent = loadText(gpu.load, F.temp(gpu.temp))
   $('#m-mem-value').textContent = loadText(mem.load, mem.total ? F.usedOfTotal(mem.used, mem.total) : null)
-  // 顯示卡記憶體只有獨立顯卡才有，內顯整個藏起來
-  $('#vram-stat').hidden = !gpu.vramTotal
-  if (gpu.vramTotal) {
-    $('#m-vram-value').textContent = loadText(F.percentOf(gpu.vramUsed, gpu.vramTotal), F.usedOfTotal(gpu.vramUsed, gpu.vramTotal))
+  // 顯示卡記憶體只有獨立顯卡才有，一張一列，內顯整個藏起來；底下寫是哪一張顯示卡
+  const vram = Array.isArray(gpu.vram) ? gpu.vram : []
+  for (let i = 0; i < VRAM_ROWS; i++) {
+    const v = vram[i]
+    $(`#vram${i}-stat`).hidden = !v
+    if (!v) continue
+    $(`#m-vram${i}-value`).textContent = loadText(F.percentOf(v.used, v.total), F.usedOfTotal(v.used, v.total))
+    const name = $(`#m-vram${i}-name`)
+    name.textContent = v.name
+    name.hidden = !v.name
   }
   const net = m.net || {}
   const noNet = !F.has(net.down) && !F.has(net.up)
@@ -325,6 +331,15 @@ function meter(id, load, extra) {
 const HC = window.HistoryChart
 let historyPoints = []
 
+// 顯示卡記憶體的列：HTML 裡只寫了第一張（vram0），其他張照著複製（跟 metrics.js 的 VRAM_MAX 一樣多）
+const VRAM_ROWS = 3
+for (let i = VRAM_ROWS - 1; i >= 1; i--) {
+  const row = $('#vram0-stat').cloneNode(true)
+  row.id = `vram${i}-stat`
+  for (const el of row.querySelectorAll('[id]')) el.id = el.id.replace('vram0', `vram${i}`)
+  $('#vram0-stat').after(row)
+}
+
 const percentChart = (id, key) => ({
   id,
   lines: [{ key, color: '--spark-1' }],
@@ -336,7 +351,7 @@ const historyCharts = [
   percentChart('cpu', 'cpu'),
   percentChart('gpu', 'gpu'),
   percentChart('mem', 'mem'),
-  percentChart('vram', 'vram'),
+  ...Array.from({ length: VRAM_ROWS }, (_, i) => percentChart(`vram${i}`, `vram${i}`)),
   {
     id: 'net',
     lines: [{ key: 'down', color: '--spark-1' }, { key: 'up', color: '--spark-2' }],
