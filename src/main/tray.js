@@ -300,6 +300,7 @@ function createTrayIcon(hooks) {
   function syncPromotion(attempt, force) {
     if (process.platform !== 'win32' || !tray) return
     const exe = longPath(process.execPath)
+    if (attempt === 0) forgetMissingPaths(exe)
     const c = config()
     const known = (c.promotedTrayPaths || []).some((p) => p.toLowerCase() === exe.toLowerCase())
     if (known && !force) return
@@ -322,6 +323,17 @@ function createTrayIcon(hooks) {
         }
       }
     )
+  }
+
+  /**
+   * 把 promotedTrayPaths 裡已經不存在的 exe 拿掉。portable exe 每次打包會換一個暫存資料夾名稱
+   * （%TEMP%\<每次打包不同>\Pawformance.exe），結束時整個資料夾會被刪掉，
+   * 不清的話每換一個版本就多一筆永遠用不到的路徑。這次正在跑的 exe 一定留著。
+   */
+  function forgetMissingPaths(exe) {
+    const list = config().promotedTrayPaths || []
+    const kept = list.filter((p) => typeof p === 'string' && (p.toLowerCase() === exe.toLowerCase() || fs.existsSync(p)))
+    if (kept.length !== list.length) hooks.update({ promotedTrayPaths: kept })
   }
 
   return {
