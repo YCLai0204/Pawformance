@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.1](https://github.com/YCLai0204/Pawformance/compare/v1.7.0...v1.7.1) (2026-12-22)
+
+
+### 修正
+
+* portable exe 留在暫存資料夾的舊副本不再越積越多 ([4d0eecd](https://github.com/YCLai0204/Pawformance/commit/4d0eecd7d209036c1871c1792285bc2db581de81))
+* 系統匣「已經打開過」的 exe 清單拿掉已經不存在的路徑 ([91eb810](https://github.com/YCLai0204/Pawformance/commit/91eb8103eaefb387a48123e6f4f9788c0ee91a57))
+
 ## [1.7.0](https://github.com/YCLai0204/Pawformance/compare/v1.6.0...v1.7.0) (2026-12-10)
 
 
