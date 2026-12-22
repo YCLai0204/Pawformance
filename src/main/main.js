@@ -13,6 +13,7 @@ const { createTrayIcon } = require('./tray')
 const { createSettingsWindow, TITLEBAR_HEIGHT, TITLEBAR_COLORS } = require('./settings-window')
 const { createSkinPacks } = require('./skin-packs')
 const { createDevTools } = require('./dev-tools')
+const { scheduleTempCleanup } = require('./temp-cleanup')
 const {
   APP_NAME, APP_LABEL, LEGACY_NAMES, DEFAULTS, MASCOTS, NO_WINDOW_MASCOTS,
   isPackMascot, validPackIds, loadConfig: readConfig, saveConfig: writeConfig, readRenderModeEarly, decideRender,
@@ -908,6 +909,7 @@ if (!app.requestSingleInstanceLock()) {
     loadSkins()
     scheduleSalmonHatch()
     applyLoginItem()
+    scheduleTempCleanup(app.isPackaged) // 清掉舊版留在 %TEMP% 的整份程式
     createWindow()
     tray.create() // 一直都在：「在右下角顯示小圖示」關掉時是收進 ^ 裡面
     initAdventure()

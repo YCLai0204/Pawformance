@@ -26,7 +26,7 @@ npm install
 npm start
 ```
 
-改完程式跑 `npm test`：語法檢查、造型包測試、冒險引擎測試、探測程式測試，全部約 20～30 秒，每一段最後印「全部通過」，有一段失敗就停下來。推到 GitHub 的 main 或開 pull request 時，GitHub 會在 Windows 機器上自動跑一次同樣的 `npm test`（`.github/workflows/test.yml`），結果在專案頁的 Actions 分頁。GitHub 的機器沒有顯示卡、讀不到溫度，所以探測程式測試只檢查格式，不檢查數值；畫面、動畫、打包後的 exe 還是要自己開來看。
+改完程式跑 `npm test`：語法檢查、造型包測試、冒險引擎測試、探測程式測試、暫存副本清理測試，全部約 20～30 秒，每一段最後印「全部通過」，有一段失敗就停下來。推到 GitHub 的 main 或開 pull request 時，GitHub 會在 Windows 機器上自動跑一次同樣的 `npm test`（`.github/workflows/test.yml`），結果在專案頁的 Actions 分頁。GitHub 的機器沒有顯示卡、讀不到溫度，所以探測程式測試只檢查格式，不檢查數值；畫面、動畫、打包後的 exe 還是要自己開來看。
 
 用 `npm start` 跑的時候，設定視窗會多一頁**測試**：可以直接觸發各種彩蛋和小動作（假裝打字、假裝閒置、假裝在休閒），也可以「呼叫所有生物」把其他動物都叫到工具列上一起做，不用一隻一隻切換。打包後的 exe 看不到這一頁。
 
@@ -48,6 +48,20 @@ npm run dist
 ```
 
 產生的 `dist\Pawformance <版本>.exe`（約 70 MB）是免安裝的可攜檔，複製到別台 Windows 電腦上雙擊就能跑。
+
+#### 解壓到哪裡、舊的副本怎麼清
+
+portable exe 每次打開都會把整個程式（約 270 MB）解壓到暫存資料夾再執行，程式結束時才刪掉。直接關機、程式被強制結束的話不會刪，資料夾就留下來。
+
+- **1.7.0 以前**：資料夾名稱是每次打包換一個（27 個英數字，例如 `%TEMP%\3NH5sOOuboEqPXiuRj4EJSbl7NC`），每用過一個版本就可能多留一份 270 MB。
+- **之後**：`package.json` 的 `build.portable.unpackDirName` 固定成 `Pawformance`，每一版都解壓到 `%TEMP%\Pawformance`，最多只有一份。系統匣圖示的路徑也不會再換，在 Windows 設定裡選的「直接顯示 / 收進 ^」升版後還在。
+- **以前留下的**：`src/main/temp-cleanup.js` 在啟動 30 秒後清掉。只刪直接在 `%TEMP%` 底下、名稱是 27 個英數字、裡面有 `Pawformance.exe` 或 `Monitor-CPU.exe` 和 `resources\app.asar`、而且 `app.asar` 的檔案清單裡有 `crab.js` 和 `tray-icon.js`（第一版就有的檔案）的資料夾，正在跑的這份不刪。不看 `probe.ps1` 這類檔案在不在：程式開著時再點一次 exe，啟動器會把沒鎖住的檔案都刪掉，留下來的不完整副本也要認得出來。
+
+舊版還開著的話不能刪，不然會刪到一半讓它壞掉。Windows 允許把正在執行的程式所在的資料夾改名，所以不能用「改名失敗」判斷；改用寫入模式打開 exe，正在執行的 exe 一定打不開，打不開就跳過。確定沒人用之後先改名成 `<名稱>.pawformance-old` 再刪，刪到一半失敗的話下次啟動再刪。
+
+檔案操作要用 Electron 的 `original-fs`，不能用一般的 `fs`：Electron 的 `fs` 把 `.asar` 當成資料夾，光是檢查 `app.asar` 在不在就會把它打開而且一直開著，之後整個資料夾改不了名也刪不掉（`EPERM`）。這只有在打包後的 exe 裡才會發生，`npm test` 用一般的 node 測不出來。
+
+缺點：舊版還開著時打開新版，兩邊會用到同一個資料夾，解壓可能失敗；原本同一版的 exe 連點兩次也有一樣的風險。
 
 ### 發版（release-please）
 
@@ -83,6 +97,7 @@ src/
     settings-window.js 設定視窗：打開、標題列跟著明亮／黑暗換色、溫度讀不到的說明
     skin-packs.js     這次載入了哪些造型包、匯入、裝範例造型包、匯出範例、刪除
     dev-tools.js      開發時的 --dev-* 指令（截圖、測試）和設定視窗「測試」分頁的按鈕，打包後不理
+    temp-cleanup.js   清掉舊版 portable exe 留在 %TEMP% 的整份程式（見「打包成單一 exe」）
     metrics.js        取樣邏輯（CPU、記憶體用純 JS，其餘交給 probe）
     probe.ps1         常駐的 PowerShell 取樣程序，大約每 2～3 秒吐一行 JSON（溫度、GPU、顯示卡記憶體、網速、電池、最吃 CPU 的程式）
     window-watcher.js 常駐的 PowerShell，列出其他視窗的位置給小鳥找標題列停、螃蟹爬；換算成可以站的上緣和外框
@@ -143,6 +158,7 @@ scripts/
   rpg-test.js      冒險引擎的動作檢查
   check-syntax.js  src、scripts 底下每一個 .js 的語法檢查
   probe-test.js    真的跑一次 probe.ps1，檢查輸出的 JSON 格式（只有 Windows）
+  temp-cleanup-test.js  清理舊版暫存副本：只刪自己的舊副本，不刪正在跑的、別的程式的
 .github/workflows/
   test.yml         GitHub 上的自動測試（推上去、開 pull request 時跑 npm test）
 build/
